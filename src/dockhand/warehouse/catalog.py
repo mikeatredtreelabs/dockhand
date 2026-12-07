@@ -1,0 +1,98 @@
+"""The demo 3PL, its brands, their products, suppliers and customers.
+
+Everything here is invented. The three brands have deliberately different receiving rules,
+so an agent has to look the rules up instead of guessing.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Brand:
+    id: str
+    name: str
+    shortage_tolerance_pct: float
+    handling_rules: str
+    suppliers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Product:
+    sku: str
+    brand_id: str
+    description: str
+    unit_cost_cents: int
+    case_qty: int
+    home_location: str
+    starting_on_hand: int
+
+
+THREEPL_ID = "red-clay"
+THREEPL_NAME = "Red Clay Fulfillment"
+
+BRANDS = (
+    Brand(
+        id="kettle-ridge",
+        name="Kettle Ridge Coffee",
+        shortage_tolerance_pct=2.0,
+        handling_rules=(
+            "Shortages of 2% or less of the ASN quantity are accepted and adjusted "
+            "without notifying the brand. Larger shortages must be reported to the brand "
+            "within one business day. Store all coffee away from strong-smelling goods."
+        ),
+        suppliers=("Blue Mesa Green Coffee Importers", "Harlow Packaging Supply"),
+    ),
+    Brand(
+        id="switchgrass",
+        name="Switchgrass Outdoor",
+        shortage_tolerance_pct=0.0,
+        handling_rules=(
+            "Report every shortage to the brand, however small, with the ASN number and "
+            "the missing quantity by SKU. Do not adjust expected quantities until the "
+            "brand confirms. Tents and sleeping bags must be stored off the floor."
+        ),
+        suppliers=("Northfork Textile Works", "Cairn Ridge Manufacturing"),
+    ),
+    Brand(
+        id="barkwell",
+        name="Barkwell Pet Provisions",
+        shortage_tolerance_pct=0.0,
+        handling_rules=(
+            "Report every shortage to the brand. Record the lot number and expiry date "
+            "of every case received. Reject any case with less than 6 months to expiry. "
+            "Pet food is shipped oldest expiry first."
+        ),
+        suppliers=("Meadowline Pet Foods", "Copperleaf Co-Packers"),
+    ),
+)
+
+# Columns: sku, brand, description, unit cost in cents, units per case, location, starting stock
+PRODUCTS = (
+    # Kettle Ridge Coffee
+    Product("KRC-HOUSE-12", "kettle-ridge", "House Blend, 12 oz bag", 650, 12, "A-01-01", 480),
+    Product("KRC-DECAF-12", "kettle-ridge", "Decaf, 12 oz bag", 720, 12, "A-01-02", 240),
+    Product("KRC-ESPR-2LB", "kettle-ridge", "Espresso Roast, 2 lb bag", 1850, 6, "A-01-03", 120),
+    Product("KRC-MUG-CER", "kettle-ridge", "Ceramic logo mug", 425, 24, "A-02-01", 192),
+    # Switchgrass Outdoor
+    Product("SWG-TENT-2P", "switchgrass", "Two-person backpacking tent", 8900, 4, "B-01-01", 40),
+    Product("SWG-BAG-20F", "switchgrass", "20°F sleeping bag", 6400, 4, "B-01-02", 48),
+    Product("SWG-STOVE-CAN", "switchgrass", "Canister camp stove", 2100, 12, "B-02-01", 96),
+    Product("SWG-HEADLAMP", "switchgrass", "Rechargeable headlamp", 1150, 24, "B-02-02", 144),
+    # Barkwell Pet Provisions
+    Product("BWP-KIB-CHK-15", "barkwell", "Chicken kibble, 15 lb", 2300, 4, "C-01-01", 160),
+    Product("BWP-KIB-SAL-15", "barkwell", "Salmon kibble, 15 lb", 2650, 4, "C-01-02", 120),
+    Product("BWP-TREAT-JRK", "barkwell", "Beef jerky treats, 8 oz", 540, 24, "C-02-01", 288),
+    Product("BWP-CAN-TUR-12", "barkwell", "Turkey stew, case of 12 cans", 1680, 6, "C-02-02", 96),
+)
+
+# Invented ship-to customers for orders: (name, city)
+CUSTOMERS = (
+    ("Dana Whitfield", "Decatur, GA"),
+    ("Marcus Oyelaran", "Chattanooga, TN"),
+    ("Priya Natarajan", "Charlotte, NC"),
+    ("Tom Brezina", "Birmingham, AL"),
+    ("Lucia Ferreira", "Greenville, SC"),
+    ("Eli Kowalczyk", "Savannah, GA"),
+    ("Hannah Mbeki", "Knoxville, TN"),
+    ("Ray Castellano", "Tallahassee, FL"),
+)

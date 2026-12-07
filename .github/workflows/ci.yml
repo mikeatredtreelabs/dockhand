@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+
+    # A throwaway PostgreSQL for the database tests (same image as docker-compose.yml)
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: dockhand
+          POSTGRES_PASSWORD: dockhand
+          POSTGRES_DB: dockhand
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U dockhand"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_ADMIN_DATABASE_URL: postgresql://dockhand:dockhand@localhost:5432/dockhand
+      TEST_DATABASE_URL: postgresql://dockhand:dockhand@localhost:5432/dockhand_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install Python and dependencies
+        run: uv sync
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Test
+        run: uv run pytest

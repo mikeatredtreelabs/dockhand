@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Node (web/ arrives in Phase 5)
+node_modules/
+.next/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Owner's private notes: a separate private repository, never committed here
+private/

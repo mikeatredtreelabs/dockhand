@@ -1,0 +1,142 @@
+-- The simulated warehouse system's tables.
+--
+-- They live in their own PostgreSQL schema, "warehouse", because this data belongs to the
+-- 3PL's warehouse system, not to Dockhand. Dockhand's agents will only read it through
+-- tools, just as they would read a real customer's system. Dockhand's own tables (runs,
+-- audit trail) will live in a separate schema later.
+--
+-- Every row carries threepl_id, and every brand-owned row carries brand_id, so tenant and
+-- brand isolation (Phase 5) can be added with row-level security without reshaping the data.
+--
+-- Money is stored in whole cents (INTEGER) to avoid rounding errors.
+
+DROP SCHEMA IF EXISTS warehouse CASCADE;
+CREATE SCHEMA warehouse;
+SET search_path TO warehouse;
+
+-- The 3PL: the warehouse company. One tenant in Dockhand terms.
+CREATE TABLE threepls (
+    id   TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
+-- A brand that stores goods with the 3PL. A sub-tenant in Dockhand terms.
+CREATE TABLE brands (
+    id                     TEXT PRIMARY KEY,
+    threepl_id             TEXT NOT NULL REFERENCES threepls (id),
+    name                   TEXT NOT NULL,
+    -- Shortages at or below this percentage of the ASN quantity are accepted without
+    -- telling the brand. 0 means every shortage is reported.
+    shortage_tolerance_pct NUMERIC(5, 2) NOT NULL,
+    -- The brand's handling rules in plain English. The receiving agent reads these in
+    -- Phase 1 (get_brand_rules); Phase 2 moves longer rules into the knowledge base.
+    handling_rules         TEXT NOT NULL
+);
+
+-- One item a brand sells, identified by its SKU (stock-keeping unit).
+CREATE TABLE products (
+    sku             TEXT PRIMARY KEY,
+    threepl_id      TEXT NOT NULL REFERENCES threepls (id),
+    brand_id        TEXT NOT NULL REFERENCES brands (id),
+    description     TEXT NOT NULL,
+    unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents > 0),
+    case_qty        INTEGER NOT NULL CHECK (case_qty > 0), -- units per case
+    home_location   TEXT NOT NULL                          -- shelf where it is stored
+);
+
+-- How many units of each product are on the shelf, and where.
+CREATE TABLE inventory (
+    sku        TEXT NOT NULL REFERENCES products (sku),
+    location   TEXT NOT NULL,
+    threepl_id TEXT NOT NULL REFERENCES threepls (id),
+    brand_id   TEXT NOT NULL REFERENCES brands (id),
+    on_hand    INTEGER NOT NULL CHECK (on_hand >= 0),
+    PRIMARY KEY (sku, location)
+);
+
+-- Sequences give each document a readable number such as ASN-000001.
+CREATE SEQUENCE asn_number_seq;
+CREATE SEQUENCE receipt_number_seq;
+CREATE SEQUENCE order_number_seq;
+CREATE SEQUENCE exception_number_seq;
+
+-- Advance ship notice: the supplier's "here is what we are sending" before the truck arrives.
+CREATE TABLE asns (
+    asn_number  TEXT PRIMARY KEY
+                DEFAULT 'ASN-' || lpad(nextval('asn_number_seq')::TEXT, 6, '0'),
+    threepl_id  TEXT NOT NULL REFERENCES threepls (id),
+    brand_id    TEXT NOT NULL REFERENCES brands (id),
+    supplier    TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL,
+    expected_at TIMESTAMPTZ NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('in_transit', 'received'))
+);
+
+CREATE TABLE asn_lines (
+    asn_number   TEXT NOT NULL REFERENCES asns (asn_number),
+    sku          TEXT NOT NULL REFERENCES products (sku),
+    expected_qty INTEGER NOT NULL CHECK (expected_qty > 0),
+    PRIMARY KEY (asn_number, sku)
+);
+
+-- What the warehouse actually counted when the truck was unloaded. One receipt per ASN.
+CREATE TABLE receipts (
+    receipt_number TEXT PRIMARY KEY
+                   DEFAULT 'RCV-' || lpad(nextval('receipt_number_seq')::TEXT, 6, '0'),
+    threepl_id     TEXT NOT NULL REFERENCES threepls (id),
+    brand_id       TEXT NOT NULL REFERENCES brands (id),
+    asn_number     TEXT NOT NULL UNIQUE REFERENCES asns (asn_number),
+    received_at    TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE receipt_lines (
+    receipt_number TEXT NOT NULL REFERENCES receipts (receipt_number),
+    sku            TEXT NOT NULL REFERENCES products (sku),
+    received_qty   INTEGER NOT NULL CHECK (received_qty >= 0),
+    PRIMARY KEY (receipt_number, sku)
+);
+
+-- A customer order the warehouse must ship.
+CREATE TABLE orders (
+    order_number TEXT PRIMARY KEY
+                 DEFAULT 'ORD-' || lpad(nextval('order_number_seq')::TEXT, 6, '0'),
+    threepl_id   TEXT NOT NULL REFERENCES threepls (id),
+    brand_id     TEXT NOT NULL REFERENCES brands (id),
+    ship_to_name TEXT NOT NULL,
+    ship_to_city TEXT NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL,
+    ship_by      TIMESTAMPTZ NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('open', 'shipped')),
+    shipped_at   TIMESTAMPTZ
+);
+
+CREATE TABLE order_lines (
+    order_number TEXT NOT NULL REFERENCES orders (order_number),
+    sku          TEXT NOT NULL REFERENCES products (sku),
+    qty          INTEGER NOT NULL CHECK (qty > 0),
+    PRIMARY KEY (order_number, sku)
+);
+
+-- A problem the warehouse system flags for someone to resolve. Dockhand's agents pick
+-- these up. Only receiving shortages exist in Phase 0; more types arrive with more agents.
+CREATE TABLE exceptions (
+    exception_number TEXT PRIMARY KEY
+                     DEFAULT 'EXC-' || lpad(nextval('exception_number_seq')::TEXT, 6, '0'),
+    threepl_id       TEXT NOT NULL REFERENCES threepls (id),
+    brand_id         TEXT NOT NULL REFERENCES brands (id),
+    type             TEXT NOT NULL CHECK (type IN ('receiving_shortage')),
+    status           TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
+    asn_number       TEXT REFERENCES asns (asn_number),
+    receipt_number   TEXT REFERENCES receipts (receipt_number),
+    -- One entry per short line: sku, expected_qty, received_qty, short_qty, short_value_cents
+    details          JSONB NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL
+);
+
+-- The simulator's clock. One row. Simulated time moves one hour per step, so a restarted
+-- simulator carries on from where it stopped.
+CREATE TABLE simulator_clock (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    sim_time TIMESTAMPTZ NOT NULL,
+    steps    INTEGER NOT NULL
+);

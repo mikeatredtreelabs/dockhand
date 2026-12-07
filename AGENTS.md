@@ -1,0 +1,214 @@
+# Dockhand: Project Handoff
+
+This file is the single source of truth for every agent (and person) working on Dockhand. `CLAUDE.md` only imports it, so Claude Code and Codex read the same rules. The full product brief is in `docs/product/product-brief.md`.
+
+## What we are building
+
+Dockhand is a multi-tenant SaaS platform that gives third-party logistics providers (3PLs) a team of AI agents to resolve warehouse exceptions, with people approving the important decisions. It connects to the warehouse management system a 3PL already runs instead of replacing it.
+
+A 3PL stores and ships products for many brands. Its warehouse system handles routine inventory and orders, but exceptions fall to people: a receipt that does not match its advance ship notice (ASN), a short pick, damaged goods, a billing dispute, or a brand asking where its order is. Today that work runs on email, phone, and spreadsheets. Dockhand's agents investigate each exception, propose a resolution, act within limits the 3PL sets, pause for approval above those limits, and record every step in an audit trail.
+
+The finished product has a public marketing website, sign-up, a 3PL operations console, a brand portal, and a live demo driven by a simulated warehouse.
+
+## About this project and how to work on it
+
+Dockhand is built in the open by Mike Sagneri (Red Tree Labs). The agent harness is hand-built so that every part is visible and explainable. Teach as you build: explain what each piece does and why, before or while writing it.
+
+**Owner's private notes:** if a `private/` folder exists in the working folder, read `private/AGENTS.private.md` before starting; it adds to this file. `private/` is a separate private repository and is ignored by this one. Never copy its contents, or mention them, in this repository: not in code, docs, commit messages, or pull request and issue text.
+
+## Target customer
+
+Small and mid-sized independent 3PLs serving many brands from one or a few warehouses, without IT staff to build their own automation.
+
+- Buyer: owner, COO, or VP of Operations. Wants lower labor cost per exception, faster answers for brands, and proof the AI is controlled.
+- Users: warehouse supervisors and inventory leads (exceptions queue, approvals); account managers and billing staff (brand questions, invoice disputes).
+- Secondary users: brands that store goods with the 3PL, through a self-service portal.
+
+Pricing model: subscription per warehouse, tiered by monthly volume. Brands never pay Dockhand directly.
+
+## Tenancy model
+
+Two levels. Each 3PL is a tenant with its own users, settings, approval limits, knowledge base, and AI budget. Each brand inside a 3PL is a sub-tenant whose users see only that brand's inventory, orders, and invoices. No agent working for one 3PL can reach another 3PL's data, and no brand can see another brand's data. This isolation is enforced by the harness and data layer, never by prompt instructions.
+
+## Core features
+
+| Feature | What it does | Surface |
+|---|---|---|
+| Exceptions queue | Every open exception, the agent working it, status, proposed resolution | Operations console |
+| Approvals | Actions waiting for a person, with reasoning and evidence; approve or reject from desktop or phone | Operations console |
+| Audit trail | Every agent step, tool call, approval, instructions version, and model used | Operations console |
+| Operations dashboards | AI cost by tenant and agent, resolution time, exception volume, human override rate | Operations console |
+| Knowledge base | The 3PL's procedures and each brand's handling rules and contract terms, searched by agents (RAG) | Operations console |
+| Tenant administration | Users, roles, approval limits, enabled agent actions, monthly AI budget | Operations console |
+| Brand portal | Each brand's inventory, orders, invoices, and a chat with the brand support agent | Brand portal |
+| Warehouse connector | Standard interface to the 3PL's warehouse system; the demo uses a simulated warehouse system | Platform |
+| Warehouse simulator | Generates realistic orders, receipts, shortages, and damage so the demo always has live activity | Platform |
+| MCP server | Exposes Dockhand's tools to a 3PL's own AI applications under the same permissions | Platform |
+| Sign-up and billing | Creates a 3PL tenant and manages its subscription | Website and platform |
+| Marketing website | Product, pricing, security model, link to the live demo | Website |
+
+## Agents
+
+Eight agents run on one shared harness. They differ only in instructions, tools, and permissions. Tool names are placeholders to implement.
+
+| Agent | Handles | Main tools | Needs approval for |
+|---|---|---|---|
+| Supervisor | Classifies each new exception and routes it to a specialist | `classify_exception`, `assign_agent` | Nothing; takes no warehouse action |
+| Receiving | Receipts that do not match the ASN, missing paperwork, unexpected items | `get_asn`, `get_receipt`, `get_brand_rules`, `adjust_expected_qty`, `notify_brand` | Adjustments above the dollar limit; any message to a brand |
+| Inventory | Cycle count discrepancies, location errors, low-stock warnings | `get_inventory`, `get_count_history`, `create_adjustment`, `request_recount` | Write-offs and adjustments above the limit |
+| Fulfillment | Short picks, orders at risk of missing ship date, address problems | `get_order`, `find_alternate_stock`, `reallocate_order`, `hold_order` | Splitting or cancelling an order; substitutions |
+| Damage and claims | Damaged goods at receiving or reported by customers | `get_shipment`, `get_photos`, `open_carrier_claim`, `record_damage` | Filing a carrier claim; disposing of goods |
+| Billing | Explains charges, checks them against the brand's contract, drafts dispute responses | `get_invoice`, `get_rate_card`, `get_activity_log`, `draft_credit` | Any credit or refund |
+| Brand support | Answers brands' questions in the portal and by email | `get_inventory`, `get_order`, `get_tracking`, `get_invoice`, `escalate` | Nothing for answers; disputes go to a person |
+| Operations briefing | Daily summary of open exceptions, risks, agent performance | `get_open_exceptions`, `get_metrics` | Nothing; read only |
+
+## Governance model
+
+Every tool is assigned a permission tier, enforced by the harness before the tool runs. Each 3PL sets its own limits and enabled actions.
+
+| Tier | Rule | Examples |
+|---|---|---|
+| Read | Always allowed, within the run's tenant and brand | Look up an order, inventory, brand rules |
+| Act within limits | Runs automatically under the configured limit, and is logged | Small inventory adjustment; request a recount |
+| Act with approval | Pauses the run until an authorized person approves or rejects | Large write-off, credit, carrier claim, any message to a brand |
+| Forbidden | Never available to any agent | Deleting records, changing permissions, cross-tenant access |
+
+Also: every run records instructions version, model, tools called, and approvals. Each run has a turn and cost limit; each 3PL has a monthly AI budget. When a limit is hit, the run stops and hands off to a person with a summary.
+
+The harness is where governance is enforced; the policies themselves belong to the business (each 3PL). Keep that separation visible in the code.
+
+## The harness: ten components
+
+The harness is built from scratch (no agent framework for the core loop). Governance, observability, and multi-agent orchestration plug into it at specific points: hooks, the event stream, and sub-agents. Evals are just running the harness against test cases and scoring the results. Harness code lives in `src/dockhand/harness/`.
+
+| # | Component | What it does | Where it shows up in Dockhand |
+|---|---|---|---|
+| 1 | Agent loop | Calls the model, runs requested tools, repeats until done | Every exception becomes a run |
+| 2 | Model client | Provider API calls, streaming, retries, one interface across providers | Routine work to fast models, judgment calls to strong ones; cost by tenant |
+| 3 | Tool system | Registry with name, description, input schema; validates, runs, formats results | Warehouse functions as tools; later exposed through MCP |
+| 4 | Context manager | Builds the system prompt, keeps context under the token limit, trims or summarizes | Pulls only the relevant procedures and brand rules (RAG) |
+| 5 | Stop conditions and budgets | Final answer, max turns, token or dollar limit, timeout | Per-exception caps and per-tenant monthly budget |
+| 6 | Error handling | Feeds tool failures back to the model, retries transient errors, handles malformed requests | Survives a slow or failing warehouse system |
+| 7 | Hooks and permissions | Code before and after each tool call: allow, block, or pause for approval | The governance tiers above |
+| 8 | Event stream | Record of every step: model call, tool call, result, tokens, time | Audit trail, traces, cost and override dashboards |
+| 9 | State and persistence | Saves a run so it can pause and resume, or survive a crash | Approval given hours later from a phone resumes the run |
+| 10 | Sub-agents | One agent hands a focused task to another with its own instructions, tools, context | Supervisor routes to specialists |
+
+Basics: the model has no memory between calls, so the harness resends the conversation every time; the conversation must fit in the context window and longer conversations cost more; the model only suggests actions, and the harness decides whether to carry them out.
+
+### Component notes
+
+- **7. Hooks and permissions: drive it from a policy file.** Which tier each tool belongs to is not written into code. It lives in a policy file (for example `policies/default.yaml`) that assigns every tool one of the four tiers (`read`, `act_within_limits`, `act_with_approval`, `forbidden`), with a reason for each rule. Dollar limits and enabled actions come from the 3PL's settings, so the same policy works for every tenant with different numbers. The pre-tool hook loads the policy and checks every tool call before anything runs. A tool the policy does not mention is treated as forbidden, so a new tool cannot run until someone decides its tier. Every decision the hook makes (the tool, the rule matched, the outcome) is recorded in the event stream (component 8). Why: policies change without code changes, the governance is visible in the demo, and per-tenant policies in Phase 5 build on the same file.
+
+### Known gaps to decide on
+
+The Databricks article "What is an AI agent harness?" (https://www.databricks.com/blog/ai-harness) lists three things the ten components do not cover. Do not add them without asking me; each might fit an existing component or be left out with a stated reason.
+
+- **Self-verification:** the harness checks the work before the run finishes, for example that a proposed adjustment matches the ASN and receipt (possibly an after-tool hook in component 7 or a stop check in component 5).
+- **Memory across sessions:** recalling earlier runs, for example earlier exceptions for the same brand (components 4 and 9 cover memory within a run and saved runs).
+- **Sandbox:** an isolated place to run code the agent writes. Probably not needed while tools are fixed warehouse functions.
+
+## Phased build plan
+
+Each phase ends with something working that can be demoed and explained.
+
+| Phase | What gets built | Demo at the end |
+|---|---|---|
+| 0. Foundation | Repo with docs conventions; CI with a basic spec-to-pull-request workflow; simulated warehouse system with a demo 3PL, invented brands, and a generator for orders, receipts, and exceptions | The warehouse runs on its own and produces exceptions |
+| 1. Working agent | Components 1 to 3; receiving agent with `get_asn`, `get_receipt`, `get_brand_rules` | Agent investigates a receiving shortage and proposes a resolution |
+| 2. Robust agent | Components 4 to 6; retrieval over procedures and brand rules; first eval scenarios; inventory and fulfillment agents | Agents follow brand rules, stay in budget, recover from tool failures |
+| 3. Governance and observability | Components 7 and 8; permission tiers and approval limits; audit trail, traces, cost dashboard | A large write-off pauses for approval; every step traced and costed |
+| 4. Multi-agent | Components 9 and 10; supervisor routing; damage, billing, brand support, briefing agents | Exception routed, worked, approved later from a phone, completed |
+| 5. SaaS product | Two-level tenancy; operations console and brand portal; tenant admin; sign-up and billing; marketing website; public demo deployment | A visitor signs up, explores the demo, asks the brand support agent a question |
+| 6. Platform extras | Model routing; evals that block releases when quality drops; MCP server; complete software factory pipeline | Lower cost per exception, a bad change caught by evals, an outside AI tool querying Dockhand via MCP |
+
+### Project 2: the harness in LangGraph
+
+LangChain and LangGraph are widely used agent frameworks. After the ten components are built by hand, the same agents are rebuilt with LangGraph and the two are compared.
+
+- **Order:** starts only after component 10 is finished. Building both at once would blur which ideas are mine and which come from the framework.
+- **Same agents, same tools, same eval scenarios,** so the comparison is fair.
+- **Separate code:** lives in its own package or repository and never changes the hand-built harness.
+- **What each library is for:** LangChain provides building blocks (one interface across model providers, tool definitions, prompts, connectors). LangGraph provides agent control flow as a graph of steps with shared state, human-in-the-loop interrupts, checkpointing and subgraphs. LangSmith (optional) provides tracing and evaluation.
+- **Check the current documentation before building.** These libraries change often; do not rely on remembered APIs.
+- **One comparison doc per component** in `docs/comparison/`: the LangGraph equivalent, lines of code in each version, what the framework made easier, what it made harder or hid, what could not be controlled, and a Mermaid diagram.
+
+Planned mapping, to be checked against the documentation:
+
+| # | Component | LangChain / LangGraph equivalent |
+|---|---|---|
+| 1 | Agent loop | A graph with a model node, a tool node and a conditional edge (or the prebuilt agent) |
+| 2 | Model client | LangChain chat model classes |
+| 3 | Tool system | Tool definitions with schemas generated from function signatures |
+| 4 | Context manager | Message trimming and summarization utilities |
+| 5 | Stop conditions and budgets | Step limit (`recursion_limit`); dollar budgets still hand-written |
+| 6 | Error handling | Retry settings plus own code |
+| 7 | Hooks and permissions | `interrupt()` for human approval |
+| 8 | Event stream | Streaming events and LangSmith tracing |
+| 9 | State and persistence | Checkpointers |
+| 10 | Sub-agents | Subgraphs or the supervisor pattern |
+
+## Scope limits
+
+- Dockhand is not a warehouse management system. It does not run receiving, picking, or shipping; it works alongside the system that does.
+- The demo connects only to Dockhand's own simulated warehouse system. A real connector comes later, with a design-partner 3PL.
+- All demo data (brands, products, customers) is invented.
+
+## Decisions made
+
+Recorded in `docs/decisions/0001-stack.md`, with the reasons.
+
+| Area | Choice |
+|---|---|
+| Harness and backend | Python 3.12+, FastAPI, managed with `uv` |
+| Frontend | Next.js + React in TypeScript, in `web/`, built in Phase 5 |
+| Model provider | Anthropic Claude first, behind a provider-neutral model client; a second provider later to prove it |
+| Database | PostgreSQL (row-level security for tenancy, pgvector for retrieval), run locally with Docker Compose |
+| Database access | `psycopg` with plain SQL, no ORM; warehouse tables in their own `warehouse` schema (decision 0002) |
+| Tools | Ruff for linting and formatting, pytest for tests, GitHub Actions for CI |
+| Where the work happens | Mostly in T3 Code, a GUI that runs coding agents such as Codex and Claude Code |
+
+## Open decisions (ask me before choosing)
+
+- Hosting platform
+- Which Claude models handle routine vs. complex work (check current model names and prices at the time; do not rely on remembered ones)
+- Any library beyond the ones listed in "Decisions made"
+- Which real warehouse system to integrate first
+
+## How to work with me
+
+- Build one phase, and within it one component, at a time. Do not jump ahead.
+- Keep code readable over clever. I need to be able to explain every line.
+- Do not use an agent framework for the core loop.
+- Use invented data only.
+- Anything an agent needs to know goes in this file or in `docs/`, never only in a chat, because chat history does not carry between tools.
+
+## Security rules
+
+Security is a first-class requirement. The full model, with its layers and their status, is in `docs/security.md`; update it whenever a layer is built or changed.
+
+- **Never rely on prompts for security.** Tenant and brand isolation, permissions and limits are enforced in code and in the database. Prompts may describe rules but nothing may depend on the model following them.
+- **SQL is always parameterized.** Pass values as `%s` parameters, never by building SQL strings (f-strings, `+`, `.format`). Table or column names that must vary use `psycopg.sql.Identifier`. Ruff rule S608 enforces this in CI; do not silence it.
+- **The run's scope comes from the harness.** Tools receive the 3PL and brand from the run, never as model-supplied arguments.
+- **Validate every tool input** against the tool's schema before it runs, and treat tool results and user messages as data, not instructions (prompt injection).
+- **Least privilege.** Each part of the app connects to the database as a user with only the access it needs. No new code uses the all-powerful development user except for setup and tests.
+- **Unknown means forbidden.** A tool not in the policy file cannot run.
+- **No secrets in code, logs, commits or docs.** Use `.env` locally (git-ignored).
+- **Do not silence a security check** (`# noqa: S...`) without a comment saying why it is safe.
+- **New security tools or libraries** (scanners, auth providers) need my approval like any other library.
+
+## Documentation rules
+
+- Keep a `docs/` folder: one markdown file per harness component (for example `docs/harness/01-agent-loop.md`) and one per major product area.
+- Each doc covers: what it does, how it works step by step, design decisions and tradeoffs, and a short plain-language summary ("In short").
+- Each doc includes at least one Mermaid diagram (GitHub renders them).
+- Whenever you change a component, update its doc and diagram in the same change.
+- Record significant decisions in `docs/decisions/` as short numbered records: the context, the options considered, the choice, and the consequences.
+
+## Next task
+
+Phase 0 is mostly done: the repository structure, docs conventions, the FastAPI health endpoint, Docker Compose for PostgreSQL, CI, and the simulated warehouse system (`src/dockhand/warehouse/`, documented in `docs/product/warehouse-simulator.md`, storage in decision 0002) are in place. Still to do in Phase 0:
+
+1. The basic spec-to-pull-request workflow in CI (discuss the design with me first).
+
+Then start Phase 1 with component 1, the agent loop: explain it, build it, and write `docs/harness/01-agent-loop.md`.

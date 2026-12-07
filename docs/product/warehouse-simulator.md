@@ -1,0 +1,123 @@
+# Warehouse simulator
+
+## What it does
+
+The warehouse simulator stands in for the warehouse management system (WMS) a 3PL already runs. It keeps a demo 3PL busy: suppliers send advance ship notices (ASNs), trucks arrive and are counted, customers place orders, orders ship, and when a truck arrives with fewer units than its ASN promised, the simulator raises a **receiving shortage exception**.
+
+Those exceptions are what Dockhand's agents work on. The agents never write to the simulator's tables directly; from Phase 1 they read it through tools such as `get_asn` and `get_receipt`, exactly as they would read a real customer's system. That keeps the line between "the 3PL's system" and "Dockhand" visible in the code.
+
+All data is invented: the 3PL (Red Clay Fulfillment), its three brands, their products, suppliers and customers.
+
+| Brand | Sells | Receiving rule that matters to agents |
+|---|---|---|
+| Kettle Ridge Coffee | Coffee and mugs | Shortages of 2% or less are accepted without telling the brand; larger ones are reported |
+| Switchgrass Outdoor | Tents, sleeping bags, stoves, headlamps | Every shortage is reported, however small; no adjustment until the brand confirms |
+| Barkwell Pet Provisions | Pet food and treats | Every shortage is reported; lot numbers and expiry dates recorded (in the rules text only for now) |
+
+The rules differ on purpose, so an agent has to look them up instead of guessing.
+
+## How it works
+
+### Data model
+
+The tables live in their own PostgreSQL schema, `warehouse` (see `src/dockhand/warehouse/schema.sql`).
+
+```mermaid
+erDiagram
+    THREEPLS ||--o{ BRANDS : "stores goods for"
+    BRANDS ||--o{ PRODUCTS : sells
+    PRODUCTS ||--o{ INVENTORY : "stocked as"
+    BRANDS ||--o{ ASNS : "expects"
+    ASNS ||--|{ ASN_LINES : contains
+    ASNS ||--o| RECEIPTS : "counted as"
+    RECEIPTS ||--|{ RECEIPT_LINES : contains
+    BRANDS ||--o{ ORDERS : receives
+    ORDERS ||--|{ ORDER_LINES : contains
+    RECEIPTS ||--o| EXCEPTIONS : "short? raises"
+
+    BRANDS {
+        text id PK
+        text threepl_id FK
+        numeric shortage_tolerance_pct
+        text handling_rules
+    }
+    PRODUCTS {
+        text sku PK
+        text brand_id FK
+        int unit_cost_cents
+        int case_qty
+        text home_location
+    }
+    ASNS {
+        text asn_number PK
+        text brand_id FK
+        text supplier
+        timestamptz expected_at
+        text status
+    }
+    RECEIPTS {
+        text receipt_number PK
+        text asn_number FK
+        timestamptz received_at
+    }
+    EXCEPTIONS {
+        text exception_number PK
+        text brand_id FK
+        text type
+        text status
+        jsonb details
+    }
+```
+
+Every row carries `threepl_id`, and every brand-owned row carries `brand_id` (left off the diagram for space). Money is stored in whole cents.
+
+### One step = one simulated hour
+
+`WarehouseSimulator.step()` in `src/dockhand/warehouse/simulator.py` does four things, in one database transaction:
+
+```mermaid
+flowchart TD
+    S["step(): read the simulated clock"] --> R["1. Unload trucks that are due"]
+    R --> C["Count each line<br/>(sometimes short by 1-20%)"]
+    C --> RC["Save receipt, add stock to inventory,<br/>mark ASN received"]
+    RC --> M{"find_shortages():<br/>fewer units than the ASN?"}
+    M -- yes --> E["Raise receiving_shortage exception<br/>(SKU, expected, received, short qty, value)"]
+    M -- no --> SH
+    E --> SH["2. Ship open orders that have enough stock"]
+    SH --> A["3. Maybe a new ASN arrives<br/>(truck due in 1-6 hours)"]
+    A --> O["4. 0-3 new customer orders"]
+    O --> T["Move the clock forward one hour, commit"]
+```
+
+1. **Receiving.** For every ASN whose truck is due, the simulator decides what was actually counted (`_count_truck`). Most trucks match. With probability `shortage_rate` (default 30%), one or more lines are short by 1% to 20%, at least one unit. The range is wide so that some shortages fall inside Kettle Ridge's 2% tolerance and some do not. The receipt is saved, the stock goes on the shelf, and `find_shortages()` (`matching.py`) compares the ASN with the receipt. Any short lines become one exception.
+2. **Shipping.** Each open order placed before this hour ships if every line has enough stock. One that doesn't stays open; in Phase 2 that becomes a short-pick exception.
+3. **New ASNs.** With probability 40% per hour, a random brand's supplier sends an ASN for some of its products, in whole cases.
+4. **New orders.** Between 0 and 3 orders arrive for invented customers.
+
+### Repeatable runs
+
+All randomness comes from one `random.Random(seed)`, and every query that feeds a decision has an `ORDER BY`, so the same seed from a fresh reset always produces the same data. Tests check this, and later the evals rely on it: an eval needs the same scenario every time.
+
+### Running it
+
+```bash
+docker compose up -d
+uv run python -m dockhand.warehouse --reset --seed 42 --steps 24
+uv run python -m dockhand.warehouse --steps 0 --delay 5     # keep running until Ctrl+C
+```
+
+`--reset` deletes all warehouse data and reloads the catalog. Without it, the simulator carries on from its saved clock.
+
+## Design decisions and tradeoffs
+
+- **The simulator raises the exception, not Dockhand.** In real life the WMS flags the mismatch and people deal with it. Keeping detection in the simulator means Dockhand's agents start from the same place they would at a real customer.
+- **PostgreSQL from day one, plain SQL** (decision 0002). The agents' tools and Phase 5's row-level security will read these exact tables, so there is no rework later. Plain SQL with `psycopg` keeps every query visible.
+- **A separate `warehouse` schema.** The data belongs to the 3PL's system; Dockhand's own tables (runs, audit trail) will sit beside it, not mixed in. With a real customer this would be a different system altogether, reached through a connector.
+- **Tenant ids on every row now.** Adding isolation in Phase 5 is then a matter of policies, not reshaping data.
+- **One transaction per step.** If the process crashes mid-hour, no half-received truck is left behind.
+- **Simple on purpose.** One shelf location per product, no lots or expiry dates in the data, overages ignored, orders either ship whole or wait. Each of these can be added when an agent needs it (for example, location errors for the inventory agent in Phase 2).
+- **Simulated time, not wall-clock time.** Steps run as fast as you like, which keeps tests quick. `--delay` makes it feel live for a demo.
+
+## In short
+
+Dockhand works alongside a 3PL's existing warehouse system, so for the demo I built a small simulated one. It has a demo 3PL with three brands whose receiving rules differ, and a generator that runs in simulated hours: ASNs arrive, trucks are counted, orders ship. When a count comes up short against the ASN, it raises an exception, just like a real WMS would. That's the input to the agents. It's seeded, so every run with the same seed is identical, which is what makes the later evals repeatable. It lives in Postgres with tenant and brand ids on every row from day one, so the multi-tenant isolation I add later is enforced in the database, not in prompts.

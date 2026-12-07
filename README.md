@@ -1,0 +1,82 @@
+# Dockhand
+
+AI agents that resolve warehouse exceptions for third-party logistics providers (3PLs), with people approving the important decisions.
+
+A 3PL's warehouse system handles routine orders and inventory, but the exceptions fall to people: a receipt that doesn't match its advance ship notice, a short pick, damaged goods, a billing dispute. Dockhand's agents investigate each exception, propose a resolution, act within limits the 3PL sets, pause for approval above those limits, and record every step in an audit trail.
+
+The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
+
+> **Status:** Phase 0 (foundation). The repository, docs conventions, API skeleton, CI and the simulated warehouse are in place. The agent harness comes next. All data is invented.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    WMS["Simulated warehouse system<br/>(orders, receipts, exceptions)"] --> Q["Exceptions"]
+    Q --> H["Agent harness<br/>loop · tools · context · budgets<br/>hooks · event stream · saved runs"]
+    H <--> M["Model provider<br/>(Claude)"]
+    H --> T["Warehouse tools<br/>get_asn, get_receipt, ..."]
+    T --> WMS
+    H --> P{"Permission tier"}
+    P -- "read / within limits" --> T
+    P -- "needs approval" --> A["Person approves<br/>in the console"]
+    A --> T
+    H --> E["Event stream<br/>audit trail · traces · cost"]
+```
+
+## Running it locally
+
+You need [uv](https://docs.astral.sh/uv/) (it installs the right Python for you) and Docker.
+
+```bash
+uv sync
+```
+
+Start PostgreSQL in Docker. It listens on port 5433, so it does not clash with a PostgreSQL installed directly on your machine:
+
+```bash
+docker compose up -d
+```
+
+```bash
+uv run pytest
+```
+
+Run the simulated warehouse for 24 simulated hours (see [docs/product/warehouse-simulator.md](docs/product/warehouse-simulator.md)):
+
+```bash
+uv run python -m dockhand.warehouse --reset --seed 42 --steps 24
+```
+
+```bash
+uv run uvicorn dockhand.api.main:app --reload
+```
+
+Then open http://localhost:8000/health.
+
+## Repository layout
+
+| Path | What it holds |
+|---|---|
+| `src/dockhand/harness/` | The agent harness, one component at a time |
+| `src/dockhand/agents/` | The eight agents: instructions, tools and permissions on the shared harness |
+| `src/dockhand/tools/` | Warehouse functions the agents call as tools |
+| `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
+| `src/dockhand/api/` | The FastAPI backend |
+| `web/` | The Next.js frontend (Phase 5) |
+| `tests/` | Tests, run in CI on every push |
+| `docs/` | How everything works; start at `docs/README.md` |
+
+## Build plan
+
+| Phase | What gets built |
+|---|---|
+| 0. Foundation | Repo, docs, CI, simulated warehouse |
+| 1. Working agent | Agent loop, model client, tool system; the receiving agent |
+| 2. Robust agent | Context and retrieval, budgets, error handling, first evals |
+| 3. Governance and observability | Permission tiers and approvals, audit trail, traces, cost |
+| 4. Multi-agent | Saved runs that pause and resume, supervisor routing, all eight agents |
+| 5. SaaS product | Tenancy, operations console, brand portal, sign-up, website, public demo |
+| 6. Platform extras | Model routing, evals that gate releases, MCP server, software factory |
+
+The full product brief is in [docs/product/product-brief.md](docs/product/product-brief.md). Instructions for coding agents working in this repository are in [AGENTS.md](AGENTS.md).
