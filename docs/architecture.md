@@ -1,0 +1,240 @@
+# Architecture: a tour of what is built
+
+This is the map of the whole repository as it stands after Phase 0. Start here; each section links to the detailed doc for its area. Update it whenever a phase adds a major part.
+
+## What it does
+
+Phase 0 builds the stage the agents will work on. Nothing in it uses AI yet. It has two halves:
+
+- **A simulated warehouse** that plays the part of a 3PL's warehouse system: trucks arrive, orders ship, and some trucks come up short, which creates exceptions for agents to work later.
+- **Automation that protects the code**: checks that every change must pass, a locked `main` branch, and a software factory that turns a written spec into a pull request.
+
+## How it works
+
+### The big picture
+
+```mermaid
+flowchart LR
+    subgraph local["Your computer"]
+        sim["Warehouse simulator<br/>python -m dockhand.warehouse"]
+        status["--status command<br/>read-only summary"]
+        api["FastAPI app<br/>GET /health only"]
+        db[("PostgreSQL in Docker<br/>port 5433<br/>schema: warehouse")]
+        future["harness/ tools/ agents/<br/>empty until Phase 1"]
+        sim -- writes --> db
+        status -- reads --> db
+        future -. "will read, via tools" .-> db
+    end
+    subgraph github["GitHub"]
+        factory["Software factory<br/>spec issue + ready-to-build label"]
+        ci["CI<br/>lint, format, tests"]
+        main["main branch<br/>locked: PR + green CI only"]
+        factory -- "opens PR" --> ci
+        ci -- "pass, then merge" --> main
+    end
+    local -- "push a branch, open a PR" --> ci
+
+    classDef placeholder stroke-dasharray: 5 5
+    class future placeholder
+```
+
+| Part | What it is for |
+|---|---|
+| Warehouse simulator | Makes believable, repeatable problems, because a real 3PL's system is not available |
+| PostgreSQL in Docker | Stores the warehouse data; Docker gives everyone, and CI, the identical database |
+| FastAPI app | A web server with a health check; the API grows from here in later phases |
+| CI and branch protection | Every change is checked before it reaches `main`, whoever wrote it |
+| Software factory | Small specs are built by Claude Code and arrive as ordinary pull requests |
+
+### Every file
+
+The warehouse folder, `src/dockhand/warehouse/`, holds almost all of the real code.
+
+| File | What it does |
+|---|---|
+| `schema.sql` | Creates the warehouse tables. Every reset deletes and rebuilds them. |
+| `catalog.py` | The invented cast: one 3PL (Red Clay Fulfillment), three brands, twelve products, customers. Data only. |
+| `db.py` | `connect()` opens a connection; `reset_warehouse()` rebuilds the tables and loads the catalog. |
+| `matching.py` | `find_shortages()` compares what the ASN promised with what was counted. No database, so it is easy to test. |
+| `simulator.py` | The engine. `step()` is one simulated hour. |
+| `status.py` | Read-only summary per brand. Built by the software factory. |
+| `__main__.py` | The command line: `--reset --seed --steps --delay --shortage-rate --status`. |
+
+Everything else:
+
+| File | What it does |
+|---|---|
+| `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
+| `src/dockhand/harness/`, `tools/`, `agents/` | Empty placeholders; Phase 1 fills them |
+| `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
+| `tests/test_*.py` | Shortage math, simulator behaviour, status counts, health check |
+| `pyproject.toml` | Dependencies and the Ruff rule list, including the security rules |
+| `docker-compose.yml` | Starts PostgreSQL for local development (see [Docker](#docker-what-it-is-and-what-we-use-it-for)) |
+| `.github/workflows/ci.yml` | The checks every pull request must pass |
+| `.github/workflows/build-from-spec.yml` | The software factory |
+| `.github/ISSUE_TEMPLATE/spec.yml` | The form for writing a spec |
+| `AGENTS.md` | Rules for every agent and person; `CLAUDE.md` only imports it |
+
+### The data
+
+The central idea is "promised versus counted". An **ASN** (advance ship notice) is the supplier saying what is on the truck. A **receipt** is what the warehouse actually counted. When they differ, the warehouse system records an **exception**, which is the to-do list agents will work from. The full data model is in [product/warehouse-simulator.md](product/warehouse-simulator.md).
+
+```mermaid
+flowchart LR
+    threepl["threepls<br/>the 3PL"] --> brands["brands<br/>shortage tolerance,<br/>handling rules"] --> products["products<br/>cost in cents"] --> inventory["inventory<br/>units on the shelf"]
+    asn["asns + asn_lines<br/>'we are sending 120'"] -- "counted as" --> receipt["receipts + receipt_lines<br/>'we counted 114'"]
+    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage, open"]
+    receipt -- "adds units" --> inventory
+    orders["orders + order_lines"] -- "shipping removes units" --> inventory
+```
+
+- **Every row says whose it is.** Rows carry `threepl_id`, and brand-owned rows carry `brand_id`, so row-level security (the database itself hiding other tenants' rows) can be added in Phase 5 without reshaping tables.
+- **Money is whole cents.** $6.50 is stored as `650`, because whole numbers are exact and decimal fractions in floating point are not.
+- **Its own schema.** The tables live in a schema (a named group of tables inside the database) called `warehouse`, because they stand in for the customer's system and are kept apart from Dockhand's own tables.
+- **The database guards itself.** `CHECK` rules refuse impossible data, such as negative stock or an unknown status, even if the code has a bug.
+
+### One simulated hour
+
+`step()` advances the clock one hour and always does the same things in the same order. `--steps 72` calls it 72 times.
+
+```mermaid
+flowchart TD
+    start(["step(): one simulated hour"]) --> t1["1. Unload trucks that are due<br/>count, record a receipt, shelve the goods"]
+    t1 --> check{"find_shortages():<br/>fewer than promised?"}
+    check -- yes --> exc["Record a receiving_shortage exception"]
+    check -- no --> t2
+    exc --> t2["2. Ship open orders that have enough stock"]
+    t2 --> t3["3. Maybe a new ASN: 40% chance,<br/>arrives in 1 to 6 hours"]
+    t3 --> t4["4. Zero to three new customer orders"]
+    t4 --> clock["Move the clock forward one hour"]
+    clock --> done(["Commit: the whole hour is saved at once"])
+```
+
+- **All or nothing.** The hour runs in one transaction (a group of database changes saved together or not at all). A crash halfway through leaves no half-received truck.
+- **Same seed, same warehouse.** All randomness comes from one generator started from a seed, and every query sorts its results, so `--seed 42` produces the same history every time. Tests depend on this, and evals will too.
+
+### A shortage, start to finish
+
+An illustration using a real catalog price. Document numbers are examples.
+
+```mermaid
+sequenceDiagram
+    participant Sim as simulator.py
+    participant Match as matching.py
+    participant DB as PostgreSQL
+    Note over Sim: Hour 3
+    Sim->>DB: ASN-000007 for Kettle Ridge: KRC-HOUSE-12, 10 cases x 12 = 120, in_transit
+    Note over Sim: Hour 7: the truck is due
+    Sim->>Sim: _count_truck(): this truck is 5% short, 114 counted
+    Sim->>DB: Receipt RCV-000007: 114. Inventory +114. ASN received
+    Sim->>Match: find_shortages({KRC-HOUSE-12: 120}, {KRC-HOUSE-12: 114})
+    Match-->>Sim: short 6 units, 6 x 650 = 3900 cents
+    Sim->>DB: Exception EXC-000003, receiving_shortage, open
+    Note over DB: Phase 1: the receiving agent picks it up from here
+```
+
+The simulator only records the shortage. It never looks at the brand's tolerance. Deciding what to do is the agent's job: 6 of 120 is 5%, above Kettle Ridge's 2%, so the brand must be told. In Phase 1 the receiving agent reads the exception, calls `get_asn`, `get_receipt` and `get_brand_rules`, and proposes a resolution.
+
+### Safety nets
+
+Every change, written by a person or by Claude, passes the same gates. None depends on anyone remembering to run something. Details are in [security.md](security.md) and [software-factory.md](software-factory.md).
+
+```mermaid
+flowchart LR
+    change["A change<br/>from you or Claude"] --> lint["Ruff lint<br/>bugs + security rules"] --> fmt["Ruff format<br/>one code style"] --> tests["pytest<br/>real PostgreSQL"] --> merge["Merge to main<br/>PR only, green only"]
+```
+
+| Safety net | What it catches |
+|---|---|
+| Parameterized SQL | SQL injection: values always travel separately as `%s` parameters, never pasted into the SQL text |
+| Ruff rule S608 | Fails CI if anyone builds SQL from strings |
+| Other Ruff `S` rules | Hard-coded passwords, unsafe functions, weak randomness; any exception needs a written reason |
+| Database `CHECK` rules | Impossible data such as negative stock |
+| Separate test database | Tests wiping working data |
+| Branch protection | Direct pushes, force pushes, or merging with failing checks, for the owner too |
+| Factory guards | Only the owner's label starts a build; Claude may run only listed commands; turn and time caps; issue text is treated as data |
+
+## Docker: what it is and what we use it for
+
+Docker runs a program inside a **container**: a sealed box that holds the program and everything it needs, isolated from the rest of the machine. The recipe for a container is an **image**, a downloadable, versioned package. Here the image is `pgvector/pgvector:pg17`: PostgreSQL 17 with the pgvector extension, which Phase 2 uses for search over procedures and brand rules.
+
+We use Docker for one thing so far: **running PostgreSQL**, in two places.
+
+```mermaid
+flowchart TB
+    image[["Image: pgvector/pgvector:pg17<br/>downloaded from Docker Hub"]]
+    subgraph laptop["Your computer: docker compose up -d"]
+        c1["Container: PostgreSQL<br/>stays running"]
+        vol[("Volume dockhand-db<br/>data survives restarts")]
+        app1["Simulator and tests<br/>connect to localhost:5433"]
+        c1 --- vol
+        app1 --> c1
+    end
+    subgraph runner["GitHub Actions runner: one per CI run"]
+        c2["Container: PostgreSQL<br/>thrown away after the run"]
+        app2["pytest<br/>connects to localhost:5432"]
+        app2 --> c2
+    end
+    image --> c1
+    image --> c2
+```
+
+| | On your computer | In CI and the software factory |
+|---|---|---|
+| Started by | `docker compose up -d`, reading `docker-compose.yml` | The `services:` block in `ci.yml` and `build-from-spec.yml` |
+| Lifetime | Keeps running until stopped | Created at the start of each run, deleted at the end |
+| Data | Kept in the `dockhand-db` volume | Starts empty every time |
+| Port | 5433, because a natively installed PostgreSQL already uses 5432 | 5432 |
+
+The Python code itself is not in a container. It runs directly with `uv` on your computer and on the GitHub runner, and only the database is containerized. Packaging the app as an image is decided later, with the hosting platform.
+
+Why it matters:
+
+- **Same database everywhere.** Your computer, CI, and the factory all run the exact same PostgreSQL version from the same image, so a test that passes locally behaves the same in CI.
+- **Clean slate in CI.** Every CI run gets a brand-new database, so no leftover data can hide a bug.
+- **Nothing installed by hand.** A new contributor runs one command instead of installing and configuring PostgreSQL.
+
+## Design decisions and tradeoffs
+
+- **A simulator instead of a real warehouse system.** It makes the demo self-contained and the data repeatable. The cost is that real systems are messier; a real connector comes later with a design-partner 3PL.
+- **Plain SQL with psycopg, no ORM.** Every query is visible and explainable. See [decision 0002](decisions/0002-warehouse-database-access.md).
+- **Only the database in Docker, for now.** Containerizing the app adds a build step that buys nothing until there is somewhere to deploy it.
+- **The shortage decision is left to the agent.** The simulator records facts; judgment, such as tolerance and what to tell the brand, is what Phase 1 demonstrates.
+
+## In short
+
+Phase 0 is a fake warehouse and the guardrails around the code. The simulator runs hour by hour, records what trucks promised and what arrived, and flags shortages as exceptions. PostgreSQL holds the data and runs in Docker, both on your computer and in GitHub's CI, so everyone uses the identical database. Every change, including those Claude writes from a spec, must pass lint, security rules and tests before it can reach `main`. Phase 1 adds the first agent, which picks up those exceptions and proposes what to do.
+
+## Check yourself
+
+<details><summary>Why does the simulator take a seed?</summary>
+So the same seed always produces the same warehouse history. Tests can expect exact results, and evals can compare two agent versions on identical problems.
+</details>
+
+<details><summary>What happens if the simulator crashes halfway through an hour?</summary>
+Nothing from that hour is saved. <code>step()</code> runs in one transaction, so the database rolls back to the end of the previous hour.
+</details>
+
+<details><summary>Does the simulator decide whether to tell the brand about a shortage?</summary>
+No. It records the shortage and its dollar value. Comparing that with the brand's tolerance is the receiving agent's job.
+</details>
+
+<details><summary>Why is <code>find_shortages</code> in its own file with no database code?</summary>
+A pure function (same input, same output, no side effects) is easy to test and explain. Its tests run without PostgreSQL.
+</details>
+
+<details><summary>How is the database protected from SQL injection?</summary>
+Every value is passed as a separate <code>%s</code> parameter, which the database treats strictly as data. Ruff rule S608 fails CI if anyone builds SQL from strings.
+</details>
+
+<details><summary>Why do tables carry threepl_id and brand_id when there is only one 3PL?</summary>
+So multi-tenancy is cheap later: row-level security can filter on those columns without reshaping any table.
+</details>
+
+<details><summary>Does CI use the PostgreSQL running on your computer?</summary>
+No. GitHub starts its own throwaway PostgreSQL container from the same image for every run.
+</details>
+
+<details><summary>Could anyone on the internet make the factory build code by opening an issue?</summary>
+No. It runs only when the owner adds the <code>ready-to-build</code> label, and the result is still a pull request that must pass CI.
+</details>

@@ -1,7 +1,10 @@
 # Dockhand documentation
 
+New here? Start with [`architecture.md`](architecture.md), a tour of everything built so far.
+
 | Folder | What goes there |
 |---|---|
+| [`architecture.md`](architecture.md) | The map: every part, how they connect, the data, Docker, and the safety nets |
 | [`harness/`](harness/README.md) | One doc per harness component, numbered 01 to 10 |
 | [`product/`](product/) | The product brief and one doc per major product area (warehouse simulator, console, portal, tenancy) |
 | [`decisions/`](decisions/) | Short numbered records of significant decisions and why they were made |
