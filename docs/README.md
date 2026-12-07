@@ -5,6 +5,7 @@
 | [`harness/`](harness/README.md) | One doc per harness component, numbered 01 to 10 |
 | [`product/`](product/) | The product brief and one doc per major product area (warehouse simulator, console, portal, tenancy) |
 | [`decisions/`](decisions/) | Short numbered records of significant decisions and why they were made |
+| [`software-factory.md`](software-factory.md) | The spec-to-pull-request workflow: specs as issues, Claude Code builds, CI checks, owner merges |
 | [`security.md`](security.md) | The security model: threats, layers of defense and the status of each |
 | [`comparison/`](comparison/README.md) | Project 2: each component rebuilt in LangGraph and compared with the hand-built version |
 

@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # spec/** branches are pushed by the build-from-spec workflow. Its pull requests are
+    # opened with the workflow's own token, which GitHub does not let trigger other
+    # workflows, so CI runs on the branch push instead and the result still shows on the PR.
+    branches: [main, "spec/**"]
   pull_request:
 
 jobs:
