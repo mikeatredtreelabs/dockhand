@@ -46,6 +46,7 @@ Run the simulated warehouse for 24 simulated hours (see [docs/product/warehouse-
 
 ```bash
 uv run python -m dockhand.warehouse --reset --seed 42 --steps 24
+uv run python -m dockhand.warehouse --status    # per-brand summary of open work, runs nothing
 ```
 
 ```bash

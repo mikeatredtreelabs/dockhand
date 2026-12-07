@@ -2,6 +2,7 @@
 
     uv run python -m dockhand.warehouse --reset --seed 42 --steps 24
     uv run python -m dockhand.warehouse --steps 0 --delay 5     # run until Ctrl+C
+    uv run python -m dockhand.warehouse --status                # print a summary, run nothing
 
 Each step is one simulated hour.
 """
@@ -13,6 +14,7 @@ from datetime import UTC, datetime
 
 from dockhand.warehouse.db import connect, reset_warehouse
 from dockhand.warehouse.simulator import StepSummary, WarehouseSimulator
+from dockhand.warehouse.status import format_status, warehouse_status
 
 
 def main() -> None:
@@ -22,6 +24,9 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=24, help="hours to simulate; 0 = forever")
     parser.add_argument("--delay", type=float, default=0, help="real seconds between steps")
     parser.add_argument("--shortage-rate", type=float, default=0.3)
+    parser.add_argument(
+        "--status", action="store_true", help="print a summary per brand and exit (no steps run)"
+    )
     args = parser.parse_args()
 
     with connect() as conn:
@@ -29,6 +34,10 @@ def main() -> None:
             start = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
             reset_warehouse(conn, start)
             print(f"Warehouse reset. Simulated time starts at {start:%Y-%m-%d %H:%M} UTC.")
+
+        if args.status:
+            print(format_status(warehouse_status(conn)))
+            return
 
         simulator = WarehouseSimulator(conn, seed=args.seed, shortage_rate=args.shortage_rate)
         steps = itertools.count() if args.steps == 0 else range(args.steps)
