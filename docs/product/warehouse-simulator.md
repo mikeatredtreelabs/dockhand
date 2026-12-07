@@ -104,9 +104,12 @@ All randomness comes from one `random.Random(seed)`, and every query that feeds 
 docker compose up -d
 uv run python -m dockhand.warehouse --reset --seed 42 --steps 24
 uv run python -m dockhand.warehouse --steps 0 --delay 5     # keep running until Ctrl+C
+uv run python -m dockhand.warehouse --status                # print a summary and exit
 ```
 
 `--reset` deletes all warehouse data and reloads the catalog. Without it, the simulator carries on from its saved clock.
+
+`--status` prints the simulated time and, for every brand (including brands with no activity), the ASNs in transit, open orders, open exceptions, and the total value of open shortages in dollars. It runs no simulation steps and only reads, so it is a quick check that the simulator is producing exceptions. It can be combined with `--reset` (reset first, then print). The code is `warehouse_status(conn)` in `src/dockhand/warehouse/status.py`, which returns dataclasses; the table is formatted separately.
 
 ## Design decisions and tradeoffs
 
