@@ -6,7 +6,7 @@ A 3PL's warehouse system handles routine orders and inventory, but the exception
 
 The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
 
-> **Status:** Phase 0 (foundation). The repository, docs conventions, API skeleton, CI and the simulated warehouse are in place. The agent harness comes next. All data is invented.
+> **Status:** Phase 0 (foundation) is done: repository, docs, CI with branch protection, the simulated warehouse, the security model and a spec-to-pull-request workflow. Phase 1, the agent harness, comes next. All data is invented.
 
 ## How it fits together
 

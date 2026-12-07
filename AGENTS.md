@@ -207,8 +207,10 @@ Security is a first-class requirement. The full model, with its layers and their
 
 ## Next task
 
-Phase 0 is mostly done: the repository structure, docs conventions, the FastAPI health endpoint, Docker Compose for PostgreSQL, CI, and the simulated warehouse system (`src/dockhand/warehouse/`, documented in `docs/product/warehouse-simulator.md`, storage in decision 0002) are in place. Still to do in Phase 0:
+Phase 0 is done: repository structure, docs conventions, the FastAPI health endpoint, Docker Compose for PostgreSQL, CI with branch protection, the simulated warehouse system (`docs/product/warehouse-simulator.md`, decision 0002), the security model (`docs/security.md`), and the spec-to-pull-request workflow (`docs/software-factory.md`).
 
-1. The basic spec-to-pull-request workflow in CI (discuss the design with me first).
+Next: start Phase 1 with component 1, the agent loop. Explain it, build it, and write `docs/harness/01-agent-loop.md`.
 
-Then start Phase 1 with component 1, the agent loop: explain it, build it, and write `docs/harness/01-agent-loop.md`.
+## Working with the software factory
+
+Small, well-defined pieces of work can be written as a spec (GitHub issue, Spec template) and built by the build-from-spec workflow when the owner adds the `ready-to-build` label. Larger or design-heavy work, and anything that needs a decision from the owner, is done interactively instead.

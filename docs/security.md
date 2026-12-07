@@ -55,6 +55,7 @@ flowchart TD
 | 7 | Run and budget limits | Turn and cost limits per run; monthly AI budget per 3PL | Planned, Phase 2 |
 | 8 | Secrets | API keys and passwords live in `.env` locally (git-ignored) and in a secrets store when hosted | **Built** for local development; hosted store chosen with the hosting platform |
 | 9 | Code and dependency scanning | Ruff security rules on every push; dependency vulnerability scanning | Ruff rules **built**; dependency scanning planned (tool to be approved) |
+| 9b | Build pipeline | The build-from-spec workflow runs only when the owner labels a spec, with narrow tool permissions, turn and time limits, and no ability to merge (see `software-factory.md`) | **Built** |
 | 10 | Transport | HTTPS for every hosted endpoint; TLS to the database when hosted | Planned, with hosting |
 
 ## Design decisions and tradeoffs

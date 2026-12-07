@@ -1,0 +1,56 @@
+# A spec: one small, testable piece of work for the build-from-spec workflow.
+# When the owner adds the "ready-to-build" label, Claude Code builds it and opens a pull request.
+name: Spec
+description: Describe one piece of work for Claude Code to build and open as a pull request
+title: "Spec: "
+labels: ["spec"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep a spec small enough to review in one sitting. Adding the **ready-to-build** label
+        (owner only) starts the build. Read the whole spec before labeling it: the label is your
+        approval of everything written here.
+  - type: input
+    id: area
+    attributes:
+      label: Phase and component
+      description: Where this fits in the build plan in AGENTS.md
+      placeholder: "Phase 1, component 3 (tool system)"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should exist when this is done, and why
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements. Each one should become a test where possible.
+      placeholder: |
+        - [ ] get_asn returns the ASN header and lines for an ASN number
+        - [ ] an unknown ASN number returns a clear error, not an exception
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: What must not be changed or built in this pull request
+  - type: textarea
+    id: docs
+    attributes:
+      label: Docs to update
+      description: Component or product docs and diagrams that must change with the code
+      placeholder: docs/harness/03-tool-system.md
+  - type: textarea
+    id: security
+    attributes:
+      label: Security considerations
+      description: Data it touches, tenant scope, inputs to validate. See docs/security.md.
+    validations:
+      required: true
