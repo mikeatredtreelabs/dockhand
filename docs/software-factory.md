@@ -59,10 +59,7 @@ The workflow holds a Claude sign-in token and can push code to a public reposito
 
 ### The token detail
 
-GitHub does not let actions taken with a workflow's built-in token trigger other workflows, so a pull request opened that way would never get a CI run. Two settings handle this:
-
-- The checkout step does not keep the built-in token (`persist-credentials: false`), so pushes go through the Claude GitHub App, and those pushes do trigger workflows.
-- CI also runs on pushes to `spec/**` branches. The result attaches to the branch's latest commit, so it appears on the pull request and satisfies branch protection.
+GitHub does not let actions taken with a workflow's built-in token trigger other workflows, so a pull request opened that way would never get a CI run. The checkout step therefore does not keep the built-in token (`persist-credentials: false`), and the build pushes and opens its pull request as the Claude GitHub App. Those actions do trigger workflows, so CI runs on the pull request like on any other. Confirmed on the first real run (issue #2, pull request #3).
 
 ## Design decisions and tradeoffs
 
@@ -72,7 +69,6 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **One label as the approval gate.** It's simple and visible, and only people with write access can add labels.
 - **The agent may stop and ask.** A comment on the issue is a better outcome than a guess.
 - **Not yet included** (planned for Phase 6): evals that block a merge when agent quality drops, an AI review step, and spec decomposition, meaning one big spec split into several pull requests.
-- **To verify on the first real run:** that pushes go through the Claude GitHub App so CI runs on them. If they don't, the fallback is to re-run CI from the Actions tab, or to give the workflow a dedicated GitHub App token.
 
 ## Setup (one time)
 
