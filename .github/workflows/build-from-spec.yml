@@ -75,7 +75,11 @@ jobs:
           # Lets the gh command line read the issue and open the pull request
           GH_TOKEN: ${{ github.token }}
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Runs on the owner's Claude subscription (token from `claude setup-token`, valid
+          # one year), so builds count against plan limits instead of per-token API billing.
+          # To switch to API billing, replace this line with:
+          #   anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             You are building one spec for the Dockhand repository: issue #${{ github.event.issue.number }}.
 

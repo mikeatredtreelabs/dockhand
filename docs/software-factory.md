@@ -43,7 +43,7 @@ The pieces:
 
 ## Guards, and why each exists
 
-The workflow holds an API key and can push code to a public repository, so it is locked down like any other agent with real permissions.
+The workflow holds a Claude sign-in token and can push code to a public repository, so it is locked down like any other agent with real permissions.
 
 | Guard | What it prevents |
 |---|---|
@@ -55,7 +55,7 @@ The workflow holds an API key and can push code to a public repository, so it is
 | `--max-turns 40` and a 30-minute timeout | Runaway cost |
 | The agent opens a pull request and never merges | Unreviewed code reaching `main` |
 | Branch protection with required CI, enforced for admins too | Merging anything that fails the checks, by anyone |
-| `ANTHROPIC_API_KEY` stored as an encrypted repository secret | The key appearing in code or logs |
+| `CLAUDE_CODE_OAUTH_TOKEN` stored as an encrypted repository secret | The token appearing in code or logs |
 
 ### The token detail
 
@@ -67,6 +67,7 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 ## Design decisions and tradeoffs
 
 - **Claude Code's official GitHub Action** instead of a hand-written script that calls the API. The factory is tooling, not the product, so using the maintained action is the right trade. The hand-built work goes into Dockhand's harness.
+- **Subscription token instead of an API key.** Builds draw on the owner's Claude subscription limits rather than per-token API billing, which keeps the cost of a solo project predictable. The tradeoffs: the token is tied to one person's account, expires after a year, and heavy use competes with interactive use for the same limits. A team would use an API key with a spending limit instead, and the workflow comments show the one-line switch.
 - **Issues as specs** instead of spec files in the repository. Issues come with a form, labels for approval, comments for questions, and automatic linking to the pull request that closes them.
 - **One label as the approval gate.** It's simple and visible, and only people with write access can add labels.
 - **The agent may stop and ask.** A comment on the issue is a better outcome than a guess.
@@ -76,7 +77,7 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 ## Setup (one time)
 
 1. Install the Claude GitHub App on the repository: https://github.com/apps/claude
-2. Add the `ANTHROPIC_API_KEY` repository secret (Settings → Secrets and variables → Actions).
+2. Run `claude setup-token` on your machine. It signs in with your Claude subscription and prints a token valid for one year. Save it as the `CLAUDE_CODE_OAUTH_TOKEN` repository secret (Settings → Secrets and variables → Actions). Renew it before it expires.
 3. The `spec` and `ready-to-build` labels, branch protection, and the "Allow GitHub Actions to create pull requests" setting are already configured.
 
 ## In short
