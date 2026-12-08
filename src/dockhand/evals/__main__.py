@@ -24,6 +24,7 @@ from pathlib import Path
 
 import psycopg
 
+from dockhand.approvals.store import ApprovalQueue
 from dockhand.evals.runner import EvalReport, ScenarioResult, run_eval, run_scenario
 from dockhand.evals.setup import START_TIME, eval_agents
 from dockhand.harness.budgets import RunLimits
@@ -37,6 +38,7 @@ from dockhand.warehouse.db import (
     DEFAULT_DATABASE_URL,
     AgentConnection,
     connect,
+    connect_actor,
     connect_agent,
     connect_recorder,
     reset_warehouse,
@@ -49,6 +51,10 @@ EVAL_DATABASE_URL = os.environ.get(
 EVAL_AGENT_DATABASE_URL = os.environ.get(
     "EVAL_AGENT_DATABASE_URL",
     "postgresql://dockhand_agent:dockhand_agent@localhost:5433/dockhand_eval",
+)
+EVAL_ACTOR_DATABASE_URL = os.environ.get(
+    "EVAL_ACTOR_DATABASE_URL",
+    "postgresql://dockhand_actor:dockhand_actor@localhost:5433/dockhand_eval",
 )
 EVAL_RECORDER_DATABASE_URL = os.environ.get(
     "EVAL_RECORDER_DATABASE_URL",
@@ -90,6 +96,7 @@ def main() -> None:
         connect(EVAL_DATABASE_URL) as setup_conn,
         connect_agent(EVAL_AGENT_DATABASE_URL) as agent_conn,
         AgentConnection(lambda: connect_agent(EVAL_AGENT_DATABASE_URL)) as tools_conn,
+        AgentConnection(lambda: connect_actor(EVAL_ACTOR_DATABASE_URL)) as actor_conn,
         connect_recorder(EVAL_RECORDER_DATABASE_URL) as recorder_conn,
     ):
         ledger = RunLedger(recorder_conn)
@@ -108,6 +115,8 @@ def main() -> None:
                 tools_conn,
                 knowledge,
                 ledger,
+                actor_conn,
+                ApprovalQueue(recorder_conn),
             )
 
         report = run_eval(

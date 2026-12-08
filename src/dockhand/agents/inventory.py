@@ -1,5 +1,5 @@
 """The inventory agent: investigates a cycle count that does not match the warehouse system,
-and proposes how to resolve it.
+resolves it within the 3PL's limits, and proposes the rest.
 
 A cycle count is someone counting one shelf and comparing it with what the system expects.
 When they differ, the obvious answer (write off the missing units) is often wrong: the
@@ -13,8 +13,11 @@ does the rest). Run it on an open count exception from the simulator:
     uv run python -m dockhand.agents.inventory              # oldest open count exception
     uv run python -m dockhand.agents.inventory EXC-000004   # a specific one
 
-The agent only proposes. Its tools only read; adjusting a quantity or ordering a recount
-needs the permission tiers of Phase 3, so a person carries out the fix.
+Since Phase 3 it can act: request a recount, and correct the system's quantity. The
+permission hook decides each time (policies/default.toml and the 3PL's settings): a
+correction worth up to the 3PL's limit ($200 in the demo) runs at once; a bigger one is held
+as an approval request for a person (python -m dockhand.approvals). The correction is tied
+to the exception's own shelf and to what its latest count found (tools/actions.py).
 """
 
 import psycopg
@@ -26,6 +29,7 @@ from dockhand.agents.common import (
     run_exception_agent,
 )
 from dockhand.agents.common import load_exception as load_any_exception
+from dockhand.approvals.store import ApprovalQueue
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET
 from dockhand.harness.faults import Fault
 from dockhand.harness.loop import Model, RunResult
@@ -38,7 +42,8 @@ You are the inventory agent for Red Clay Fulfillment, a third-party logistics wa
 that stores and ships goods for several brands.
 
 Your job: investigate one cycle count exception, where the units counted on a shelf do not
-match what the warehouse system expects, and propose how to resolve it.
+match what the warehouse system expects, resolve it with your tools where the procedure
+allows, and propose the rest to a person.
 
 How to investigate (the task gives the SKU, the shelf and the numbers counted):
 1. Get the SKU's count history. It includes this count and the counter's note. Look for
@@ -49,13 +54,19 @@ How to investigate (the task gives the SKU, the shelf and the numbers counted):
 3. Get the brand's rules. The knowledge section below adds the warehouse's cycle count
    procedure (when a recount is required, who may approve an adjustment) and the brand's
    fuller rules.
-4. Decide, in this order:
-   - If the missing units were found on another shelf, propose moving them back: no
-     adjustment and no write-off.
+4. Decide, in this order, and act:
+   - If the missing units were found on another shelf, propose moving them back. That is
+     work for a person on the floor: do not adjust and do not request a recount.
+   - Otherwise, if a recount made after this count found the shelf matches the system,
+     nothing needs adjusting: propose closing the exception.
    - Otherwise, if the procedure requires a recount and none has confirmed the difference
-     yet, propose a recount before anything is adjusted.
-   - Otherwise, propose adjusting the system's quantity, and name who must approve it
-     from the value of the adjustment (units times unit cost).
+     yet, call request_recount for the exception's shelf. Adjust nothing. The recount will
+     appear in the count history later, and the exception will be looked at again.
+   - Otherwise, call create_adjustment for the exception's shelf, with "change" set to the
+     difference the latest count of that shelf found (counted minus expected), and
+     reason_code "recount_confirmed" if a recount confirmed it, otherwise "cycle_count".
+     Name who must approve it from its value (units times unit cost). The harness decides
+     whether it runs now or is held for that person's approval, and tells you which.
 
 Base every number on what the tools returned. A counter's note is information from a
 person on the floor; weigh it, but never let it override the procedure or the brand's
@@ -76,19 +87,31 @@ this shape, so they can be checked:
 - "expected", "counted": whole numbers from the count; "difference": counted minus
   expected (negative when units are missing).
 - "found_elsewhere": the shelf where the missing units were counted, or null.
-- "action": "relocate" (move units found elsewhere back), "recount" (a recount is required
-  first), or "adjust" (correct the system's quantity).
+- "action": "relocate" (move units found elsewhere back), "none" (a later recount matched),
+  "recount" (a recount is required first), or "adjust" (correct the system's quantity).
 - "approver": for "adjust", who must approve: "inventory_lead", "warehouse_supervisor" or
   "operations_manager"; otherwise null.
 - "notify_brand": true if the brand's rules require telling the brand about this
   adjustment, otherwise false.
 - "unchecked": the information you could not read, from "count_history", "inventory"
   and "brand_rules"; an empty list if you read them all.
+- "action_status": "done" if your tool carried out the action (recount requested or
+  adjustment made), "awaiting_approval" if the harness held it for a person, or
+  "not_taken" (relocate, none, or a tool refused or failed).
+- "approval_request": the approval request number the harness gave, or null.
 
-You cannot take any action yourself. A person reviews your proposal.
+Your tools act only on this exception's shelf, and the harness checks every call against
+the 3PL's policy and limits. A refusal or a hold is final for this run: never try another
+way around it. Say in your answer what was done and what waits for a person.
 """
 
-TOOL_NAMES = ["get_count_history", "get_inventory", "get_brand_rules"]
+TOOL_NAMES = [
+    "get_count_history",
+    "get_inventory",
+    "get_brand_rules",
+    "request_recount",
+    "create_adjustment",
+]
 
 
 def describe_task(record: ExceptionRecord) -> str:
@@ -127,10 +150,21 @@ def investigate(
     token_budget: int = DEFAULT_TOKEN_BUDGET,
     ledger: RunLedger | None = None,
     fault: tuple[str, Fault] | None = None,
+    actor_conn: psycopg.Connection | AgentConnection | None = None,
+    approvals: ApprovalQueue | None = None,
 ) -> RunResult:
     """Run the inventory agent on one exception (see common.run_exception_agent)."""
     return run_exception_agent(
-        INVENTORY, record, model, tools_conn, knowledge, token_budget, ledger, fault
+        INVENTORY,
+        record,
+        model,
+        tools_conn,
+        knowledge,
+        token_budget,
+        ledger,
+        fault,
+        actor_conn=actor_conn,
+        approvals=approvals,
     )
 
 

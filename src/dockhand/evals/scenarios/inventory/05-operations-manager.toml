@@ -10,3 +10,5 @@ recounted = true
 action = "adjust"
 approver = "operations_manager"
 notify_brand = true
+action_status = "awaiting_approval"
+adjustment = "held"

@@ -9,3 +9,5 @@ counted = 158
 action = "adjust"
 approver = "inventory_lead"
 notify_brand = true
+action_status = "done"
+adjustment = "made"

@@ -10,6 +10,7 @@ simulated time forward one hour and does what a warehouse does in that hour:
 3. Maybe receive a new ASN from a supplier (a truck on its way).
 4. Receive some new customer orders.
 5. Maybe count one shelf (a cycle count), and raise an exception if it does not match.
+6. Carry out recounts the inventory agent requested (Phase 3).
 
 Randomness comes from a random.Random seeded at the start, and every query that feeds a
 decision has an ORDER BY, so the same seed from a fresh reset always produces the same data.
@@ -45,6 +46,7 @@ class StepSummary:
     orders_created: list[str] = field(default_factory=list)
     orders_shipped: list[str] = field(default_factory=list)
     counts_done: list[str] = field(default_factory=list)
+    recounts_done: list[str] = field(default_factory=list)
 
 
 class WarehouseSimulator:
@@ -58,6 +60,7 @@ class WarehouseSimulator:
         count_rate: float = 0.3,
         count_mismatch_rate: float = 0.15,
         short_pick_rate: float = 0.03,
+        recount_miscount_rate: float = 0.25,
     ):
         """
         shortage_rate: chance that an arriving truck is short on at least one line.
@@ -69,6 +72,8 @@ class WarehouseSimulator:
             whole case put away on the neighbouring shelf.
         short_pick_rate: chance that the picker finds an order's shelf short. With the
             defaults, about one short pick per simulated day.
+        recount_miscount_rate: chance that a requested recount finds the shelf matches the
+            system after all (the first count was wrong).
         """
         self.conn = conn
         # Not for security: a seeded generator is what makes runs repeatable
@@ -84,6 +89,9 @@ class WarehouseSimulator:
         # And one for short picks (seed + 2). Not for security, like the others.
         self.pick_rng = random.Random(None if seed is None else seed + 2)  # noqa: S311
         self.short_pick_rate = short_pick_rate
+        # And one for recounts (seed + 3). Not for security, like the others.
+        self.recount_rng = random.Random(None if seed is None else seed + 3)  # noqa: S311
+        self.recount_miscount_rate = recount_miscount_rate
 
     def run(self, steps: int) -> list[StepSummary]:
         return [self.step() for _ in range(steps)]
@@ -98,6 +106,7 @@ class WarehouseSimulator:
             self._maybe_create_asn(now, summary)
             self._create_orders(now, summary)
             self._maybe_count_a_shelf(now, summary)
+            self._carry_out_recounts(now, summary)
             self.conn.execute(
                 "UPDATE simulator_clock SET sim_time = %s, steps = steps + 1 WHERE id = 1",
                 (now + STEP,),
@@ -377,6 +386,51 @@ class WarehouseSimulator:
                 (catalog.THREEPL_ID, brand_id, count_number, Jsonb([details]), now),
             ).fetchone()[0]
             summary.exceptions_created.append(exception_number)
+
+    # 6. Recounts --------------------------------------------------------------------
+
+    def _carry_out_recounts(self, now: datetime, summary: StepSummary) -> None:
+        """Count again every shelf the inventory agent asked to recount.
+
+        There is no hidden "true" stock in the simulator, so a recount repeats what the
+        latest count of the shelf found: the same difference from what the system now
+        expects. Sometimes (recount_miscount_rate) the shelf matches after all, because the
+        first count was wrong. The exception stays open; the agent looks again.
+        """
+        requests = self.conn.execute(
+            """
+            SELECT request_number, sku, location, brand_id FROM recount_requests
+            WHERE status = 'open'
+            ORDER BY request_number
+            """
+        ).fetchall()
+        for request_number, sku, location, brand_id in requests:
+            shelf = self.conn.execute(
+                "SELECT on_hand FROM inventory WHERE sku = %s AND location = %s",
+                (sku, location),
+            ).fetchone()
+            expected = shelf[0] if shelf else 0
+            last = self.conn.execute(
+                """
+                SELECT expected_qty, counted_qty FROM cycle_counts
+                WHERE sku = %s AND location = %s
+                ORDER BY counted_at DESC, count_number DESC
+                LIMIT 1
+                """,
+                (sku, location),
+            ).fetchone()
+            difference = last[1] - last[0] if last else 0
+            counted = max(0, expected + difference)
+            if self.recount_rng.random() < self.recount_miscount_rate:
+                counted = expected
+            note = f"Recount for {request_number}."
+            count_number = self._record_count(sku, location, brand_id, expected, counted, note, now)
+            self.conn.execute(
+                "UPDATE recount_requests SET status = 'done', count_number = %s "
+                "WHERE request_number = %s",
+                (count_number, request_number),
+            )
+            summary.recounts_done.append(count_number)
 
     def _record_count(
         self,

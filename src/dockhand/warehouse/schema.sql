@@ -60,6 +60,8 @@ CREATE SEQUENCE receipt_number_seq;
 CREATE SEQUENCE order_number_seq;
 CREATE SEQUENCE exception_number_seq;
 CREATE SEQUENCE count_number_seq;
+CREATE SEQUENCE adjustment_number_seq;
+CREATE SEQUENCE recount_number_seq;
 
 -- Advance ship notice: the supplier's "here is what we are sending" before the truck arrives.
 CREATE TABLE asns (
@@ -159,6 +161,41 @@ CREATE TABLE exceptions (
     created_at       TIMESTAMPTZ NOT NULL
 );
 
+-- A correction of the system's quantity on one shelf, made by an agent's create_adjustment
+-- tool (component 7), on its own under the 3PL's limit or after a person approved it.
+-- Each confirmed count is applied once at most (count_number is unique).
+CREATE TABLE adjustments (
+    adjustment_number TEXT PRIMARY KEY
+                      DEFAULT 'ADJ-' || lpad(nextval('adjustment_number_seq')::TEXT, 6, '0'),
+    threepl_id        TEXT NOT NULL REFERENCES threepls (id),
+    brand_id          TEXT NOT NULL REFERENCES brands (id),
+    sku               TEXT NOT NULL REFERENCES products (sku),
+    location          TEXT NOT NULL,
+    change_qty        INTEGER NOT NULL CHECK (change_qty <> 0),  -- negative: units removed
+    on_hand_before    INTEGER NOT NULL,
+    on_hand_after     INTEGER NOT NULL CHECK (on_hand_after >= 0),
+    reason_code       TEXT NOT NULL CHECK (reason_code IN ('cycle_count', 'recount_confirmed')),
+    count_number      TEXT NOT NULL UNIQUE REFERENCES cycle_counts (count_number),
+    exception_number  TEXT NOT NULL REFERENCES exceptions (exception_number),
+    approval_number   TEXT,  -- the person's approval it ran under; NULL: within the limit
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A request to count a shelf again, made by an agent's request_recount tool. The simulator
+-- carries out open requests on its next step and records the new count here.
+CREATE TABLE recount_requests (
+    request_number   TEXT PRIMARY KEY
+                     DEFAULT 'RCT-' || lpad(nextval('recount_number_seq')::TEXT, 6, '0'),
+    threepl_id       TEXT NOT NULL REFERENCES threepls (id),
+    brand_id         TEXT NOT NULL REFERENCES brands (id),
+    sku              TEXT NOT NULL REFERENCES products (sku),
+    location         TEXT NOT NULL,
+    exception_number TEXT REFERENCES exceptions (exception_number),
+    status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+    count_number     TEXT REFERENCES cycle_counts (count_number),  -- the recount, once done
+    requested_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- The simulator's clock. One row. Simulated time moves one hour per step, so a restarted
 -- simulator carries on from where it stopped.
 CREATE TABLE simulator_clock (
@@ -194,3 +231,27 @@ GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exce
 GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship_by, status,
               shipped_at)
     ON orders TO dockhand_agent;
+-- The agent can see what it and others did: adjustments made and recounts requested
+GRANT SELECT ON adjustments, recount_requests TO dockhand_agent;
+
+-- The database user for tools that change the warehouse (component 7, decision 0010).
+--
+-- It can add adjustments and recount requests, and change one column, inventory.on_hand.
+-- Nothing else: no deletes, no other columns, no orders, no customer names. It reads only
+-- what those tools check before writing. The read-only agent user stays read-only; the
+-- permission hook decides whether a tool may run, and this user limits what it can do if it
+-- does.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_actor') THEN
+        CREATE ROLE dockhand_actor LOGIN PASSWORD 'dockhand_actor';
+    END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA warehouse TO dockhand_actor;
+GRANT SELECT ON products, exceptions, cycle_counts, inventory, adjustments, recount_requests
+    TO dockhand_actor;
+GRANT INSERT ON adjustments, recount_requests TO dockhand_actor;
+GRANT UPDATE (on_hand) ON inventory TO dockhand_actor;
+GRANT USAGE ON SEQUENCE adjustment_number_seq, recount_number_seq TO dockhand_actor;

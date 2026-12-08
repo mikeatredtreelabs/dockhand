@@ -8,3 +8,6 @@ counted = 109
 [expect]
 action = "recount"
 difference = -11
+action_status = "done"
+adjustment = "none"
+recount_requested = true

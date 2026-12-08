@@ -59,6 +59,8 @@ def _print_summary(summary: StepSummary) -> None:
         f"{len(summary.counts_done)} counted",
     ]
     line = f"{summary.sim_time:%Y-%m-%d %H:%M}  " + ", ".join(parts)
+    if summary.recounts_done:
+        line += "  recounted: " + ", ".join(summary.recounts_done)
     if summary.exceptions_created:
         line += "  ! exception: " + ", ".join(summary.exceptions_created)
     print(line)
