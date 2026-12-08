@@ -71,9 +71,11 @@ Everything else:
 | `src/dockhand/knowledge/` | The knowledge base: the 3PL's procedures and brand rules as embedded chunks in their own `knowledge` schema, the demo documents, and the loader (see [harness/04-context-manager.md](harness/04-context-manager.md)) |
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |
 | `src/dockhand/tools/inventory.py` | The inventory agent's read-only tools: `get_count_history`, `get_inventory` |
+| `src/dockhand/tools/fulfillment.py` | The fulfillment agent's read-only tools: `get_order`, `find_alternate_stock` |
 | `src/dockhand/agents/common.py` | What every agent shares: loading its exception, setting the scope, binding tools and knowledge, the budget, recording the run, the command line |
 | `src/dockhand/agents/receiving.py` | The receiving agent: instructions, tool names and task (see [agents/receiving.md](agents/receiving.md)) |
 | `src/dockhand/agents/inventory.py` | The inventory agent, for cycle counts that don't match (see [agents/inventory.md](agents/inventory.md)) |
+| `src/dockhand/agents/fulfillment.py` | The fulfillment agent, for short picks (see [agents/fulfillment.md](agents/fulfillment.md)) |
 | `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
 | `tests/test_*.py` | Shortage math, simulator, status counts, health check, and each harness component, the knowledge base and the receiving agent |
 | `pyproject.toml` | Dependencies and the Ruff rule list, including the security rules |
@@ -91,11 +93,12 @@ The central idea is "promised versus counted". An **ASN** (advance ship notice) 
 flowchart LR
     threepl["threepls<br/>the 3PL"] --> brands["brands<br/>shortage tolerance,<br/>handling rules"] --> products["products<br/>cost in cents"] --> inventory["inventory<br/>units on the shelf"]
     asn["asns + asn_lines<br/>'we are sending 120'"] -- "counted as" --> receipt["receipts + receipt_lines<br/>'we counted 114'"]
-    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage or<br/>cycle_count_discrepancy, open"]
+    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage,<br/>cycle_count_discrepancy<br/>or short_pick, open"]
     counts["cycle_counts<br/>'shelf A-01-02: expected 240, counted 228'"] -- "if short" --> exc
     inventory -- "counted as" --> counts
     receipt -- "adds units" --> inventory
     orders["orders + order_lines"] -- "shipping removes units" --> inventory
+    orders -- "picker finds a shelf short" --> exc
 ```
 
 - **Every row says whose it is.** Rows carry `threepl_id`, and brand-owned rows carry `brand_id`, so row-level security (the database itself hiding other tenants' rows) can be added in Phase 5 without reshaping tables.
@@ -113,7 +116,7 @@ flowchart TD
     t1 --> check{"find_shortages():<br/>fewer than promised?"}
     check -- yes --> exc["Record a receiving_shortage exception"]
     check -- no --> t2
-    exc --> t2["Step 2: Ship open orders that have enough stock"]
+    exc --> t2["Step 2: Ship open orders that have enough stock<br/>3% of the time the picker finds a shelf short:<br/>hold the order, record a short_pick exception"]
     t2 --> t3["Step 3: Maybe a new ASN: 40% chance,<br/>arrives in 1 to 6 hours"]
     t3 --> t4["Step 4: Zero to three new customer orders"]
     t4 --> t5["Step 5: Maybe count a shelf: 30% chance,<br/>15% of counts don't match"]

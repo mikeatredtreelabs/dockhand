@@ -171,3 +171,12 @@ def _load_catalog(conn: psycopg.Connection) -> None:
                 product.starting_on_hand,
             ),
         )
+    for sku, (location, units) in catalog.RESERVE_STOCK.items():
+        brand_id = next(p.brand_id for p in catalog.PRODUCTS if p.sku == sku)
+        conn.execute(
+            """
+            INSERT INTO inventory (sku, location, threepl_id, brand_id, on_hand)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (sku, location, catalog.THREEPL_ID, brand_id, units),
+        )

@@ -38,7 +38,9 @@ BRANDS = (
         handling_rules=(
             "Shortages of 2% or less of the ASN quantity are accepted and adjusted "
             "without notifying the brand. Larger shortages must be reported to the brand "
-            "within one business day. Store all coffee away from strong-smelling goods."
+            "within one business day. Store all coffee away from strong-smelling goods. "
+            "If an order cannot be filled in full, ask the brand to approve shipping what is "
+            "available now and the rest later."
         ),
         suppliers=("Blue Mesa Green Coffee Importers", "Harlow Packaging Supply"),
     ),
@@ -50,7 +52,8 @@ BRANDS = (
             "Report every shortage to the brand, however small, with the ASN number and "
             "the missing quantity by SKU. Do not adjust expected quantities until the "
             "brand confirms. Tents and sleeping bags must be stored off the floor. "
-            "Report any inventory write-off over $100 to the brand."
+            "Report any inventory write-off over $100 to the brand. Never split an order: "
+            "hold it until it can ship complete."
         ),
         suppliers=("Northfork Textile Works", "Cairn Ridge Manufacturing"),
     ),
@@ -62,7 +65,8 @@ BRANDS = (
             "Report every shortage to the brand. Record the lot number and expiry date "
             "of every case received. Reject any case with less than 6 months to expiry. "
             "Pet food is shipped oldest expiry first. Report every inventory write-off to "
-            "the brand."
+            "the brand. If an order cannot be filled in full, ask the brand to approve "
+            "cancelling the short line so the rest ships on time."
         ),
         suppliers=("Meadowline Pet Foods", "Copperleaf Co-Packers"),
     ),
@@ -86,6 +90,18 @@ PRODUCTS = (
     Product("BWP-TREAT-JRK", "barkwell", "Beef jerky treats, 8 oz", 540, 24, "C-02-01", 288),
     Product("BWP-CAN-TUR-12", "barkwell", "Turkey stew, case of 12 cans", 1680, 6, "C-02-02", 96),
 )
+
+# Extra cases on the reserve rack for half the products: sku -> (location, units). When a
+# picker finds a shelf short, stock here can fill the order (the fulfillment agent's first
+# check). The other products have no reserve, so their short picks need another answer.
+RESERVE_STOCK = {
+    "KRC-HOUSE-12": ("R-01-01", 48),
+    "KRC-DECAF-12": ("R-01-02", 24),
+    "SWG-TENT-2P": ("R-02-01", 8),
+    "SWG-HEADLAMP": ("R-02-02", 48),
+    "BWP-KIB-CHK-15": ("R-03-01", 16),
+    "BWP-TREAT-JRK": ("R-03-02", 48),
+}
 
 # Invented ship-to customers for orders: (name, city)
 CUSTOMERS = (

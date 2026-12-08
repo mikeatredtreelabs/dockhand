@@ -16,7 +16,8 @@ def test_reset_loads_the_demo_catalog(warehouse_conn):
 
     assert brands == len(catalog.BRANDS)
     assert products == len(catalog.PRODUCTS)
-    assert stocked == len(catalog.PRODUCTS)
+    # One home shelf per product, plus the reserve rack for some
+    assert stocked == len(catalog.PRODUCTS) + len(catalog.RESERVE_STOCK)
 
 
 def test_each_step_advances_the_clock_one_hour(warehouse_conn):
@@ -121,6 +122,47 @@ def test_a_misplaced_case_is_found_on_the_neighbouring_shelf(warehouse_conn):
         assert "not on record" in note
 
 
+def test_a_short_pick_holds_the_order_and_raises_an_exception(warehouse_conn):
+    WarehouseSimulator(warehouse_conn, seed=7, short_pick_rate=1.0).run(24)
+
+    rows = warehouse_conn.execute(
+        """
+        SELECT o.status, e.details, l.qty
+        FROM exceptions e
+        JOIN orders o ON o.order_number = e.order_number
+        JOIN order_lines l ON l.order_number = o.order_number AND l.sku = e.details->0->>'sku'
+        WHERE e.type = 'short_pick'
+        """
+    ).fetchall()
+    shipped = warehouse_conn.execute(
+        "SELECT count(*) FROM orders WHERE status = 'shipped'"
+    ).fetchone()[0]
+    homes = {product.sku: product.home_location for product in catalog.PRODUCTS}
+    assert rows
+    assert shipped == 0  # every order the picker tried came up short
+    for status, details, qty in rows:
+        (line,) = details
+        assert status == "held"
+        assert line["ordered_qty"] == qty
+        assert 0 <= line["found_qty"] < qty
+        assert line["location"] == homes[line["sku"]]
+
+
+def test_orders_ship_from_the_home_shelf_and_leave_the_reserve_alone(warehouse_conn):
+    WarehouseSimulator(warehouse_conn, seed=7, short_pick_rate=0.0).run(48)
+
+    reserve = warehouse_conn.execute(
+        "SELECT sku, location, on_hand FROM inventory WHERE location LIKE 'R-%' ORDER BY sku"
+    ).fetchall()
+    shipped = warehouse_conn.execute(
+        "SELECT count(*) FROM orders WHERE status = 'shipped'"
+    ).fetchone()[0]
+    assert shipped > 0
+    assert reserve == sorted(
+        (sku, loc, units) for sku, (loc, units) in catalog.RESERVE_STOCK.items()
+    )
+
+
 def test_adding_counts_did_not_change_the_receiving_history(test_database):
     def receipts(**options):
         with connect(test_database) as conn:
@@ -129,3 +171,4 @@ def test_adding_counts_did_not_change_the_receiving_history(test_database):
             return conn.execute("SELECT * FROM receipt_lines ORDER BY 1, 2").fetchall()
 
     assert receipts(count_rate=0.0) == receipts(count_rate=1.0)
+    assert receipts(short_pick_rate=0.0) == receipts(short_pick_rate=1.0)

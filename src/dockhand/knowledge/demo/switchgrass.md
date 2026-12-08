@@ -26,3 +26,9 @@ before the camping season.
 
 Report any inventory write-off worth more than $100 to the brand within one business day,
 with the SKU, the quantity and the value. Smaller adjustments need not be reported.
+
+## Orders that cannot be filled
+
+Never split a Switchgrass order. Customers expect every item of a camping kit to arrive
+together. If an order cannot be filled in full, hold the whole order until it can ship
+complete, and tell the brand's account manager. Do not ask the brand to split or cancel.

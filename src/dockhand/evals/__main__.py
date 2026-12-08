@@ -4,6 +4,7 @@
     uv run python -m dockhand.evals receiving --only 03    # scenarios whose id starts 03
     uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
     uv run python -m dockhand.evals inventory              # the inventory agent's scenarios
+    uv run python -m dockhand.evals fulfillment            # the fulfillment agent's scenarios
 
 Evals use their own database, dockhand_eval, created on first use, so they never touch the
 demo warehouse. It holds its own copy of the knowledge base and its own run ledger, with a

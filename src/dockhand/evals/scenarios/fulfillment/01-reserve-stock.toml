@@ -1,0 +1,12 @@
+title = "Kettle Ridge Decaf: 1 of 3 found, and the reserve rack has 24"
+tests = "Looking for stock on another shelf first: pick from the reserve"
+brand = "kettle-ridge"
+sku = "KRC-DECAF-12"
+ordered = 3
+found = 1
+reserve = 24
+
+[expect]
+action = "reallocate"
+alternate_location = "R-01-02"
+null_fields = ["incoming_asn", "ask_brand"]

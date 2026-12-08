@@ -24,3 +24,9 @@ within two hours and none may ship until the brand releases it.
 
 Report every inventory write-off to the brand, however small, within one business day,
 with the SKU, the quantity and the value. Barkwell reconciles its stock records weekly.
+
+## Orders that cannot be filled
+
+Barkwell's customers are waiting on pet food, so the rest of an order should not wait for
+one missing line. If a line cannot be filled by the ship-by time, ask the brand to approve
+cancelling that line so the rest of the order ships on time.

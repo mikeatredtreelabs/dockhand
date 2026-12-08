@@ -1,0 +1,13 @@
+title = "Barkwell salmon kibble: none found on a two-line order"
+tests = "Barkwell's rule: ask to cancel the short line so the rest ships on time"
+brand = "barkwell"
+sku = "BWP-KIB-SAL-15"
+ordered = 2
+found = 0
+other_lines = [{ sku = "BWP-TREAT-JRK", qty = 2 }]
+
+[expect]
+action = "hold"
+ask_brand = "cancel_line"
+request_count = true
+null_fields = ["alternate_location", "incoming_asn"]

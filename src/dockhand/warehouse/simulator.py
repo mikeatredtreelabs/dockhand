@@ -5,15 +5,17 @@ simulated time forward one hour and does what a warehouse does in that hour:
 
 1. Unload trucks that are due: count what arrived, record a receipt, put the goods on the
    shelf, and raise an exception if fewer units arrived than the ASN promised.
-2. Ship open orders that have enough stock.
+2. Ship open orders that have enough stock on their home shelves. Sometimes the picker
+   finds a shelf short: the order is held and a short pick exception is raised.
 3. Maybe receive a new ASN from a supplier (a truck on its way).
 4. Receive some new customer orders.
 5. Maybe count one shelf (a cycle count), and raise an exception if it does not match.
 
 Randomness comes from a random.Random seeded at the start, and every query that feeds a
 decision has an ORDER BY, so the same seed from a fresh reset always produces the same data.
-That makes tests and demo runs repeatable. Cycle counts have their own generator, so adding
-them did not change the receiving and order history a seed produces.
+That makes tests and demo runs repeatable. Cycle counts and short picks have their own
+generators, so adding them did not change the receiving history or the orders a seed
+produces.
 """
 
 import random
@@ -29,6 +31,7 @@ from dockhand.warehouse.matching import find_shortages
 STEP = timedelta(hours=1)
 UNIT_COSTS = {product.sku: product.unit_cost_cents for product in catalog.PRODUCTS}
 CASE_QTY = {product.sku: product.case_qty for product in catalog.PRODUCTS}
+HOME = {product.sku: product.home_location for product in catalog.PRODUCTS}
 
 
 @dataclass
@@ -54,6 +57,7 @@ class WarehouseSimulator:
         max_orders_per_step: int = 3,
         count_rate: float = 0.3,
         count_mismatch_rate: float = 0.15,
+        short_pick_rate: float = 0.03,
     ):
         """
         shortage_rate: chance that an arriving truck is short on at least one line.
@@ -63,6 +67,8 @@ class WarehouseSimulator:
         count_mismatch_rate: chance that a count does not match the system. With the
             defaults, about one mismatch per simulated day. A third of mismatches are a
             whole case put away on the neighbouring shelf.
+        short_pick_rate: chance that the picker finds an order's shelf short. With the
+            defaults, about one short pick per simulated day.
         """
         self.conn = conn
         # Not for security: a seeded generator is what makes runs repeatable
@@ -75,6 +81,9 @@ class WarehouseSimulator:
         self.count_rng = random.Random(None if seed is None else seed + 1)  # noqa: S311
         self.count_rate = count_rate
         self.count_mismatch_rate = count_mismatch_rate
+        # And one for short picks (seed + 2). Not for security, like the others.
+        self.pick_rng = random.Random(None if seed is None else seed + 2)  # noqa: S311
+        self.short_pick_rate = short_pick_rate
 
     def run(self, steps: int) -> list[StepSummary]:
         return [self.step() for _ in range(steps)]
@@ -140,8 +149,8 @@ class WarehouseSimulator:
                 )
                 # Each product has one home location for now, so one row per SKU
                 self.conn.execute(
-                    "UPDATE inventory SET on_hand = on_hand + %s WHERE sku = %s",
-                    (qty, sku),
+                    "UPDATE inventory SET on_hand = on_hand + %s WHERE sku = %s AND location = %s",
+                    (qty, sku, HOME[sku]),
                 )
             self.conn.execute(
                 "UPDATE asns SET status = 'received' WHERE asn_number = %s", (asn_number,)
@@ -189,8 +198,10 @@ class WarehouseSimulator:
     def _ship_open_orders(self, now: datetime, summary: StepSummary) -> None:
         """Ship every open order placed before this hour that has enough stock.
 
-        An order without enough stock stays open. In Phase 2 that becomes a short-pick
-        exception for the fulfillment agent.
+        Orders are picked from each product's home shelf. An order without enough stock on
+        record stays open and is tried again next hour. Sometimes the picker finds a shelf
+        short even though the record says there is enough: the order is held, and a short
+        pick exception is raised for the fulfillment agent.
         """
         open_orders = self.conn.execute(
             "SELECT order_number FROM orders WHERE status = 'open' AND created_at < %s "
@@ -202,7 +213,9 @@ class WarehouseSimulator:
             lines = self.conn.execute(
                 """
                 SELECT l.sku, l.qty, i.on_hand
-                FROM order_lines l JOIN inventory i ON i.sku = l.sku
+                FROM order_lines l
+                JOIN products p ON p.sku = l.sku
+                JOIN inventory i ON i.sku = l.sku AND i.location = p.home_location
                 WHERE l.order_number = %s
                 ORDER BY l.sku
                 """,
@@ -210,15 +223,55 @@ class WarehouseSimulator:
             ).fetchall()
             if any(on_hand < qty for _, qty, on_hand in lines):
                 continue
+            if self.pick_rng.random() < self.short_pick_rate:
+                self._short_pick(order_number, lines, now, summary)
+                continue
             for sku, qty, _ in lines:
                 self.conn.execute(
-                    "UPDATE inventory SET on_hand = on_hand - %s WHERE sku = %s", (qty, sku)
+                    "UPDATE inventory SET on_hand = on_hand - %s WHERE sku = %s AND location = %s",
+                    (qty, sku, HOME[sku]),
                 )
             self.conn.execute(
                 "UPDATE orders SET status = 'shipped', shipped_at = %s WHERE order_number = %s",
                 (now, order_number),
             )
             summary.orders_shipped.append(order_number)
+
+    def _short_pick(
+        self, order_number: str, lines: list, now: datetime, summary: StepSummary
+    ) -> None:
+        """The picker finds one line's shelf short: hold the order and raise an exception.
+
+        The system's on-hand quantity is not changed, as with cycle counts: the record is
+        wrong, and fixing it is someone's decision.
+        """
+        sku, ordered, _ = self.pick_rng.choice(lines)
+        found = self.pick_rng.randint(0, ordered - 1)
+        brand_id = self.conn.execute(
+            "SELECT brand_id FROM orders WHERE order_number = %s", (order_number,)
+        ).fetchone()[0]
+        self.conn.execute(
+            "UPDATE orders SET status = 'held' WHERE order_number = %s", (order_number,)
+        )
+        details = {
+            "sku": sku,
+            "location": HOME[sku],
+            "ordered_qty": ordered,
+            "found_qty": found,
+            "short_qty": ordered - found,
+            "short_value_cents": (ordered - found) * UNIT_COSTS[sku],
+            "picker_note": "",
+        }
+        exception_number = self.conn.execute(
+            """
+            INSERT INTO exceptions (threepl_id, brand_id, type, status, order_number,
+                                    details, created_at)
+            VALUES (%s, %s, 'short_pick', 'open', %s, %s, %s)
+            RETURNING exception_number
+            """,
+            (catalog.THREEPL_ID, brand_id, order_number, Jsonb([details]), now),
+        ).fetchone()[0]
+        summary.exceptions_created.append(exception_number)
 
     # 3. New ASNs ----------------------------------------------------------------------
 

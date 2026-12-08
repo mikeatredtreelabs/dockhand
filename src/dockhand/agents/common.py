@@ -32,6 +32,7 @@ from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
 from dockhand.runs.ledger import RunLedger
+from dockhand.tools.fulfillment import fulfillment_tools
 from dockhand.tools.inventory import inventory_tools
 from dockhand.tools.warehouse import warehouse_tools
 from dockhand.warehouse.db import AgentConnection, connect_agent, connect_recorder
@@ -48,6 +49,7 @@ class ExceptionRecord:
     asn_number: str | None
     receipt_number: str | None
     count_number: str | None
+    order_number: str | None
     details: list[dict]  # what the warehouse system recorded, one entry per short line
 
 
@@ -73,7 +75,7 @@ def load_exception(
         row = conn.execute(
             """
             SELECT exception_number, type, threepl_id, brand_id, asn_number, receipt_number,
-                   count_number, details
+                   count_number, order_number, details
             FROM exceptions
             WHERE type = %s AND status = 'open'
             ORDER BY created_at, exception_number
@@ -85,7 +87,7 @@ def load_exception(
         row = conn.execute(
             """
             SELECT exception_number, type, threepl_id, brand_id, asn_number, receipt_number,
-                   count_number, details
+                   count_number, order_number, details
             FROM exceptions
             WHERE exception_number = %s AND type = %s
             """,
@@ -99,7 +101,7 @@ def load_exception(
 def all_tools(conn: psycopg.Connection | AgentConnection) -> ToolRegistry:
     """Every warehouse tool. Each agent binds only the ones it is given."""
     registry = ToolRegistry()
-    for spec in [*warehouse_tools(conn), *inventory_tools(conn)]:
+    for spec in [*warehouse_tools(conn), *inventory_tools(conn), *fulfillment_tools(conn)]:
         registry.register(spec)
     return registry
 

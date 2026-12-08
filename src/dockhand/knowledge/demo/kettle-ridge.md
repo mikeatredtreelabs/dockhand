@@ -27,3 +27,9 @@ they are never returned to the roaster.
 
 The brand does not need to be told about inventory adjustments found by cycle counts. The
 warehouse's cycle count procedure applies as written.
+
+## Orders that cannot be filled
+
+Partial shipments are fine for this brand. If an order cannot be filled in full by its
+ship-by time, ask the brand to approve splitting it: ship the lines and units available
+now, and the rest when stock arrives.
