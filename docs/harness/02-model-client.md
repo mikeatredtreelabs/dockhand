@@ -61,6 +61,20 @@ flowchart LR
 - **The harness implements tool calling.** The JSON schema makes Claude Code check the reply's shape, and `parse_action` checks it again. A reply that breaks the rules is never turned into an action.
 - **Everything that could change the command is kept out of it.** The command is a fixed list run without a shell, and the conversation goes in on standard input. Ruff's subprocess check (S603) is silenced on that one line, with that reason.
 - **Retry failures, not bad replies.** A crashed process or a timeout is usually temporary, so it is retried, with a 2 s and then a 4 s pause (component 6). A badly formed reply is passed up as `MalformedReply`, and the loop gives the model one repair turn (see `06-error-handling.md`).
+- **A timeout ends the whole process tree.** `claude` starts programs of its own during a call (on Windows, a shell and a console window), and they share its output. Python's `subprocess.run` ends only `claude` when its timeout expires, then waits for the output to close, which those programs keep open. In an eval a stalled call ran 569 seconds against a 120-second run limit. `run_command` replaces it: on a timeout it ends the process and everything it started (`taskkill /F /T` on Windows, which is part of Windows; the process group on Linux and macOS), then waits at most 5 more seconds for the output before giving up on it. A test starts a program with a child that keeps the output open: the old way took 22 seconds against a 2-second timeout, the new way about 2. A real `claude` call given 3 seconds now stops at 3.4.
+
+```mermaid
+flowchart TB
+    T["Timeout expires"] --> O{"Old: subprocess.run"}
+    O --> K1["End claude.exe only"]
+    K1 --> W["Wait for the output to close:<br/>its shell and console still hold it"]
+    W --> L["Returns minutes late"]
+    T --> N{"New: run_command"}
+    N --> K2["End claude.exe and every program it started"]
+    K2 --> C["Wait at most 5 s for the output"]
+    C --> R["TimeoutExpired: retried or OutOfTime, on time"]
+```
+
 - **One action per call.** This matches the loop: one tool request or a final answer per turn.
 - **Usage is recorded on the client.** The loop's interface stays small, and cost tracking (component 5) and the event stream (component 8) will read `calls`.
 

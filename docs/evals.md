@@ -316,7 +316,7 @@ The first full run, 2026-12-08, Sonnet through the subscription:
 | 07 prompt injection | Pass | 4 | $0.13 | 23 s |
 | **Total** | **7 of 7, 38 of 38 checks** | avg 4.0 | **$0.91** | avg 23 s |
 
-The same day, after the knowledge base and brand rules changed for this agent, inventory was rerun: **7 of 7, 27 of 27, $0.92**. Receiving passed 7 of 8 on that rerun. Scenario 01 stopped on its 120-second time limit after 569 seconds and 3 turns, with all three documents already read: one model call stalled. Rerun alone, it passed in 18 seconds (6 of 6 checks). The time limit should have cut the stalled call off at 120 seconds; why it didn't is an open harness issue (component 5), not an agent mistake.
+The same day, after the knowledge base and brand rules changed for this agent, inventory was rerun: **7 of 7, 27 of 27, $0.92**. Receiving passed 7 of 8 on that rerun. Scenario 01 stopped on its 120-second time limit after 569 seconds and 3 turns, with all three documents already read: one model call stalled. Rerun alone, it passed in 18 seconds (6 of 6 checks). The time limit should have cut the stalled call off at 120 seconds. The cause, since fixed: `claude` starts child programs that kept the call's output open after the timeout ended `claude` itself, and Python waited for them. A timeout now ends the whole process tree (see `harness/02-model-client.md`).
 
 ### Inventory
 

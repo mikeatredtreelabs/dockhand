@@ -57,7 +57,7 @@ flowchart TB
    - otherwise **go**.
 2. **Wind down:** the loop adds a `HarnessNote` to the conversation ("Your budget for this run is nearly used up... give your best final answer now... say clearly what is unfinished") and offers the model **no tools**, so all it can do is answer. An answer then ends the run with stop reason `wound_down`, so a supervisor knows it was given under budget pressure. A tool request instead ends the run as stopped.
 3. **After each model call**, its tokens and dollars are added to the run (`Budget.record`), along with any summary call the context manager made that turn. If the call itself used up a limit, its tool request is not run, since nothing would follow it.
-4. **Time:** every model call is told how many seconds the run has left. The Claude Code client gives each attempt only that long, does not retry once the run's time is up, and raises `OutOfTime`, which stops the run with `time_limit`. Without this, one stuck call could take 3 attempts × 3 minutes.
+4. **Time:** every model call is told how many seconds the run has left. The Claude Code client gives each attempt only that long, does not retry once the run's time is up, and raises `OutOfTime`, which stops the run with `time_limit`. Without this, one stuck call could take 3 attempts × 3 minutes. A timed-out call's whole process tree is ended, so the limit holds even when `claude`'s own child programs would keep the call open (see `02-model-client.md`).
 
 ### The handoff
 

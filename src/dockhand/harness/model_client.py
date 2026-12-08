@@ -21,7 +21,9 @@ tell the difference, because it only sees the `Model` interface.
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -85,6 +87,73 @@ API_KEY_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 # Runs a command and returns the finished process. Tests pass a fake one.
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
+# After a timed-out call's processes are ended, how long to wait for their output to close
+# before giving up on it. Short: by then the reply no longer matters.
+CLEANUP_SECONDS = 5.0
+
+
+def run_command(
+    command: list[str],
+    *,
+    input: str,  # noqa: A002 (the same name subprocess.run uses)
+    cwd: str,
+    env: dict[str, str],
+    timeout: float,
+    **_: Any,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command like subprocess.run, but make its timeout hold.
+
+    `claude` starts programs of its own (a shell and a console window, on Windows) that
+    share its output. subprocess.run ends only `claude` when the timeout expires, then
+    waits for the output to close, which those programs keep open: a stalled call once ran
+    569 seconds against a 120-second limit. So on a timeout this ends the whole process
+    tree, and waits at most CLEANUP_SECONDS for the output before raising anyway.
+    """
+    process = subprocess.Popen(  # noqa: S603 (a fixed argument list, no shell; see _run)
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        cwd=cwd,
+        env=env,
+        # On Linux and macOS, its own process group, so the whole group can be ended
+        start_new_session=sys.platform != "win32",
+    )
+    try:
+        stdout, stderr = process.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _end_process_tree(process)
+        try:
+            process.communicate(timeout=CLEANUP_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass  # something still holds the output; the reply is not needed any more
+        raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _end_process_tree(process: subprocess.Popen[str]) -> None:
+    """End a process and every process it started."""
+    if sys.platform == "win32":
+        # taskkill is part of Windows. /T ends the process and its children, /F forces it.
+        taskkill = os.path.join(
+            os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
+        )
+        # Safe: a fixed argument list with no shell; the only value is our own process id
+        subprocess.run(  # noqa: S603
+            [taskkill, "/F", "/T", "/PID", str(process.pid)],
+            capture_output=True,
+            timeout=CLEANUP_SECONDS,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)  # the group started with start_new_session
+        except ProcessLookupError:
+            pass  # already gone
+    process.kill()  # in case the tree command missed it; harmless if it is already gone
+
 
 @dataclass
 class ClaudeCodeModel:
@@ -95,7 +164,7 @@ class ClaudeCodeModel:
     max_attempts: int = 3  # first try plus two retries, for failures worth retrying
     # Pause before each retry, growing each time (component 6). Never past the deadline.
     retry_delays: tuple[float, ...] = (2.0, 4.0)
-    runner: Runner = subprocess.run
+    runner: Runner = run_command
     sleep: Callable[[float], None] = time.sleep
     calls: list[ModelCall] = field(default_factory=list)
 
@@ -175,15 +244,8 @@ class ClaudeCodeModel:
             try:
                 # Safe: a fixed argument list with no shell, and the prompt goes in on
                 # stdin, so nothing in the conversation can change the command.
-                finished = self.runner(  # noqa: S603
-                    command,
-                    input=prompt,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    cwd=empty_folder,
-                    env=env,
-                    timeout=timeout,
+                finished = self.runner(
+                    command, input=prompt, cwd=empty_folder, env=env, timeout=timeout
                 )
             except subprocess.TimeoutExpired as error:
                 raise ModelError(f"No reply within {timeout:.0f} seconds") from error

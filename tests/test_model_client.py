@@ -2,7 +2,9 @@
 so no real model is called."""
 
 import json
+import os
 import subprocess
+import sys
 import time
 
 import pytest
@@ -225,3 +227,47 @@ def test_findings_that_are_not_an_object_are_refused():
         parse_action(
             {"structured_output": {"action": "final_answer", "answer": "a", "findings": "yes"}}
         )
+
+
+# A program that starts a child which shares its output and outlives it, as claude does
+# (it starts a shell and a console window). Both just sleep.
+PARENT_WITH_A_CHILD = (
+    "import subprocess, sys, time\n"
+    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_a_timeout_ends_the_whole_process_tree(monkeypatch, tmp_path):
+    # subprocess.run alone would wait for the child: a 2 s timeout took 15 s in a trial.
+    # The cleanup wait is made long here, so passing quickly proves the child was ended,
+    # not just given up on.
+    monkeypatch.setattr(model_client, "CLEANUP_SECONDS", 20.0)
+    start = time.monotonic()
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        model_client.run_command(
+            [sys.executable, "-c", PARENT_WITH_A_CHILD],
+            input="",
+            cwd=str(tmp_path),
+            env=dict(os.environ),
+            timeout=2,
+        )
+
+    assert time.monotonic() - start < 8
+
+
+def test_a_finished_command_returns_its_output(tmp_path):
+    finished = model_client.run_command(
+        [sys.executable, "-c", "import sys; print(sys.stdin.read().upper())"],
+        input="reply",
+        cwd=str(tmp_path),
+        env=dict(os.environ),
+        timeout=10,
+    )
+
+    assert (finished.returncode, finished.stdout.strip()) == (0, "REPLY")
+
+
+def test_the_real_runner_is_the_one_that_ends_the_tree():
+    assert ClaudeCodeModel().runner is model_client.run_command
