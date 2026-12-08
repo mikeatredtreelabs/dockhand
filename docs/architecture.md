@@ -99,13 +99,13 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    start(["step(): one simulated hour"]) --> t1["1. Unload trucks that are due<br/>count, record a receipt, shelve the goods"]
+    start(["step(): one simulated hour"]) --> t1["Step 1: Unload trucks that are due<br/>count, record a receipt, shelve the goods"]
     t1 --> check{"find_shortages():<br/>fewer than promised?"}
     check -- yes --> exc["Record a receiving_shortage exception"]
     check -- no --> t2
-    exc --> t2["2. Ship open orders that have enough stock"]
-    t2 --> t3["3. Maybe a new ASN: 40% chance,<br/>arrives in 1 to 6 hours"]
-    t3 --> t4["4. Zero to three new customer orders"]
+    exc --> t2["Step 2: Ship open orders that have enough stock"]
+    t2 --> t3["Step 3: Maybe a new ASN: 40% chance,<br/>arrives in 1 to 6 hours"]
+    t3 --> t4["Step 4: Zero to three new customer orders"]
     t4 --> clock["Move the clock forward one hour"]
     clock --> done(["Commit: the whole hour is saved at once"])
 ```
