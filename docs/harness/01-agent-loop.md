@@ -1,0 +1,81 @@
+# 1. Agent loop
+
+Code: [`src/dockhand/harness/loop.py`](../../src/dockhand/harness/loop.py). Tests: [`tests/test_agent_loop.py`](../../tests/test_agent_loop.py).
+
+## What it does
+
+A language model on its own only answers. The agent loop turns it into an agent: it gives the model a task, asks what it wants to do next, carries out the tool it asks for, shows it the result, and asks again. It stops when the model gives a final answer, or when the run reaches its turn limit.
+
+In Dockhand every exception becomes a run of this loop. For a receiving shortage, the model might ask for the ASN, then the receipt, then the brand's rules, and then propose a resolution.
+
+## How it works
+
+`run_agent(model, system, task, tools, max_turns)`:
+
+1. Start the conversation with the task, for example "Investigate EXC-000003".
+2. Send the model the agent's instructions (`system`), **the whole conversation so far**, and the list of tools.
+3. The model replies with one action:
+   - `FinalAnswer`: the run is done. Return the answer.
+   - `ToolCall`: a request to run a tool with some input.
+4. For a tool call, look the tool up by name and run it. If no tool has that name, nothing runs and the result says so, marked as an error, so the model can correct itself.
+5. Add the model's request and the tool's result to the conversation. Go back to step 2.
+6. If the model has not finished after `max_turns` turns, stop with status `max_turns` and no answer.
+
+```mermaid
+flowchart TD
+    start(["run_agent: task arrives"]) --> conv["Conversation = the task"]
+    conv --> ask["Ask the model for the next action<br/>sending instructions + whole conversation + tool list"]
+    ask --> what{"What did it reply?"}
+    what -- "FinalAnswer" --> done(["Return: completed, with the answer"])
+    what -- "ToolCall" --> known{"Is there a tool<br/>with that name?"}
+    known -- "yes" --> run["Run the tool"]
+    known -- "no" --> refuse["Result: no such tool (error)"]
+    run --> append["Add the request and the result to the conversation"]
+    refuse --> append
+    append --> limit{"Turn limit reached?"}
+    limit -- "no" --> ask
+    limit -- "yes" --> stop(["Return: max_turns, no answer"])
+```
+
+### The conversation grows every turn
+
+The model has no memory between calls, so the loop resends everything each time. That is why a long run costs more per turn than a short one: each call carries the whole history.
+
+```mermaid
+sequenceDiagram
+    participant H as Agent loop
+    participant M as Model
+    participant T as get_asn
+    H->>M: task
+    M-->>H: ToolCall get_asn(ASN-000007)
+    H->>T: run with {asn_number: ASN-000007}
+    T-->>H: 120 expected
+    H->>M: task, ToolCall, ToolResult
+    M-->>H: FinalAnswer "6 units short, over tolerance"
+```
+
+### The pieces
+
+| Name | What it is |
+|---|---|
+| `UserMessage` | The task the run started with |
+| `ToolCall` | The model asking for a tool. Only a request until the loop acts on it |
+| `ToolResult` | What the tool returned, or why it could not run (`is_error`) |
+| `FinalAnswer` | The model saying it is done |
+| `Tool` | A name and description the model sees, and the function the loop runs |
+| `Model` | Anything with `next_action(system, conversation, tools)` that returns a `ToolCall` or `FinalAnswer` |
+| `RunResult` | How the run ended (`completed` or `max_turns`), the answer, the number of turns, and the full conversation |
+
+## Design decisions and tradeoffs
+
+- **Hand-built, no agent framework.** The loop is about 40 lines, so every step can be read and explained. Project 2 rebuilds it with LangGraph for comparison.
+- **The loop does not know which model it talks to.** It depends only on the `Model` interface. The Claude Code client (component 2, decision 0003), a future API-key client and the tests' scripted fake all plug in the same way. Without this, the tests would need a real model and CI would cost money.
+- **The conversation is Dockhand's own types, not one provider's message format.** Each model client translates it into what its provider expects. This keeps the loop neutral between providers.
+- **The model suggests, the loop decides.** A `ToolCall` is data. Nothing runs unless the loop finds a matching tool. Later components check each call before it runs: input validation (3) and permission tiers (7).
+- **One action per turn.** Each reply is either one tool request or a final answer. Some APIs allow several tool calls at once, which is faster but harder to follow and to govern. One at a time is enough for exception work.
+- **A simple turn cap now.** `max_turns` (default 10) stops a confused model from looping forever. Component 5 replaces it with turn, token and dollar budgets.
+- **Known gaps, filled by later components.** A tool that raises an exception currently stops the run (component 6 feeds failures back to the model). Nothing is recorded yet beyond the returned conversation (component 8). Runs cannot pause and resume (component 9).
+
+## In short
+
+The agent loop asks the model what to do, does it if it is allowed, shows the model the result, and repeats until the model says it is done or runs out of turns. The model never runs anything itself: it only returns a request, and the loop decides. Because the loop talks to any model through one small interface, it can be tested with a scripted fake and switched between providers without changes.

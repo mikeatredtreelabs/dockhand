@@ -24,7 +24,7 @@ Each component gets its own doc here when it is built.
 
 | # | Component | Phase | Doc |
 |---|---|---|---|
-| 1 | Agent loop | 1 | `01-agent-loop.md` (not started) |
+| 1 | Agent loop | 1 | [`01-agent-loop.md`](01-agent-loop.md) (built) |
 | 2 | Model client | 1 | `02-model-client.md` (not started) |
 | 3 | Tool system | 1 | `03-tool-system.md` (not started) |
 | 4 | Context manager | 2 | `04-context-manager.md` (not started) |
