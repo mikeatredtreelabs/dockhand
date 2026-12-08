@@ -76,10 +76,13 @@ def run_tool(
     policy: ErrorPolicy,
     seconds_left: Callable[[], float] = lambda: float("inf"),
     sleep: Callable[[float], None] = time.sleep,
+    on_retry: Callable[[int, str], None] | None = None,
 ) -> ToolResult:
     """Run the tool the model asked for, and turn every failure into an error result.
 
     seconds_left: how long the run has left. A retry whose pause would not fit is skipped.
+    on_retry: told the try number and the kind of error (its type name, never its message)
+        after each temporary failure, for the event stream (component 8).
     Never raises: whatever goes wrong, the agent gets a ToolResult.
     """
     tool = tools_by_name.get(call.tool)
@@ -100,6 +103,8 @@ def run_tool(
             return ToolResult(call.tool, f"Invalid input: {error}", is_error=True)
         except TemporaryToolError as error:
             logger.warning("Tool %s failed temporarily (try %d): %s", call.tool, attempts, error)
+            if on_retry:
+                on_retry(attempts, type(error.__cause__ or error).__name__)
             delay = _retry_delay(policy, attempts)
             if attempts >= policy.tool_attempts or delay >= seconds_left():
                 message = TOOL_NOT_RESPONDING.format(attempts=attempts)

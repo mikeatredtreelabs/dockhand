@@ -109,12 +109,13 @@ class RunLedger:
         """Add one row for a finished run."""
         self.conn.execute(
             """
-            INSERT INTO dockhand.agent_runs (threepl_id, brand_id, agent, subject, model,
-                                             started_at, ended_at, status, stop_reason,
-                                             turns, tokens, cost_usd)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO dockhand.agent_runs (run_id, threepl_id, brand_id, agent, subject,
+                                             model, started_at, ended_at, status,
+                                             stop_reason, turns, tokens, cost_usd)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
+                result.run_id or None,
                 threepl_id,
                 brand_id,
                 agent,

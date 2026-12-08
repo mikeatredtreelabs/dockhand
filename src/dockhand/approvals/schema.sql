@@ -36,6 +36,7 @@ CREATE TABLE dockhand.approval_requests (
     threepl_id      TEXT NOT NULL,
     brand_id        TEXT,
     agent           TEXT NOT NULL,
+    run_id          TEXT,           -- the run that asked (its events show why)
     subject         TEXT NOT NULL,  -- the exception, for example EXC-000012
     tool            TEXT NOT NULL,
     tool_input      JSONB NOT NULL,

@@ -96,7 +96,7 @@ A raw database error can contain the SQL, table names, or values from rows. If t
 
 - **The agent gets fixed text per kind of failure**: "The system behind this tool is not responding. The harness tried 3 times. Continue with what you have, or say in your answer what could not be checked." or "The tool failed with an internal error...". Nothing from the error itself is included. Tests check that a secret in an error never appears in the result.
 - **Repair notes are the harness's own words too.** `parse_action` never quotes the model's reply back in its refusal.
-- **Full details go to the log** (Python's `logging`), for a person. From Phase 3 they go to the event stream.
+- **Full details go to the log** (Python's `logging`), for a person. The event stream (component 8) records each retry with the kind of error, by type name only, never the message.
 - **Retries never widen access.** A reconnect opens the same read-only user, with the same session settings and the same scope.
 
 ### Showing it: the fault switch
