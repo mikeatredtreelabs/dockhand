@@ -212,8 +212,8 @@ Phase 0 is done (see `docs/architecture.md`). Phase 1 is in progress.
 
 - Component 1, the agent loop: built (`src/dockhand/harness/loop.py`, `docs/harness/01-agent-loop.md`).
 - Component 2, the model client: built (`src/dockhand/harness/model_client.py`, `docs/harness/02-model-client.md`). A live run with stand-in tools completed a shortage investigation in 4 turns.
-- Next: component 3, the tool system. A registry of tools with input schemas, validation before a tool runs, and the run's 3PL and brand supplied by the harness, never by the model. Explain it, build it, and write `docs/harness/03-tool-system.md`.
-- Then the receiving agent with real `get_asn`, `get_receipt` and `get_brand_rules` tools over the warehouse database, which completes Phase 1.
+- Component 3, the tool system: built (`src/dockhand/harness/tools.py`, `docs/harness/03-tool-system.md`). Tools are `ToolSpec`s with typed input fields, validated before they run, and bound to the run's `RunScope`.
+- Next: the receiving agent, which completes Phase 1. Real `get_asn`, `get_receipt` and `get_brand_rules` tools over the warehouse database, scoped to the run's 3PL and brand; the agent's instructions; and a command that runs it on an open exception from the simulator. Explain it, build it, and write `docs/agents/receiving.md`.
 
 ## Working with the software factory
 

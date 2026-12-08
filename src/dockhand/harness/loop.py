@@ -13,7 +13,8 @@ Three ideas shape the code:
   interface below, so the Claude Code client, an API client, or a scripted fake for tests
   all plug in the same way.
 
-Later components hook in here: tool input validation (3), turn and cost budgets (5),
+Later components hook in here: tool input validation (3, built: see ToolInputError), turn
+and cost budgets (5),
 error handling (6), permission checks before each tool call (7) and the event stream (8).
 """
 
@@ -69,13 +70,22 @@ Entry = UserMessage | ToolCall | ToolResult | FinalAnswer
 class Tool:
     """A function the model may ask the loop to run.
 
-    The model sees the name and description. `run` takes the model's input and returns
-    text. Component 3 (the tool system) adds input schemas and validation.
+    The model sees the name, description and input schema (a JSON Schema describing the
+    input). `run` takes the model's input and returns text. If the input is not acceptable,
+    `run` raises ToolInputError and the model is told why. The tool system (component 3,
+    tools.py) builds these from tool specs, with validation and the run's scope built in.
     """
 
     name: str
     description: str
     run: Callable[[dict[str, Any]], str]
+    input_schema: dict[str, Any] = field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+
+
+class ToolInputError(Exception):
+    """Raised by a tool when the model's input is not acceptable. Nothing has run."""
 
 
 class Model(Protocol):
@@ -135,4 +145,8 @@ def _run_tool(call: ToolCall, tools_by_name: dict[str, Tool]) -> ToolResult:
         # The model asked for something it was never given. Nothing runs; the model is told
         # so it can correct itself. (Component 7 makes "unknown means forbidden" a policy.)
         return ToolResult(call.tool, f"No tool named '{call.tool}' is available.", is_error=True)
-    return ToolResult(call.tool, tool.run(call.input))
+    try:
+        return ToolResult(call.tool, tool.run(call.input))
+    except ToolInputError as error:
+        # The input was refused before the tool did anything; the model can fix and retry
+        return ToolResult(call.tool, f"Invalid input: {error}", is_error=True)

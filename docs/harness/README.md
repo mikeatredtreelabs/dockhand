@@ -26,7 +26,7 @@ Each component gets its own doc here when it is built.
 |---|---|---|---|
 | 1 | Agent loop | 1 | [`01-agent-loop.md`](01-agent-loop.md) (built) |
 | 2 | Model client | 1 | [`02-model-client.md`](02-model-client.md) (built) |
-| 3 | Tool system | 1 | `03-tool-system.md` (not started) |
+| 3 | Tool system | 1 | [`03-tool-system.md`](03-tool-system.md) (built) |
 | 4 | Context manager | 2 | `04-context-manager.md` (not started) |
 | 5 | Stop conditions and budgets | 2 | `05-stop-conditions-and-budgets.md` (not started) |
 | 6 | Error handling | 2 | `06-error-handling.md` (not started) |
