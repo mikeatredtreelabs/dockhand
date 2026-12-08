@@ -23,6 +23,7 @@ brand filter is part of the database query, not the prompt.
 """
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -31,12 +32,15 @@ from dockhand.harness.conversation import (
     FinalAnswer,
     HarnessNote,
     Model,
+    ModelError,
     Summary,
     Tool,
     ToolCall,
     ToolResult,
     UserMessage,
 )
+
+logger = logging.getLogger(__name__)
 
 # Models count text in tokens, roughly three quarters of a word. There is no exact counter
 # for Claude available through the subscription, so the harness estimates: about four
@@ -191,6 +195,8 @@ class ContextManager:
     keep_recent_results: int = 3
     snippets: list[Snippet] = field(default_factory=list)
     reports: list[ContextReport] = field(default_factory=list)
+    # True if the knowledge search failed and the run went ahead without knowledge
+    retrieval_failed: bool = False
     # Once older turns are summarized, the summary is kept and reused on later turns:
     # (number of conversation entries it covers, starting after the task; the summary)
     _summary: tuple[int, str] | None = None
@@ -198,7 +204,15 @@ class ContextManager:
     def system_prompt(self, instructions: str, task: str) -> str:
         """Job 1, once per run: retrieve knowledge for the task and assemble the prompt."""
         if self.retrieve is not None:
-            self.snippets = self.retrieve(task)
+            try:
+                self.snippets = self.retrieve(task)
+            except Exception:
+                # Component 6: a failed search (for example the database is down) must not
+                # crash the run. The agent works without the knowledge section; its
+                # instructions still apply, and the tools may still answer. The error is
+                # logged for a person and never shown to the model.
+                logger.exception("Knowledge search failed; running without knowledge")
+                self.retrieval_failed = True
         if not self.snippets:
             return instructions
         return f"{instructions}\n\n{knowledge_section(self.snippets)}"
@@ -243,8 +257,14 @@ class ContextManager:
             only_summary = len(older) == 1 and isinstance(older[0], Summary)
             if older and not only_summary:
                 covered = len(conversation) - 1 - recent
-                self._summary = (covered, self.summarize(older))
-                view = self._apply_summary(conversation)
+                try:
+                    self._summary = (covered, self.summarize(older))
+                    view = self._apply_summary(conversation)
+                except (ModelError, ValueError):
+                    # Component 6: the summary is an extra model call that can fail too.
+                    # Without it the context stays over budget, and the budget turns the
+                    # next turn into the last one (component 5).
+                    logger.exception("Summarizing earlier turns failed")
 
         self.reports.append(
             ContextReport(

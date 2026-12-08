@@ -5,8 +5,10 @@ classes), so every query is visible and easy to explain. See docs/decisions/0002
 """
 
 import os
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import psycopg
 
@@ -25,6 +27,13 @@ DEFAULT_RECORDER_DATABASE_URL = (
     "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand"  # local only
 )
 
+# The longest one agent query may take, in milliseconds. A slow warehouse system gets its
+# query cancelled and the tool retried (component 6), instead of using the whole run's time.
+AGENT_STATEMENT_TIMEOUT_MS = 5000
+
+# The longest opening an agent connection may take, in seconds
+AGENT_CONNECT_TIMEOUT_S = 5
+
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 
@@ -41,14 +50,51 @@ def connect_agent(database_url: str | None = None) -> psycopg.Connection:
 
     Uses AGENT_DATABASE_URL from the environment if no URL is given. Two locks on writing:
     the dockhand_agent user has only SELECT permission, and the session itself refuses
-    any write.
+    any write. Every query is cancelled after AGENT_STATEMENT_TIMEOUT_MS.
     """
     url = database_url or os.environ.get("AGENT_DATABASE_URL", DEFAULT_AGENT_DATABASE_URL)
     return psycopg.connect(
         url,
-        options="-c search_path=warehouse,public -c default_transaction_read_only=on",
+        options=(
+            "-c search_path=warehouse,public -c default_transaction_read_only=on "
+            f"-c statement_timeout={AGENT_STATEMENT_TIMEOUT_MS}"
+        ),
         autocommit=True,  # each read stands alone; nothing is left open between tool calls
+        connect_timeout=AGENT_CONNECT_TIMEOUT_S,
     )
+
+
+class AgentConnection:
+    """The agent tools' database connection, reopened after it is lost.
+
+    A dropped connection stays broken, so retrying a query on it fails every time. When a
+    query fails because of the connection, the tools call `reset()`, and the next query
+    opens a fresh one: the same read-only user, with the same settings (component 6).
+    """
+
+    def __init__(self, open_connection: Callable[[], psycopg.Connection] = connect_agent):
+        self._open = open_connection
+        self._conn: psycopg.Connection | None = None
+
+    def execute(self, query: Any, params: Any = None) -> psycopg.Cursor:
+        if self._conn is None or self._conn.closed:
+            self._conn = self._open()
+        return self._conn.execute(query, params)
+
+    def reset(self) -> None:
+        """Throw away the current connection; the next query opens a new one."""
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    def close(self) -> None:
+        self.reset()
+
+    def __enter__(self) -> "AgentConnection":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
 
 def connect_recorder(database_url: str | None = None) -> psycopg.Connection:

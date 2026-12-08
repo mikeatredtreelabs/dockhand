@@ -7,13 +7,21 @@ Every query filters by the run's scope, which the harness passes in as `RunScope
 the 3PL always, and the brand when the run has one. The model only supplies document
 numbers. An ASN that belongs to another brand is reported as not found, exactly like one
 that does not exist, so a tool never reveals that another brand's document exists.
+
+When the database fails in a way that may pass (a lost connection, a query cancelled after
+its time limit), a tool raises TemporaryToolError and the harness retries it (component 6).
+With an `AgentConnection`, the lost connection is thrown away first, so the retry gets a
+fresh one.
 """
 
+import functools
 from typing import Any
 
 import psycopg
 
-from dockhand.harness.tools import Field, RunScope, ToolSpec
+from dockhand.harness.conversation import TemporaryToolError
+from dockhand.harness.tools import Field, Handler, RunScope, ToolSpec
+from dockhand.warehouse.db import AgentConnection
 
 ASN_NUMBER = Field(
     "asn_number",
@@ -33,8 +41,33 @@ def _scope_params(scope: RunScope) -> tuple[str, str | None, str | None]:
     return (scope.threepl_id, scope.brand_id, scope.brand_id)
 
 
-def warehouse_tools(conn: psycopg.Connection) -> list[ToolSpec]:
-    """The receiving agent's tools, reading through `conn` (an agent connection)."""
+def _temporary_failures(conn: psycopg.Connection | AgentConnection, handler: Handler) -> Handler:
+    """Report database failures that may pass as TemporaryToolError, so the harness retries.
+
+    psycopg raises OperationalError for a lost connection or a cancelled query (the
+    statement timeout), and InterfaceError for a connection that is already closed. The
+    error type decides, never the wording of its message. Other errors, such as a mistake
+    in a query, are left alone: retrying would not help.
+    """
+
+    @functools.wraps(handler)
+    def run(scope: RunScope, tool_input: dict[str, Any]) -> Any:
+        try:
+            return handler(scope, tool_input)
+        except (psycopg.OperationalError, psycopg.InterfaceError) as error:
+            if isinstance(conn, AgentConnection):
+                conn.reset()  # the next try opens a fresh connection
+            raise TemporaryToolError(f"{type(error).__name__}: {error}") from error
+
+    return run
+
+
+def warehouse_tools(conn: psycopg.Connection | AgentConnection) -> list[ToolSpec]:
+    """The receiving agent's tools, reading through `conn`.
+
+    In a real run `conn` is an AgentConnection, which reopens after a lost connection.
+    Tests may pass a plain agent connection.
+    """
 
     def get_asn(scope: RunScope, tool_input: dict[str, Any]) -> Any:
         header = conn.execute(
@@ -115,19 +148,19 @@ def warehouse_tools(conn: psycopg.Connection) -> list[ToolSpec]:
             "Get an ASN (advance ship notice): what the supplier said it shipped, by SKU, "
             "with each SKU's unit cost in cents.",
             [ASN_NUMBER],
-            get_asn,
+            _temporary_failures(conn, get_asn),
         ),
         ToolSpec(
             "get_receipt",
             "Get the receipt for an ASN: what the warehouse actually counted, by SKU.",
             [ASN_NUMBER],
-            get_receipt,
+            _temporary_failures(conn, get_receipt),
         ),
         ToolSpec(
             "get_brand_rules",
             "Get this run's brand: its shortage tolerance (percent of the ASN quantity "
             "accepted without telling the brand) and its handling rules.",
             [],
-            get_brand_rules,
+            _temporary_failures(conn, get_brand_rules),
         ),
     ]

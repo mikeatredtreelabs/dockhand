@@ -18,6 +18,8 @@ base first with `python -m dockhand.knowledge --reset`):
     uv run python -m dockhand.agents.receiving              # oldest open shortage
     uv run python -m dockhand.agents.receiving EXC-000003   # a specific one
     uv run python -m dockhand.agents.receiving --context-budget 2500   # force trimming
+    uv run python -m dockhand.agents.receiving --fault get_receipt:flaky   # fails once
+    uv run python -m dockhand.agents.receiving --fault get_receipt:down    # always fails
 
 The agent only proposes. It has no tools that change anything, so nothing in the warehouse
 is adjusted and no brand is contacted.
@@ -25,6 +27,7 @@ is adjusted and no brand is contacted.
 
 import argparse
 import json
+import logging
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,13 +37,14 @@ import psycopg
 from dockhand.harness.budgets import Budget
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
 from dockhand.harness.embeddings import FastEmbedEmbedder
+from dockhand.harness.faults import FAULTS, Fault, inject_fault
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.runs.ledger import RunLedger
 from dockhand.tools.warehouse import warehouse_tools
-from dockhand.warehouse.db import connect_agent, connect_recorder
+from dockhand.warehouse.db import AgentConnection, connect_agent, connect_recorder
 
 INSTRUCTIONS = """\
 You are the receiving agent for Red Clay Fulfillment, a third-party logistics warehouse
@@ -116,10 +120,11 @@ def load_exception(conn: psycopg.Connection, exception_number: str | None) -> Ex
 def investigate(
     record: ExceptionRecord,
     model: Model,
-    tools_conn: psycopg.Connection,
+    tools_conn: psycopg.Connection | AgentConnection,
     knowledge: KnowledgeBase | None = None,
     token_budget: int = DEFAULT_TOKEN_BUDGET,
     ledger: RunLedger | None = None,
+    fault: tuple[str, Fault] | None = None,
 ) -> RunResult:
     """Run the receiving agent on one exception.
 
@@ -128,6 +133,8 @@ def investigate(
     ledger: the run ledger. With it, the run gets the 3PL's own limits and what is left of
         its monthly budget, and is recorded when it ends. Without it (tests), the default
         limits apply and nothing is recorded.
+    fault: for the demo and tests only, a tool to make fail on purpose, for example
+        ("get_receipt", "down"), to show error handling (component 6).
     """
     # The scope comes from the exception record, never from the model
     scope = RunScope(threepl_id=record.threepl_id, brand_id=record.brand_id)
@@ -146,6 +153,8 @@ def investigate(
         f"{record.brand_id} on ASN {record.asn_number} (receipt {record.receipt_number})."
     )
     tools = registry.bind(scope, TOOL_NAMES)
+    if fault:
+        tools = inject_fault(tools, *fault)
     # The limits come from the 3PL's settings; the harness only enforces them
     budget = ledger.budget_for(record.threepl_id) if ledger else Budget()
 
@@ -174,22 +183,39 @@ def main() -> None:
         default=DEFAULT_TOKEN_BUDGET,
         help="most tokens per turn's context (estimated); set it low to see trimming",
     )
+    parser.add_argument(
+        "--fault",
+        metavar="TOOL:KIND",
+        help=f"demo only: make a tool fail on purpose; KIND is one of {', '.join(FAULTS)}",
+    )
     args = parser.parse_args()
+    fault = _parse_fault(parser, args.fault)
     # The answer can contain symbols such as the multiplication sign; Windows terminals default
     # to an older encoding that cannot print them
     sys.stdout.reconfigure(encoding="utf-8")
+    # Retries and tool failures are logged (component 6); show them, marked as the log, and
+    # send them to stdout so they appear in order with the rest
+    logging.basicConfig(level=logging.WARNING, format="[log] %(message)s", stream=sys.stdout)
 
     model = ClaudeCodeModel()
-    with connect_agent() as conn, connect_recorder() as recorder_conn:
-        ledger = RunLedger(recorder_conn)
+    # The tools get a connection that reopens if it is lost (component 6)
+    with connect_agent() as conn, AgentConnection() as tools_conn, connect_recorder() as rec:
+        ledger = RunLedger(rec)
         record = load_exception(conn, args.exception)
         month = ledger.monthly(record.threepl_id)
         print(f"Investigating {record.exception_number} ({record.brand_id})...")
-        print(f"Monthly AI budget: ${month.remaining_usd:.2f} of ${month.monthly_usd:.2f} left\n")
+        print(f"Monthly AI budget: ${month.remaining_usd:.2f} of ${month.monthly_usd:.2f} left")
+        if fault:
+            print(f"Demo fault: {fault[0]} is {fault[1]}")
+        print()
         knowledge = KnowledgeBase(conn, FastEmbedEmbedder())
-        result = investigate(record, model, conn, knowledge, args.context_budget, ledger)
+        result = investigate(
+            record, model, tools_conn, knowledge, args.context_budget, ledger, fault
+        )
 
     print("Knowledge retrieved:")
+    if result.knowledge_failed:
+        print("   the knowledge search failed; the agent worked without it")
     for snippet in result.knowledge:
         print(f"   {snippet.source}")
     if not result.knowledge:
@@ -220,6 +246,15 @@ def main() -> None:
         f"\nUsed: {result.tokens:,} tokens, {result.seconds:.0f} s, "
         f"${result.cost_usd:.2f} API-equivalent (not billed)"
     )
+
+
+def _parse_fault(parser: argparse.ArgumentParser, value: str | None) -> tuple[str, Fault] | None:
+    if value is None:
+        return None
+    tool, _, kind = value.partition(":")
+    if tool not in TOOL_NAMES or kind not in FAULTS:
+        parser.error(f"--fault must be TOOL:KIND, TOOL one of {TOOL_NAMES}, KIND one of {FAULTS}")
+    return tool, kind  # both checked above
 
 
 if __name__ == "__main__":
