@@ -140,3 +140,24 @@ CREATE TABLE simulator_clock (
     sim_time TIMESTAMPTZ NOT NULL,
     steps    INTEGER NOT NULL
 );
+
+-- The database user Dockhand's agent tools log in as (least privilege).
+--
+-- It can read only the tables the agents' tools need, and nothing else: no inventory,
+-- no orders, and no writes anywhere. The connection is also opened read-only (db.py).
+-- Roles belong to the whole PostgreSQL server, not to this schema, so the role is created
+-- once and its permissions are granted again on every reset.
+--
+-- The password is for local development only, like the one in docker-compose.yml. A hosted
+-- deployment creates this role with a password from its secrets store.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_agent') THEN
+        CREATE ROLE dockhand_agent LOGIN PASSWORD 'dockhand_agent';
+    END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA warehouse TO dockhand_agent;
+GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exceptions
+    TO dockhand_agent;

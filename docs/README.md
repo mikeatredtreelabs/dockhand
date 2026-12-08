@@ -6,6 +6,7 @@ New here? Start with [`architecture.md`](architecture.md), a tour of everything 
 |---|---|
 | [`architecture.md`](architecture.md) | The map: every part, how they connect, the data, Docker, and the safety nets |
 | [`harness/`](harness/README.md) | One doc per harness component, numbered 01 to 10 |
+| [`agents/`](agents/) | One doc per agent: its instructions, tools and demo runs (first: [`receiving.md`](agents/receiving.md)) |
 | [`product/`](product/) | The product brief and one doc per major product area (warehouse simulator, console, portal, tenancy) |
 | [`decisions/`](decisions/) | Short numbered records of significant decisions and why they were made |
 | [`software-factory.md`](software-factory.md) | The spec-to-pull-request workflow: specs as issues, Claude Code builds, CI checks, owner merges |

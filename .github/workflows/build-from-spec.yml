@@ -54,6 +54,7 @@ jobs:
     env:
       TEST_ADMIN_DATABASE_URL: postgresql://dockhand:dockhand@localhost:5432/dockhand
       TEST_DATABASE_URL: postgresql://dockhand:dockhand@localhost:5432/dockhand_test
+      TEST_AGENT_DATABASE_URL: postgresql://dockhand_agent:dockhand_agent@localhost:5432/dockhand_test
 
     steps:
       - uses: actions/checkout@v4
