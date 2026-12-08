@@ -211,8 +211,9 @@ Security is a first-class requirement. The full model, with its layers and their
 Phase 0 is done (see `docs/architecture.md`). Phase 1 is in progress.
 
 - Component 1, the agent loop: built (`src/dockhand/harness/loop.py`, `docs/harness/01-agent-loop.md`).
-- Next: component 2, the model client. A `Model` implementation that calls headless Claude Code on the owner's subscription (decision 0003). Explain it, build it, and write `docs/harness/02-model-client.md`.
-- Then component 3, the tool system, and the receiving agent with `get_asn`, `get_receipt` and `get_brand_rules`.
+- Component 2, the model client: built (`src/dockhand/harness/model_client.py`, `docs/harness/02-model-client.md`). A live run with stand-in tools completed a shortage investigation in 4 turns.
+- Next: component 3, the tool system. A registry of tools with input schemas, validation before a tool runs, and the run's 3PL and brand supplied by the harness, never by the model. Explain it, build it, and write `docs/harness/03-tool-system.md`.
+- Then the receiving agent with real `get_asn`, `get_receipt` and `get_brand_rules` tools over the warehouse database, which completes Phase 1.
 
 ## Working with the software factory
 
