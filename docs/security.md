@@ -52,10 +52,11 @@ flowchart TD
 | 5b | Least-privilege database users | The app and agent tools log in as users that can only touch the tables they need, and cannot drop or alter tables | Planned, Phase 1 |
 | 5c | Row-level security | PostgreSQL itself filters rows by 3PL and brand, so a code bug cannot return another tenant's rows | Planned, Phase 1 or 2. Every warehouse row already carries `threepl_id` and `brand_id` for this |
 | 6 | Audit trail | Every model call, tool call, permission decision and approval is recorded | Planned, Phase 3 |
-| 7 | Run and budget limits | Turn and cost limits per run; monthly AI budget per 3PL | Planned, Phase 2 |
+| 7 | Run and budget limits | Turn and cost limits per run; monthly AI budget per 3PL | Turn cap per run **built** (agent loop, `max_turns`); cost limits and budgets planned, Phase 2 |
 | 8 | Secrets | API keys and passwords live in `.env` locally (git-ignored) and in a secrets store when hosted | **Built** for local development; hosted store chosen with the hosting platform |
 | 9 | Code and dependency scanning | Ruff security rules on every push; dependency vulnerability scanning | Ruff rules **built**; dependency scanning planned (tool to be approved) |
 | 9b | Build pipeline | The build-from-spec workflow runs only when the owner labels a spec, with narrow tool permissions, turn and time limits, and no ability to merge (see `software-factory.md`) | **Built** |
+| 9c | Model calls | Each call to Claude runs headless Claude Code with its built-in tools and MCP servers switched off, from an empty folder, with API-key variables removed so it can only use the subscription. The model can only reply with one action; tool results are fenced off and described to the model as data, not instructions (see `harness/02-model-client.md`) | **Built** |
 | 10 | Transport | HTTPS for every hosted endpoint; TLS to the database when hosted | Planned, with hosting |
 
 ## Design decisions and tradeoffs
