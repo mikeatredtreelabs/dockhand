@@ -65,7 +65,7 @@ Everything else:
 | File | What it does |
 |---|---|
 | `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
-| `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py`, `permissions.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
+| `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py`, `permissions.py`, `events.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
 | `src/dockhand/evals/` | Evals: scenario files (situation plus answer key), loading them into the `dockhand_eval` database, scoring the agent's structured findings, and the report (see [evals.md](evals.md)) |
 | `policies/` | The permission policy: every tool's tier and the reason for it, checked by the harness before each tool call (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
 | `src/dockhand/runs/` | Dockhand's own `dockhand` schema: each 3PL's AI budget and the append-only ledger of agent runs, written by the `dockhand_recorder` user (see [harness/05-stop-conditions-and-budgets.md](harness/05-stop-conditions-and-budgets.md)) |
@@ -74,6 +74,7 @@ Everything else:
 | `src/dockhand/tools/inventory.py` | The inventory agent's read-only tools: `get_count_history`, `get_inventory` |
 | `src/dockhand/tools/fulfillment.py` | The fulfillment agent's read-only tools: `get_order`, `find_alternate_stock` |
 | `src/dockhand/tools/actions.py` | The tools that change the warehouse, used by the inventory agent: `request_recount`, `create_adjustment`, written as the `dockhand_actor` user (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
+| `src/dockhand/events/` | Saving the event stream to `dockhand.run_events` and reading it back: `python -m dockhand.events trace RUN_ID` and `costs` (see [harness/08-event-stream.md](harness/08-event-stream.md)) |
 | `src/dockhand/approvals/` | Each 3PL's action settings (actions switched on, dollar limits) and the append-only approval queue, with `python -m dockhand.approvals` to list, approve and reject held calls |
 | `src/dockhand/agents/common.py` | What every agent shares: loading its exception, setting the scope, binding tools and knowledge, the budget, recording the run, the command line |
 | `src/dockhand/agents/receiving.py` | The receiving agent: instructions, tool names and task (see [agents/receiving.md](agents/receiving.md)) |

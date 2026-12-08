@@ -36,6 +36,7 @@ CREATE TABLE dockhand.ai_budgets (
 -- cost with an API key (decision 0005).
 CREATE TABLE dockhand.agent_runs (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id      TEXT UNIQUE,          -- the run's id, shared with its events (component 8)
     threepl_id  TEXT NOT NULL,
     brand_id    TEXT,
     agent       TEXT NOT NULL,        -- e.g. "receiving"
@@ -53,6 +54,34 @@ CREATE TABLE dockhand.agent_runs (
 -- The monthly budget check adds up one 3PL's runs since the start of the month
 CREATE INDEX agent_runs_threepl_started ON dockhand.agent_runs (threepl_id, started_at);
 
+-- The event stream (component 8): every step of every run, saved as it happens. Each event
+-- carries the run's 3PL and brand, so row-level security can filter them like warehouse
+-- data. Tool results are kept up to 4,000 characters (decision 0012).
+CREATE TABLE dockhand.run_events (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id     TEXT NOT NULL,
+    seq        INTEGER NOT NULL CHECK (seq > 0),  -- 1, 2, 3... in the order they happened
+    threepl_id TEXT NOT NULL,
+    brand_id   TEXT,
+    kind       TEXT NOT NULL,
+    at         TIMESTAMPTZ NOT NULL,
+    data       JSONB NOT NULL,
+    UNIQUE (run_id, seq)
+);
+CREATE INDEX run_events_threepl_at ON dockhand.run_events (threepl_id, at);
+
+-- Each version of an agent's instructions, saved once, so a run from months ago can be
+-- checked against exactly what the agent was told. The version is a fingerprint (a hash)
+-- of the text, recorded in each run's run_started event.
+CREATE TABLE dockhand.instruction_versions (
+    version      TEXT PRIMARY KEY,
+    agent        TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    first_used   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 GRANT USAGE ON SCHEMA dockhand TO dockhand_recorder;
+-- Events and instruction versions are append-only too: added and read, never changed
+GRANT SELECT, INSERT ON dockhand.run_events, dockhand.instruction_versions TO dockhand_recorder;
 GRANT SELECT ON dockhand.ai_budgets TO dockhand_recorder;
 GRANT SELECT, INSERT ON dockhand.agent_runs TO dockhand_recorder;

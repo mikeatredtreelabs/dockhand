@@ -29,6 +29,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from dockhand.harness.conversation import Tool, ToolCall
+from dockhand.harness.events import EventStream
 from dockhand.harness.permissions import Decision, Policy, RequestApproval, Settings
 from dockhand.harness.tools import RunScope
 
@@ -113,23 +114,33 @@ class ApprovalQueue:
         self.conn = conn
 
     def requester(
-        self, threepl_id: str, brand_id: str | None, agent: str, subject: str
+        self,
+        threepl_id: str,
+        brand_id: str | None,
+        agent: str,
+        subject: str,
+        events: EventStream | None = None,
     ) -> RequestApproval:
-        """The permission hook's callback for one run: save a held call, return the message."""
+        """The permission hook's callback for one run: save a held call, return the message.
+
+        events: the run's event stream. The request records the run's id, and an
+        approval_requested event records the request number (component 8).
+        """
 
         def request(call: ToolCall, decision: Decision) -> str:
             number = self.conn.execute(
                 """
                 INSERT INTO dockhand.approval_requests
-                    (threepl_id, brand_id, agent, subject, tool, tool_input, value_cents,
-                     rule, reason)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    (threepl_id, brand_id, agent, run_id, subject, tool, tool_input,
+                     value_cents, rule, reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING approval_number
                 """,
                 (
                     threepl_id,
                     brand_id,
                     agent,
+                    events.run_id if events else None,
                     subject,
                     call.tool,
                     Jsonb(call.input),
@@ -138,6 +149,8 @@ class ApprovalQueue:
                     decision.reason,
                 ),
             ).fetchone()[0]
+            if events:
+                events.emit("approval_requested", approval_number=number, tool=call.tool)
             return HELD.format(number=number, reason=decision.reason)
 
         return request

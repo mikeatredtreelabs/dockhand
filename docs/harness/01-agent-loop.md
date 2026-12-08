@@ -78,7 +78,7 @@ sequenceDiagram
 - **The conversation types live in `conversation.py`.** They started in `loop.py` and moved in Phase 2, because the context manager needs them too and the loop uses the context manager. `loop.py` re-exports them, so imports from it keep working.
 - **One action per turn.** Each reply is either one tool request or a final answer. Some APIs allow several tool calls at once, which is faster but harder to follow and to govern. One at a time is enough for exception work.
 - **Limits live in the budget, not the loop.** The loop asks component 5 before every turn; turn, token, dollar and time limits and the wind-down are in `budgets.py`.
-- **Known gaps, filled by later components.** Tool and model failures no longer crash a run: component 6 turns them into error results, retries or a handoff (see `06-error-handling.md`). Nothing is recorded yet beyond the returned conversation (component 8). Runs cannot pause and resume (component 9).
+- **Known gaps, filled by later components.** Tool and model failures no longer crash a run: component 6 turns them into error results, retries or a handoff (see `06-error-handling.md`). Every step is recorded in the event stream (component 8, see `08-event-stream.md`). Runs cannot pause and resume (component 9).
 
 ## In short
 

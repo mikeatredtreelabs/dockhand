@@ -12,7 +12,8 @@ describe one as a task. Everything else is here, written once:
    limits and what is left of its monthly budget, and run the agent loop.
 4. Check every tool call against the policy file and the 3PL's action settings
    (component 7). Calls held for a person go to the approval queue.
-5. Record the run in the ledger.
+5. Record every step in the event stream as it happens (component 8), and the run in the
+   ledger when it ends.
 """
 
 import argparse
@@ -20,19 +21,21 @@ import json
 import logging
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
 import psycopg
 
 from dockhand.approvals.store import ApprovalQueue, load_settings
+from dockhand.events.store import EventStore
 from dockhand.harness.budgets import Budget
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
 from dockhand.harness.embeddings import FastEmbedEmbedder
+from dockhand.harness.events import EventStream
 from dockhand.harness.faults import FAULTS, Fault, inject_fault
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
 from dockhand.harness.model_client import ClaudeCodeModel
-from dockhand.harness.permissions import PermissionHook, Settings, load_policy
+from dockhand.harness.permissions import PermissionHook, Settings, fingerprint, load_policy
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
 from dockhand.runs.ledger import RunLedger
@@ -147,8 +150,9 @@ def run_exception_agent(
     knowledge: the knowledge base to search; None runs without retrieved knowledge.
     token_budget: the most each turn's context should be, estimated in tokens.
     ledger: the run ledger. With it, the run gets the 3PL's own limits and what is left of
-        its monthly budget, and is recorded when it ends. Without it (tests), the default
-        limits apply and nothing is recorded.
+        its monthly budget, its steps are saved as they happen (component 8), and it is
+        recorded when it ends. Without it (tests), the default limits apply and events are
+        kept in memory only.
     fault: for the demo and tests only, a tool to make fail on purpose, for example
         ("get_receipt", "down"), to show error handling (component 6).
     actor_conn: the dockhand_actor user, for tools that change the warehouse.
@@ -179,16 +183,41 @@ def run_exception_agent(
 
     started_at = datetime.now(UTC)
     task = agent.describe_task(record)
+    policy = load_policy()
+    model_name = str(getattr(model, "model", type(model).__name__))  # test fakes may have none
+
+    # Component 8: every step is recorded as it happens, with the run's id. With a ledger,
+    # each event is also saved in the database, by the same recorder user.
+    events = EventStream()
+    instructions_version = fingerprint(agent.instructions)
+    if ledger:
+        store = EventStore(ledger.conn)
+        store.save_instructions(instructions_version, agent.name, agent.instructions)
+        events.sinks.append(store.sink(record.threepl_id, record.brand_id))
+    events.emit(
+        "run_started",
+        agent=agent.name,
+        subject=record.exception_number,
+        threepl_id=record.threepl_id,
+        brand_id=record.brand_id,
+        model=model_name,
+        instructions_version=instructions_version,
+        policy_version=policy.fingerprint,
+        tools=agent.tool_names,
+        limits=asdict(budget.limits),
+        task=task,
+    )
+
     # Component 7: every tool call is checked against the policy file before it runs. The
     # policy is the business's; the settings (actions switched on, dollar limits) are the
     # 3PL's; the hook only enforces them. A value is measured from the database.
     permissions = PermissionHook(
-        load_policy(),
+        policy,
         load_settings(approvals.conn, record.threepl_id) if approvals else Settings(),
         measures={"create_adjustment": adjustment_value(tools_conn, scope)},
         request_approval=(
             approvals.requester(
-                record.threepl_id, record.brand_id, agent.name, record.exception_number
+                record.threepl_id, record.brand_id, agent.name, record.exception_number, events
             )
             if approvals
             else None
@@ -202,6 +231,7 @@ def run_exception_agent(
         context=context,
         budget=budget,
         permissions=permissions,
+        events=events,
     )
     if ledger:
         ledger.record(
@@ -210,8 +240,7 @@ def run_exception_agent(
             brand_id=record.brand_id,
             agent=agent.name,
             subject=record.exception_number,
-            # Model clients name their model (ClaudeCodeModel.model); test fakes may not
-            model=str(getattr(model, "model", type(model).__name__)),
+            model=model_name,
             started_at=started_at,
         )
     return result
@@ -324,6 +353,10 @@ def print_result(result: RunResult) -> None:
     print(
         f"\nUsed: {result.tokens:,} tokens, {result.seconds:.0f} s, "
         f"${result.cost_usd:.2f} API-equivalent (not billed)"
+    )
+    print(
+        f"Run {result.run_id}: {len(result.events)} steps recorded. "
+        f"Trace: uv run python -m dockhand.events trace {result.run_id}"
     )
 
 

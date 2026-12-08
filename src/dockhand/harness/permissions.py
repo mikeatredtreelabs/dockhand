@@ -26,6 +26,7 @@ Nothing here depends on the model: it can ask for anything, and the hook decides
 tool code runs.
 """
 
+import hashlib
 import json
 import tomllib
 from collections.abc import Callable
@@ -58,6 +59,7 @@ class Policy:
     version: int
     rules: dict[str, Rule]
     source: str  # where it was read from, for the record
+    fingerprint: str = ""  # a hash of the file, recorded with each run (component 8)
 
 
 @dataclass(frozen=True)
@@ -83,14 +85,22 @@ class Decision:
     tool_failed: bool | None = None  # set by the after-tool hook; None if it did not run
 
 
+def fingerprint(content: bytes | str) -> str:
+    """A short hash of some text: the same text always gives the same 12 characters, and any
+    change gives different ones. Used to record which policy and instructions a run used."""
+    if isinstance(content, str):
+        content = content.encode("utf-8")
+    return hashlib.sha256(content).hexdigest()[:12]
+
+
 class PolicyError(Exception):
     """The policy file is missing something or has a mistake. Raised when it is loaded."""
 
 
 def load_policy(path: Path = DEFAULT_POLICY_PATH) -> Policy:
     """Read a policy file and check every rule, so a mistake fails at start, not mid-run."""
-    with path.open("rb") as file:
-        data = tomllib.load(file)
+    raw = path.read_bytes()
+    data = tomllib.loads(raw.decode("utf-8"))
     if not isinstance(data.get("version"), int):
         raise PolicyError(f"{path.name}: needs a whole-number version")
     unknown = set(data) - {"version", "tools"}
@@ -112,7 +122,7 @@ def load_policy(path: Path = DEFAULT_POLICY_PATH) -> Policy:
         if limit is not None and tier != "act_within_limits":
             raise PolicyError(f"{tool}: only act_within_limits rules take a limit")
         rules[tool] = Rule(tool, tier, reason, limit)
-    return Policy(data["version"], rules, str(path))
+    return Policy(data["version"], rules, str(path), fingerprint(raw))
 
 
 def decide(

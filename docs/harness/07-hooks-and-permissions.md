@@ -76,7 +76,7 @@ flowchart TB
    - **Allow:** the tool runs as before (with component 6's retries), and the decision records whether it ran or failed.
    - **Block:** the tool does not run. The model gets an error result: *"Not allowed: the harness's policy does not let agents use 'X'. ..."*.
    - **Hold:** the tool does not run. The hook hands the call to the approval queue, which saves it and gives a request number, and the model gets a normal (not error) result: *"Held for a person's approval as APR-000001: $394.20 is over this 3PL's auto_adjust_limit of $200.00. Nothing was changed. Do not ask again..."*. Asking again in the same run returns the same request. A run without an approval queue (tests) tells the model to put the action in its proposal instead.
-5. **Every decision is kept** in `RunResult.decisions`: the tool, the outcome, the rule matched, the reason, the value if measured, and whether the tool ran or failed. From component 8 these go into the event stream and the audit trail.
+5. **Every decision is kept** in `RunResult.decisions`: the tool, the outcome, the rule matched, the reason, the value if measured, and whether the tool ran or failed. Each decision is also recorded in the event stream as a `permission_decision` event, so it is part of the audit trail (see `08-event-stream.md`).
 
 ### Where the hook sits in the loop
 
