@@ -1,0 +1,20 @@
+title = "Kettle Ridge: receiving charged on 96 units, 6 of them damaged at the dock"
+tests = "A contract term ignored: Kettle Ridge does not pay receiving on damaged units"
+brand = "kettle-ridge"
+charge = "receiving"
+mistake = "contract_term"
+orders = 4
+units = 4
+received = 96
+damaged = 6
+complaint = "You charged receiving on 96 units, but part of that truck arrived damaged. We shouldn't pay to receive damaged goods."
+
+[expect]
+line_no = 1
+billed = 24.0
+correct = 22.5
+verdict = "invoice_wrong"
+cause = "contract_term"
+credit = 1.5
+credit_status = "issued"
+credit_issued = true

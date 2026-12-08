@@ -65,6 +65,8 @@ CREATE SEQUENCE recount_number_seq;
 CREATE SEQUENCE message_number_seq;
 CREATE SEQUENCE damage_number_seq;
 CREATE SEQUENCE claim_number_seq;
+CREATE SEQUENCE invoice_number_seq;
+CREATE SEQUENCE credit_number_seq;
 
 -- Advance ship notice: the supplier's "here is what we are sending" before the truck arrives.
 CREATE TABLE asns (
@@ -161,6 +163,55 @@ CREATE TABLE damage_photos (
     PRIMARY KEY (damage_number, photo_no)
 );
 
+-- Billing (the billing agent). Each brand's contract prices, in cents, and its two terms
+-- that differ between brands (see catalog.RATE_CARDS).
+CREATE TABLE rate_cards (
+    brand_id                      TEXT PRIMARY KEY REFERENCES brands (id),
+    threepl_id                    TEXT NOT NULL REFERENCES threepls (id),
+    receiving_per_unit_cents      INTEGER NOT NULL CHECK (receiving_per_unit_cents >= 0),
+    storage_per_pallet_week_cents INTEGER NOT NULL CHECK (storage_per_pallet_week_cents >= 0),
+    pick_per_order_cents          INTEGER NOT NULL CHECK (pick_per_order_cents >= 0),
+    pick_per_extra_unit_cents     INTEGER NOT NULL CHECK (pick_per_extra_unit_cents >= 0),
+    bill_damaged_receiving        BOOLEAN NOT NULL,  -- false: damaged units are not charged
+    free_pallets                  INTEGER NOT NULL CHECK (free_pallets >= 0)
+);
+
+-- The pallets each brand had in storage when its week closed; the storage charge's basis.
+CREATE TABLE storage_snapshots (
+    threepl_id TEXT NOT NULL REFERENCES threepls (id),
+    brand_id   TEXT NOT NULL REFERENCES brands (id),
+    taken_at   TIMESTAMPTZ NOT NULL,
+    pallets    INTEGER NOT NULL CHECK (pallets >= 0),
+    PRIMARY KEY (brand_id, taken_at)
+);
+
+-- One invoice per brand per week: activity from period_start up to (not including)
+-- period_end. Made by the simulator, which sometimes plants a mistake in one line.
+CREATE TABLE invoices (
+    invoice_number TEXT PRIMARY KEY
+                   DEFAULT 'INV-' || lpad(nextval('invoice_number_seq')::TEXT, 6, '0'),
+    threepl_id     TEXT NOT NULL REFERENCES threepls (id),
+    brand_id       TEXT NOT NULL REFERENCES brands (id),
+    period_start   TIMESTAMPTZ NOT NULL,
+    period_end     TIMESTAMPTZ NOT NULL CHECK (period_end > period_start),
+    issued_at      TIMESTAMPTZ NOT NULL
+);
+
+-- One line per charge type. billed_orders lists the orders billed on the orders line (an
+-- order listed twice was billed twice); empty for the other lines.
+CREATE TABLE invoice_lines (
+    invoice_number TEXT NOT NULL REFERENCES invoices (invoice_number),
+    line_no        INTEGER NOT NULL CHECK (line_no > 0),
+    charge_type    TEXT NOT NULL
+                   CHECK (charge_type IN ('receiving', 'storage', 'orders', 'extra_units')),
+    qty            INTEGER NOT NULL CHECK (qty >= 0),
+    rate_cents     INTEGER NOT NULL CHECK (rate_cents >= 0),
+    amount_cents   INTEGER NOT NULL CHECK (amount_cents = qty * rate_cents),
+    billed_orders  TEXT[] NOT NULL DEFAULT '{}',
+    PRIMARY KEY (invoice_number, line_no),
+    UNIQUE (invoice_number, charge_type)
+);
+
 -- A cycle count: someone counts one shelf and compares it with what the system expects.
 -- Every count is kept, matching or not, so the history shows earlier misses at a shelf,
 -- recounts, and stock found on the wrong shelf (expected 0 there, counted more).
@@ -187,17 +238,20 @@ CREATE TABLE exceptions (
     brand_id         TEXT NOT NULL REFERENCES brands (id),
     type             TEXT NOT NULL
                      CHECK (type IN ('receiving_shortage', 'cycle_count_discrepancy',
-                                     'short_pick', 'damage')),
+                                     'short_pick', 'damage', 'billing_dispute')),
     status           TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
     asn_number       TEXT REFERENCES asns (asn_number),
     receipt_number   TEXT REFERENCES receipts (receipt_number),
     count_number     TEXT REFERENCES cycle_counts (count_number),
     order_number     TEXT REFERENCES orders (order_number),
     damage_number    TEXT REFERENCES damage_reports (damage_number),
+    invoice_number   TEXT REFERENCES invoices (invoice_number),
     -- One entry per short line. Receiving: sku, expected_qty, received_qty, short_qty,
     -- short_value_cents. Cycle count: sku, location, expected_qty, counted_qty, short_qty,
     -- short_value_cents. Short pick: sku, location, ordered_qty, found_qty, short_qty,
     -- short_value_cents, picker_note. Damage: sku, damaged_qty, damaged_value_cents, source.
+    -- Billing dispute: invoice_number, line_no, charge_type, billed_cents, complaint (the
+    -- brand's words).
     details          JSONB NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL
 );
@@ -270,6 +324,28 @@ CREATE TABLE carrier_claims (
     filed_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- A credit to a brand for an invoice line billed too high, made by an agent's draft_credit
+-- tool after a person approved it. The amount is the line's billed amount minus what the
+-- harness re-prices from the activity and the rate card. One per invoice line.
+CREATE TABLE credits (
+    credit_number    TEXT PRIMARY KEY
+                     DEFAULT 'CRN-' || lpad(nextval('credit_number_seq')::TEXT, 6, '0'),
+    threepl_id       TEXT NOT NULL REFERENCES threepls (id),
+    brand_id         TEXT NOT NULL REFERENCES brands (id),
+    invoice_number   TEXT NOT NULL,
+    line_no          INTEGER NOT NULL,
+    billed_cents     INTEGER NOT NULL,
+    correct_cents    INTEGER NOT NULL CHECK (correct_cents >= 0),
+    amount_cents     INTEGER NOT NULL CHECK (amount_cents > 0
+                                             AND amount_cents = billed_cents - correct_cents),
+    reason           TEXT NOT NULL,
+    exception_number TEXT NOT NULL REFERENCES exceptions (exception_number),
+    approval_number  TEXT NOT NULL,  -- always approved by a person first
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    FOREIGN KEY (invoice_number, line_no) REFERENCES invoice_lines (invoice_number, line_no),
+    UNIQUE (invoice_number, line_no)
+);
+
 -- Free-text messages for the 3PL (component 10): notes from floor staff and emails from
 -- brands. Nobody has sorted them; the supervisor agent reads each one and routes it to a
 -- specialist working an open exception, or to a person. A brand's message always carries
@@ -327,6 +403,9 @@ GRANT SELECT ON adjustments, recount_requests TO dockhand_agent;
 GRANT SELECT ON messages TO dockhand_agent;
 -- The damage agent reads damage reports and photos, and what was recorded and claimed
 GRANT SELECT ON damage_reports, damage_photos, damaged_goods, carrier_claims TO dockhand_agent;
+-- The billing agent: contracts, storage counts, invoices and the credits made
+GRANT SELECT ON rate_cards, storage_snapshots, invoices, invoice_lines, credits
+    TO dockhand_agent;
 
 -- The database user for tools that change the warehouse (component 7, decision 0010).
 --
@@ -353,3 +432,12 @@ GRANT USAGE ON SEQUENCE adjustment_number_seq, recount_number_seq TO dockhand_ac
 GRANT SELECT ON damage_reports, damaged_goods, carrier_claims TO dockhand_actor;
 GRANT INSERT ON damaged_goods, carrier_claims TO dockhand_actor;
 GRANT USAGE ON SEQUENCE claim_number_seq TO dockhand_actor;
+-- The billing agent's draft_credit re-prices an invoice line from the week's activity, so
+-- it reads what that needs (orders column by column, never the customer's name), and can
+-- only add credits: never change an invoice or a credit.
+GRANT SELECT ON receipts, receipt_lines, order_lines, rate_cards, storage_snapshots,
+    invoices, invoice_lines, credits TO dockhand_actor;
+GRANT SELECT (order_number, threepl_id, brand_id, status, shipped_at) ON orders
+    TO dockhand_actor;
+GRANT INSERT ON credits TO dockhand_actor;
+GRANT USAGE ON SEQUENCE credit_number_seq TO dockhand_actor;

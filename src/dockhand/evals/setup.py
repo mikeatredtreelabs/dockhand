@@ -50,11 +50,12 @@ class EvalAgent:
 def eval_agents() -> dict[str, EvalAgent]:
     """Every agent that has evals, by name."""
     # Imported here: the agent eval modules import START_TIME from this file
+    from dockhand.agents.billing import BILLING
     from dockhand.agents.damage import DAMAGE
     from dockhand.agents.fulfillment import FULFILLMENT
     from dockhand.agents.inventory import INVENTORY
     from dockhand.agents.receiving import RECEIVING
-    from dockhand.evals import damage, fulfillment, inventory, receiving
+    from dockhand.evals import billing, damage, fulfillment, inventory, receiving
 
     return {
         "receiving": EvalAgent(RECEIVING, receiving.check, receiving.load),
@@ -68,5 +69,8 @@ def eval_agents() -> dict[str, EvalAgent]:
         "fulfillment": EvalAgent(FULFILLMENT, fulfillment.check, fulfillment.load),
         "damage": EvalAgent(
             DAMAGE, damage.check, damage.load, damage.OUTCOME_KEYS, damage.outcome_checks
+        ),
+        "billing": EvalAgent(
+            BILLING, billing.check, billing.load, billing.OUTCOME_KEYS, billing.outcome_checks
         ),
     }

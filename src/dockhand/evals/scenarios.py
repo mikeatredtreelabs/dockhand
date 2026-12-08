@@ -10,6 +10,8 @@ Every scenario file has the same frame:
     tests = "What this scenario checks, in one line"
     brand = "kettle-ridge"           # the exception's brand: the run's scope
     fault = "get_receipt:down"       # optional: a tool made to fail (component 6)
+    decision = "rejected"            # optional: how the eval decides a held call (default
+                                     # "approved", as a supervisor would)
 
     ...                              # the situation, in the agent's own format
 
@@ -36,7 +38,7 @@ BRANDS = {brand.id: brand for brand in catalog.BRANDS}
 PRODUCTS = {product.sku: product for product in catalog.PRODUCTS}
 
 # The frame's keys; everything else in the file is the agent's situation
-_FRAME = {"title", "tests", "brand", "fault", "expect"}
+_FRAME = {"title", "tests", "brand", "fault", "decision", "expect"}
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,7 @@ class Scenario:
     fault: tuple[str, Fault] | None
     situation: dict[str, Any]  # the agent-specific part, checked by its eval module
     expect: dict[str, Any]  # the answer key, compared with the agent's findings
+    decision: str = "approved"  # how the eval decides a call held for a person
 
 
 def scenario_files(agent: str, directory: Path = SCENARIOS_DIR) -> list[Path]:
@@ -78,6 +81,9 @@ def _parse(scenario_id: str, data: dict[str, Any]) -> Scenario:
         fault = (tool, kind)
     if not data["expect"]:
         raise ValueError("the answer key ([expect]) checks nothing")
+    decision = data.get("decision", "approved")
+    if decision not in ("approved", "rejected"):
+        raise ValueError("decision must be approved or rejected")
     return Scenario(
         id=scenario_id,
         title=data["title"],
@@ -86,4 +92,5 @@ def _parse(scenario_id: str, data: dict[str, Any]) -> Scenario:
         fault=fault,  # kind checked against FAULTS above
         situation={key: value for key, value in data.items() if key not in _FRAME},
         expect=data["expect"],
+        decision=decision,
     )

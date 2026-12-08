@@ -18,6 +18,7 @@ DEMO_FILES = (
     ("cycle-counts.md", None),
     ("order-exceptions.md", None),
     ("brand-communication.md", None),
+    ("billing-disputes.md", None),
     ("kettle-ridge.md", "kettle-ridge"),
     ("switchgrass.md", "switchgrass"),
     ("barkwell.md", "barkwell"),

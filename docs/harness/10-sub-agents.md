@@ -4,7 +4,7 @@ Code: the supervisor in [`src/dockhand/agents/supervisor.py`](../../src/dockhand
 
 ## What it does
 
-A **sub-agent** is one agent handing a focused job to another agent, which has its own instructions, tools and limits. In Dockhand the **supervisor** reads a free-text message and hands it to the right **specialist** (receiving, inventory, fulfillment or, since decision 0015, damage) for the open exception it is about, or sends it to a person.
+A **sub-agent** is one agent handing a focused job to another agent, which has its own instructions, tools and limits. In Dockhand the **supervisor** reads a free-text message and hands it to the right **specialist** (receiving, inventory, fulfillment, damage or billing) for the open exception it is about, or sends it to a person.
 
 Why messages and not exceptions? The warehouse system already says what type each exception is, and each type has exactly one specialist. Routing an exception is a lookup, so code does it. What code can't sort is free text. Two examples:
 
@@ -21,7 +21,7 @@ flowchart LR
   C -->|"fail: told why"| S
   S -->|"route_to_person"| P["A person"]
   S -.->|"no route chosen"| P
-  H --> R["Receiving / inventory /<br/>fulfillment / damage run"]
+  H --> R["Receiving / inventory /<br/>fulfillment / damage /<br/>billing run"]
   R -->|"may pause for<br/>approval (component 9)"| A["Approval"]
 ```
 

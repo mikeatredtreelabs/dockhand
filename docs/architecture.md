@@ -73,6 +73,7 @@ Everything else:
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |
 | `src/dockhand/tools/inventory.py` | The inventory agent's read-only tools: `get_count_history`, `get_inventory` |
 | `src/dockhand/tools/fulfillment.py` | The fulfillment agent's read-only tools: `get_order`, `find_alternate_stock` |
+| `src/dockhand/tools/billing.py`, `src/dockhand/warehouse/billing.py` | The billing agent's tools: `get_invoice`, `get_rate_card`, `get_activity_log` (read) and `draft_credit` (act with approval); and pricing a brand's week, shared by the simulator, the credit tool and the evals (see [agents/billing.md](agents/billing.md)) |
 | `src/dockhand/tools/damage.py` | The damage agent's tools: `get_shipment` and `get_photos` (read), `record_damage` and `open_carrier_claim` (act, as `dockhand_actor`) (see [agents/damage.md](agents/damage.md)) |
 | `src/dockhand/tools/actions.py` | The tools that change the warehouse, used by the inventory agent: `request_recount`, `create_adjustment`, written as the `dockhand_actor` user (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
 | `src/dockhand/events/` | Saving the event stream to `dockhand.run_events` and reading it back: `python -m dockhand.events trace RUN_ID` and `costs` (see [harness/08-event-stream.md](harness/08-event-stream.md)) |
@@ -84,6 +85,7 @@ Everything else:
 | `src/dockhand/agents/receiving.py` | The receiving agent: instructions, tool names and task (see [agents/receiving.md](agents/receiving.md)) |
 | `src/dockhand/agents/inventory.py` | The inventory agent, for cycle counts that don't match (see [agents/inventory.md](agents/inventory.md)) |
 | `src/dockhand/agents/fulfillment.py` | The fulfillment agent, for short picks (see [agents/fulfillment.md](agents/fulfillment.md)) |
+| `src/dockhand/agents/billing.py` | The billing agent, for disputed invoice lines (see [agents/billing.md](agents/billing.md)) |
 | `src/dockhand/agents/damage.py` | The damage and claims agent, for damaged goods at the dock or after delivery (see [agents/damage.md](agents/damage.md)) |
 | `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
 | `tests/test_*.py` | Shortage math, simulator, status counts, health check, and each harness component, the knowledge base and the receiving agent |
@@ -102,7 +104,7 @@ The central idea is "promised versus counted". An **ASN** (advance ship notice) 
 flowchart LR
     threepl["threepls<br/>the 3PL"] --> brands["brands<br/>shortage tolerance,<br/>handling rules"] --> products["products<br/>cost in cents"] --> inventory["inventory<br/>units on the shelf"]
     asn["asns + asn_lines<br/>'we are sending 120'"] -- "counted as" --> receipt["receipts + receipt_lines<br/>'we counted 114'"]
-    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage,<br/>cycle_count_discrepancy,<br/>short_pick or damage, open"]
+    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage,<br/>cycle_count_discrepancy,<br/>short_pick, damage<br/>or billing_dispute, open"]
     counts["cycle_counts<br/>'shelf A-01-02: expected 240, counted 228'"] -- "if short" --> exc
     inventory -- "counted as" --> counts
     receipt -- "adds units" --> inventory
@@ -113,6 +115,9 @@ flowchart LR
     receipt -- "damaged units" --> dmg
     orders -- "customer reports damage" --> dmg
     dmg -. "agent acts" .-> acted["damaged_goods, carrier_claims"]
+    week["receipts, shipped orders,<br/>storage_snapshots, rate_cards"] -- "priced weekly" --> inv["invoices + invoice_lines"]
+    inv -- "brand disputes a line" --> exc
+    inv -. "agent acts" .-> credits["credits"]
 ```
 
 - **Every row says whose it is.** Rows carry `threepl_id`, and brand-owned rows carry `brand_id`, so row-level security (the database itself hiding other tenants' rows) can be added in Phase 5 without reshaping tables.

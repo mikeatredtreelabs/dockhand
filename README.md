@@ -6,7 +6,7 @@ A 3PL's warehouse system handles routine orders and inventory, but the exception
 
 The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
 
-> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is done: the context manager (retrieval over procedures and brand rules), run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL), error handling (retries, safe error messages, and a handoff instead of a crash), the first evals (scenarios with known answers, scored by code), and two more agents, for cycle counts that don't match and for short picks. Phase 3 is done: a policy file gives every tool a permission tier, and the harness checks every tool call against it before it runs. The inventory agent is the first to act: it corrects small stock differences on its own, and a large correction waits for a person's approval. Every step of every run is recorded in an append-only event stream, read back as a trace of one run or a monthly cost report by agent. Phase 4 is under way: a run saves its state after every step, so a held correction pauses the run, and a person's approval or rejection carries it on to a final answer; a crashed run can be carried on too. A supervisor agent reads free-text messages from floor staff and brands and hands each one to the right specialist for the open exception it is about, or to a person; code checks every hand-off. A damage and claims agent works out whether the carrier or the warehouse damaged goods, takes damaged units out of stock, and asks for a carrier claim, which always waits for a person. All data is invented.
+> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is done: the context manager (retrieval over procedures and brand rules), run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL), error handling (retries, safe error messages, and a handoff instead of a crash), the first evals (scenarios with known answers, scored by code), and two more agents, for cycle counts that don't match and for short picks. Phase 3 is done: a policy file gives every tool a permission tier, and the harness checks every tool call against it before it runs. The inventory agent is the first to act: it corrects small stock differences on its own, and a large correction waits for a person's approval. Every step of every run is recorded in an append-only event stream, read back as a trace of one run or a monthly cost report by agent. Phase 4 is under way: a run saves its state after every step, so a held correction pauses the run, and a person's approval or rejection carries it on to a final answer; a crashed run can be carried on too. A supervisor agent reads free-text messages from floor staff and brands and hands each one to the right specialist for the open exception it is about, or to a person; code checks every hand-off. A damage and claims agent works out whether the carrier or the warehouse damaged goods, takes damaged units out of stock, and asks for a carrier claim, which always waits for a person. A billing agent checks a disputed invoice line against the brand's contract and the warehouse's records, and asks for a credit, worked out by code and always approved by a person. All data is invented.
 
 ## How it fits together
 
@@ -59,6 +59,7 @@ uv run python -m dockhand.agents.receiving
 uv run python -m dockhand.agents.inventory      # a shelf count that doesn't match (docs/agents/inventory.md)
 uv run python -m dockhand.agents.fulfillment    # an order the picker couldn't fill (docs/agents/fulfillment.md)
 uv run python -m dockhand.agents.damage         # damaged goods at the dock or after delivery (docs/agents/damage.md)
+uv run python -m dockhand.agents.billing        # a brand disputing a line of its weekly invoice (docs/agents/billing.md)
 uv run python -m dockhand.messages              # messages from staff and brands, and where each went
 uv run python -m dockhand.messages route        # the supervisor routes the oldest unrouted message
 uv run python -m dockhand.runs                  # this month's AI spending and recent runs
@@ -71,6 +72,7 @@ uv run python -m dockhand.evals inventory       # 7 inventory scenarios
 uv run python -m dockhand.evals fulfillment     # 7 fulfillment scenarios
 uv run python -m dockhand.evals supervisor      # 7 routing scenarios (about $0.20)
 uv run python -m dockhand.evals damage          # 7 damage scenarios (about $1)
+uv run python -m dockhand.evals billing         # 7 billing scenarios (about $1.15)
 ```
 
 ```bash

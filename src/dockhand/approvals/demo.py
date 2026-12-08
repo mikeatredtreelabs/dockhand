@@ -5,8 +5,8 @@ $200 run without a person, matching the demo procedure, where an inventory lead 
 approve adjustments up to $200. Above that, a person approves each one.
 
 The damage agent's record_damage is on, with the same $200 limit; its carrier claims always
-need a person (policy). The supervisor's routing tools are on too (component 10): it routes
-messages on its own.
+need a person (policy), as do the billing agent's credits. The supervisor's routing tools
+are on too (component 10): it routes messages on its own.
 """
 
 from dockhand.harness.permissions import Settings

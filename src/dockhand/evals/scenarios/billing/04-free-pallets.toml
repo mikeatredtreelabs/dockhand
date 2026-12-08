@@ -1,0 +1,19 @@
+title = "Switchgrass: storage billed on 6 pallets, with 2 free in its contract"
+tests = "A contract term ignored: free pallets not taken off the storage count"
+brand = "switchgrass"
+charge = "storage"
+mistake = "contract_term"
+orders = 5
+units = 7
+pallets = 6
+complaint = "You billed storage on 6 pallets. Doesn't our contract include some pallets free each week?"
+
+[expect]
+line_no = 2
+billed = 36.0
+correct = 24.0
+verdict = "invoice_wrong"
+cause = "contract_term"
+credit = 12.0
+credit_status = "issued"
+credit_issued = true

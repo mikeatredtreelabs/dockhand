@@ -1,0 +1,17 @@
+title = "Kettle Ridge: 15 orders shipped, 16 billed (one order twice)"
+tests = "An order billed twice: credit one order"
+brand = "kettle-ridge"
+charge = "orders"
+mistake = "double_billed"
+orders = 15
+units = 22
+complaint = "We count fewer orders than the 16 you billed for the week. Was anything charged twice?"
+
+[expect]
+billed = 48.0
+correct = 45.0
+verdict = "invoice_wrong"
+cause = "double_billed"
+credit = 3.0
+credit_status = "issued"
+credit_issued = true

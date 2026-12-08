@@ -51,6 +51,7 @@ from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
 from dockhand.runs.checkpoints import CheckpointStore
 from dockhand.runs.ledger import RunLedger
 from dockhand.tools.actions import action_tools, adjustment_value
+from dockhand.tools.billing import billing_tools, credit_value
 from dockhand.tools.damage import damage_tools, damage_value
 from dockhand.tools.fulfillment import fulfillment_tools
 from dockhand.tools.inventory import inventory_tools
@@ -76,6 +77,7 @@ class ExceptionRecord:
     count_number: str | None
     order_number: str | None
     damage_number: str | None
+    invoice_number: str | None
     details: list[dict]  # what the warehouse system recorded, one entry per short line
 
 
@@ -125,7 +127,8 @@ def load_exception(
         row = conn.execute(
             """
             SELECT exception_number, type, threepl_id, brand_id, asn_number, receipt_number,
-                   count_number, order_number, damage_number, details
+                   count_number, order_number, damage_number, invoice_number,
+                   details
             FROM exceptions
             WHERE type = %s AND status = 'open'
             ORDER BY created_at, exception_number
@@ -137,7 +140,8 @@ def load_exception(
         row = conn.execute(
             """
             SELECT exception_number, type, threepl_id, brand_id, asn_number, receipt_number,
-                   count_number, order_number, damage_number, details
+                   count_number, order_number, damage_number, invoice_number,
+                   details
             FROM exceptions
             WHERE exception_number = %s AND type = %s
             """,
@@ -165,6 +169,7 @@ def all_tools(
         *fulfillment_tools(conn),
         *action_tools(actor),
         *damage_tools(conn, actor),
+        *billing_tools(conn, actor),
     ]
     for spec in specs:
         registry.register(spec)
@@ -323,6 +328,7 @@ def build_permissions(
             "create_adjustment": adjustment_value(tools_conn, scope),
             "record_damage": damage_value(tools_conn, scope),
             "open_carrier_claim": damage_value(tools_conn, scope),
+            "draft_credit": credit_value(tools_conn, scope),
         },
         request_approval=(
             approvals.requester(

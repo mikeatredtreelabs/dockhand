@@ -84,6 +84,26 @@ reason = "Takes the damaged units a report recorded out of sellable stock, like 
 tier = "act_with_approval"
 reason = "Files a claim against a carrier: an outside party is asked for money in the 3PL's name, so a person always decides."
 
+# --- Billing agent -----------------------------------------------------------------------
+# It reads an invoice, the brand's contract and the week's records, and asks for a credit
+# when a line was billed too high.
+
+[tools.get_invoice]
+tier = "read"
+reason = "Looks up one of the brand's invoices and any credits made against it. Changes nothing."
+
+[tools.get_rate_card]
+tier = "read"
+reason = "Looks up the brand's contract prices and terms. Changes nothing."
+
+[tools.get_activity_log]
+tier = "read"
+reason = "Counts what the warehouse's records show for one charge in an invoice's week. Changes nothing."
+
+[tools.draft_credit]
+tier = "act_with_approval"
+reason = "Gives a brand money back on its next invoice. Any credit or refund is the 3PL's money, so a person always decides, whatever the amount. The amount is worked out by the harness."
+
 # --- Supervisor (component 10) -----------------------------------------------------------
 # The supervisor routes free-text messages. It reads one exception at a time, and its two
 # routing tools only record where the message goes; the specialist it hands off to is

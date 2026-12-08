@@ -75,12 +75,13 @@ def test_the_default_policy_gives_every_real_tool_a_tier():
         "create_adjustment",
         "record_damage",
         "open_carrier_claim",
+        "draft_credit",
     }
-    # A carrier claim asks an outside party for money: always a person
-    assert policy.rules["open_carrier_claim"].tier == "act_with_approval"
-    assert {policy.rules[name].tier for name in acting - {"open_carrier_claim"}} == {
-        "act_within_limits"
-    }
+    # A carrier claim asks an outside party for money, and a credit gives the 3PL's money
+    # back: always a person, whatever the amount
+    always_a_person = {"open_carrier_claim", "draft_credit"}
+    assert {policy.rules[name].tier for name in always_a_person} == {"act_with_approval"}
+    assert {policy.rules[name].tier for name in acting - always_a_person} == {"act_within_limits"}
     assert policy.rules["create_adjustment"].limit == "auto_adjust_limit"
     assert policy.rules["record_damage"].limit == "auto_adjust_limit"
 

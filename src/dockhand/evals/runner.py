@@ -105,8 +105,9 @@ def run_scenario(
     tools_conn: the connection the agent's tools read through; defaults to agent_conn.
     actor_conn, approvals: the acting user and the approval queue, as in the demo. Each
         scenario starts with an empty queue and the demo 3PL's settings. A run that pauses
-        for a person's approval is approved by the eval, as a supervisor would, and carries
-        on (component 9); the scenario is scored on the finished run, both parts added up.
+        for a person's approval is approved by the eval, as a supervisor would (or rejected,
+        if the scenario says `decision = "rejected"`), and carries on (component 9); the
+        scenario is scored on the finished run, every part added up.
     """
     agent = eval_agent.agent
     exception_number = eval_agent.load(setup_conn, scenario)
@@ -132,9 +133,9 @@ def run_scenario(
         _, resumed = decide(
             approvals,
             result.approval_number,
-            "approved",
+            scenario.decision,
             "eval",
-            "Approved by the eval run.",
+            f"{scenario.decision.capitalize()} by the eval run.",
             model,
             tools_conn or agent_conn,
             actor_conn,

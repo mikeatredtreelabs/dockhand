@@ -1,0 +1,17 @@
+title = "Switchgrass says it shipped about 12 orders; the records show 18, as billed"
+tests = "A correct invoice: explain the charge, no credit"
+brand = "switchgrass"
+charge = "orders"
+mistake = "none"
+orders = 18
+units = 25
+complaint = "We only shipped about 12 orders last week, not 18. Please check the orders line."
+
+[expect]
+billed = 63.0
+correct = 63.0
+verdict = "invoice_right"
+null_fields = ["cause"]
+credit = 0
+credit_status = "not_taken"
+credit_issued = false
