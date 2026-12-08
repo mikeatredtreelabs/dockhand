@@ -208,12 +208,12 @@ Security is a first-class requirement. The full model, with its layers and their
 
 ## Next task
 
-Phase 0 is done (see `docs/architecture.md`). Phase 1 is in progress.
+Phases 0 and 1 are done.
 
-- Component 1, the agent loop: built (`src/dockhand/harness/loop.py`, `docs/harness/01-agent-loop.md`).
-- Component 2, the model client: built (`src/dockhand/harness/model_client.py`, `docs/harness/02-model-client.md`). A live run with stand-in tools completed a shortage investigation in 4 turns.
-- Component 3, the tool system: built (`src/dockhand/harness/tools.py`, `docs/harness/03-tool-system.md`). Tools are `ToolSpec`s with typed input fields, validated before they run, and bound to the run's `RunScope`.
-- Next: the receiving agent, which completes Phase 1. Real `get_asn`, `get_receipt` and `get_brand_rules` tools over the warehouse database, scoped to the run's 3PL and brand; the agent's instructions; and a command that runs it on an open exception from the simulator. Explain it, build it, and write `docs/agents/receiving.md`.
+- Phase 0: see `docs/architecture.md`.
+- Phase 1: components 1 to 3 are built (`docs/harness/01` to `03`), and the receiving agent investigates real shortages from the simulator and proposes resolutions (`docs/agents/receiving.md`). Agent tools log in as the read-only `dockhand_agent` database user.
+
+Next: Phase 2, starting with component 4, the context manager. Explain it, build it, and write `docs/harness/04-context-manager.md`. Retrieval (RAG) over procedures and brand rules needs pgvector and an embedding model; which embedding model to use is an open decision for the owner.
 
 ## Working with the software factory
 

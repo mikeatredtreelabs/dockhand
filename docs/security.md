@@ -49,7 +49,7 @@ flowchart TD
 | 3 | Input validation | Tool arguments must match the tool's input schema (allowed fields, types and ranges) before the tool runs | **Built**: required fields, no extra fields, types, maximum length and format are checked before a handler runs; refused input goes back to the model as an error |
 | 4 | Permission tiers | Read, act within limits, act with approval, forbidden. Driven by a policy file plus each 3PL's limits; unknown tools are forbidden | Planned, Phase 3 |
 | 5a | Parameterized queries | Values are always sent separately from SQL text, so they can never run as commands | **Built.** Ruff rule S608 fails CI on SQL built from strings |
-| 5b | Least-privilege database users | The app and agent tools log in as users that can only touch the tables they need, and cannot drop or alter tables | Planned, Phase 1 |
+| 5b | Least-privilege database users | The app and agent tools log in as users that can only touch the tables they need, and cannot drop or alter tables | **Built** for agent tools: the `dockhand_agent` user can only read the seven tables the tools need, in a read-only session (see `agents/receiving.md`). Users for the API come with it |
 | 5c | Row-level security | PostgreSQL itself filters rows by 3PL and brand, so a code bug cannot return another tenant's rows | Planned, Phase 1 or 2. Every warehouse row already carries `threepl_id` and `brand_id` for this |
 | 6 | Audit trail | Every model call, tool call, permission decision and approval is recorded | Planned, Phase 3 |
 | 7 | Run and budget limits | Turn and cost limits per run; monthly AI budget per 3PL | Turn cap per run **built** (agent loop, `max_turns`); cost limits and budgets planned, Phase 2 |
