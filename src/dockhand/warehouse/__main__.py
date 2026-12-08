@@ -63,6 +63,8 @@ def _print_summary(summary: StepSummary) -> None:
         line += "  recounted: " + ", ".join(summary.recounts_done)
     if summary.exceptions_created:
         line += "  ! exception: " + ", ".join(summary.exceptions_created)
+    if summary.messages_received:
+        line += "  message: " + ", ".join(summary.messages_received)
     print(line)
 
 

@@ -33,6 +33,9 @@ Every step is emitted to the event stream (component 8, events.py) as it happens
 knowledge retrieved, each model call, each tool request, permission decision and result,
 harness notes, and how the run ended. The stream is the run's audit trail.
 
+A tool marked `ends_run` finishes the run when it succeeds: that is how an agent hands its
+work to another agent or a person (component 10, sub-agents).
+
 After every step the run's state is saved (component 9, state.py), so a run can pause when
 a tool call is held for a person and carry on after their decision, or carry on after a
 crash. The loop always looks at the last entry of the conversation to decide what to do: a
@@ -380,6 +383,12 @@ def run_agent(
                 # The agent is stuck on failing tools; more turns would only spend money
                 budget.stop_reason = "tool_failures"
                 return finish(detail=f"{failures_in_row} tool errors in a row")
+            tool = tools_by_name.get(call.tool)
+            if ran and not tool_result.is_error and tool is not None and tool.ends_run:
+                # Component 10: the work was handed on, so this run is done. The tool's
+                # result (what was handed to whom) is its answer.
+                budget.stop_reason = "handed_off"
+                return finish(tool_result.output)
             continue
 
         # The model remembers nothing, so it gets the conversation every turn: a copy, which

@@ -26,7 +26,7 @@ ToolSpec(
 )
 ```
 
-1. **Register.** `ToolRegistry.register(spec)` refuses duplicate names, and refuses any tool that declares an input field called `threepl_id`, `brand_id`, `exception_number` or `approval_number`. Those come from the harness only: the run's scope also names the exception being worked, so an acting tool can tie its change to it, and, when a person's approval runs a held call, the approval number (component 7).
+1. **Register.** `ToolRegistry.register(spec)` refuses duplicate names, and refuses any tool that declares an input field called `threepl_id`, `brand_id`, `exception_number`, `approval_number` or `message_number`. Those come from the harness only: the run's scope also names the exception being worked, so an acting tool can tie its change to it; when a person's approval runs a held call, the approval number (component 7); and for the supervisor, the message it is routing, so its routing tools can only record a route for that message (component 10). A spec can also be marked `ends_run`: when it works, the loop ends the run (component 10).
 2. **Bind to a run.** When a run starts, `registry.bind(RunScope(threepl_id, brand_id))` returns the loop's `Tool` objects. Each one carries the input schema for the model and a `run` function tied to that scope.
 3. **Run.** When the model asks for a tool, `run`:
    - checks the input with `validate_input` (unknown fields, required fields, types, `max_length`, `pattern`);
@@ -61,7 +61,7 @@ flowchart LR
 
 - **A small hand-written validator, not a JSON Schema library.** A library would need approval (AGENTS.md) and would hide the rules. Tool inputs are simple (strings, numbers, true/false), so about 25 lines cover them, and the rules are easy to read. `ToolSpec.input_schema()` still produces standard JSON Schema for the model, and later for the API-key client and the MCP server.
 - **Extra fields are refused, not ignored.** If the model sends `brand_id` to a tool that does not take it, that is either a mistake or an attempt to widen the scope. Either way, nothing runs and the model is told.
-- **Scope is impossible to pass, not just ignored.** A tool cannot even declare `threepl_id`, `brand_id`, `exception_number` or `approval_number` as inputs. The registry refuses it when the tool is registered, so the mistake is caught before any run.
+- **Scope is impossible to pass, not just ignored.** A tool cannot even declare `threepl_id`, `brand_id`, `exception_number`, `approval_number` or `message_number` as inputs. The registry refuses it when the tool is registered, so the mistake is caught before any run.
 - **Bad input goes back to the model as an error.** Crashing the run would waste the investigation; the model can usually fix its input. This needed one small addition to the loop: it catches `ToolInputError` (component 1 doc).
 - **Validation is in code, not in the prompt.** The schema is shown to the model so it can get the input right, but nothing depends on it doing so.
 - **Results are JSON with sorted keys.** The same data always gives the same text, which keeps tests and later evals repeatable.

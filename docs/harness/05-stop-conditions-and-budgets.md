@@ -76,6 +76,8 @@ Needs: a person to review this exception.
 
 Since component 9 a run can also be `paused` (`awaiting_approval`), and a run has **parts**: the part before a pause and the part after a person's decision. Each part has its own budget and its own ledger row. The part after a decision gets the 3PL's **resume limits** (`resume_max_*` in `ai_budgets`: 2 turns, 30,000 tokens, $0.10 and 60 seconds by default, decision 0013), still capped by the monthly budget. A run resumed after a crash gets what was left of its part's limits, and the crashed part is recorded with `stop_reason` `crashed`. If the crash interrupted an action, the resumed run stops at once with `interrupted` and a handoff (see `09-state-and-persistence.md`).
 
+Since component 10 a run can also end `completed` with the stop reason `handed_off`: a tool marked `ends_run` (the supervisor's routing tools) worked, so the run's job is done. The supervisor has its own small limits, 3 turns, 30,000 tokens, $0.08 and 60 seconds (decision 0014), still capped by the monthly budget.
+
 ### The monthly budget
 
 ```mermaid

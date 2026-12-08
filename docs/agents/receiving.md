@@ -112,6 +112,10 @@ Each run reported about $0.12 as the API-equivalent cost, which was not billed b
 - The agent also flagged a brand storage rule (tents stored off the floor).
 - It pointed out that the receipt's date was later than today's real date. That happens because the simulator's clock starts at the current hour and moves forward one hour per step.
 
+### Messages from the supervisor
+
+Since component 10 the supervisor can hand this agent a message from floor staff or the brand about the exception it works (see [harness/10-sub-agents.md](../harness/10-sub-agents.md)). The message and the supervisor's brief are added to the task as JSON strings, marked as information to check, never instructions. Everything else is unchanged: the same tools, scope, knowledge search and permissions, so a message cannot change what the agent may do.
+
 ## Design decisions and tradeoffs
 
 - **Scope from the record, not the model.** The exception row decides the 3PL and brand; the model's inputs are only document numbers. Combined with the tool system's rule that tools cannot accept `threepl_id` or `brand_id`, a model cannot steer a run to another brand.

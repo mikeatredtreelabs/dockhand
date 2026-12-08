@@ -62,6 +62,7 @@ CREATE SEQUENCE exception_number_seq;
 CREATE SEQUENCE count_number_seq;
 CREATE SEQUENCE adjustment_number_seq;
 CREATE SEQUENCE recount_number_seq;
+CREATE SEQUENCE message_number_seq;
 
 -- Advance ship notice: the supplier's "here is what we are sending" before the truck arrives.
 CREATE TABLE asns (
@@ -196,6 +197,22 @@ CREATE TABLE recount_requests (
     requested_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Free-text messages for the 3PL (component 10): notes from floor staff and emails from
+-- brands. Nobody has sorted them; the supervisor agent reads each one and routes it to a
+-- specialist working an open exception, or to a person. A brand's message always carries
+-- its brand. A floor staff note may not: staff talk about shelves and orders, not brands.
+-- How each message was routed is Dockhand's record (dockhand.message_routes).
+CREATE TABLE messages (
+    message_number TEXT PRIMARY KEY
+                   DEFAULT 'MSG-' || lpad(nextval('message_number_seq')::TEXT, 6, '0'),
+    threepl_id     TEXT NOT NULL REFERENCES threepls (id),
+    brand_id       TEXT REFERENCES brands (id),
+    sender         TEXT NOT NULL CHECK (sender IN ('floor_staff', 'brand')),
+    body           TEXT NOT NULL,
+    received_at    TIMESTAMPTZ NOT NULL,
+    CHECK (sender = 'floor_staff' OR brand_id IS NOT NULL)
+);
+
 -- The simulator's clock. One row. Simulated time moves one hour per step, so a restarted
 -- simulator carries on from where it stopped.
 CREATE TABLE simulator_clock (
@@ -233,6 +250,8 @@ GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship
     ON orders TO dockhand_agent;
 -- The agent can see what it and others did: adjustments made and recounts requested
 GRANT SELECT ON adjustments, recount_requests TO dockhand_agent;
+-- The supervisor reads messages (component 10)
+GRANT SELECT ON messages TO dockhand_agent;
 
 -- The database user for tools that change the warehouse (component 7, decision 0010).
 --

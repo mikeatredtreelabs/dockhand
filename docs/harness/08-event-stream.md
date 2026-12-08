@@ -35,6 +35,9 @@ flowchart LR
 | `approval_requested` | A held call was saved (component 7) | The request number |
 | `run_paused` | The run paused for a person's decision (component 9) | The request, and what this part used |
 | `run_resumed` | The run carried on after a decision or a crash (component 9) | The part, who decided, this part's limits, the decision as the agent got it |
+| `handed_off` | The supervisor's route was checked and the specialist's run is starting (component 10). Saved after the supervisor's `run_ended` | The specialist, the exception, the specialist's run id |
+| `handoff_refused` | The exception the supervisor chose failed the harness's second check (component 10) | The exception, the reason |
+| `message_routed` | The supervisor ended without a route, so the harness sent the message to a person (component 10) | The reason |
 | `run_ended` | The run finished, however it ended | Status, stop reason, turns, tokens, cost, time, the answer and findings |
 
 ### One run's stream, step by step

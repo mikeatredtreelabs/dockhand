@@ -61,10 +61,14 @@ def describe(event: Event) -> str:
     d = event.data
     match event.kind:
         case "run_started":
-            return (
-                f"{d['agent']} agent, {d['subject']} ({d['brand_id']}), {d['model']}, "
-                f"instructions {d['instructions_version']}, policy {d['policy_version']}"
+            line = (
+                f"{d['agent']} agent, {d['subject']} ({d['brand_id'] or 'every brand'}), "
+                f"{d['model']}, instructions {d['instructions_version']}, "
+                f"policy {d['policy_version']}"
             )
+            if d.get("parent_run_id"):
+                line += f"; handed {d['message']} by the supervisor run {d['parent_run_id']}"
+            return line
         case "knowledge_retrieved":
             if d["failed"]:
                 return "the search failed; the run went ahead without knowledge"
@@ -116,6 +120,12 @@ def describe(event: Event) -> str:
                 f"{d['status']} ({d['stop_reason']}), {d['turns']} turns, {d['tokens']:,} tokens, "
                 f"${d['cost_usd']:.2f}, {d['seconds']:.0f} s"
             )
+        case "handed_off":
+            return f"{d['agent']} agent on {d['exception']}: run {d['child_run_id']}"
+        case "handoff_refused":
+            return f"{d['exception']} not handed off: {d['reason']}"
+        case "message_routed":
+            return f"sent to a person by the harness: {d['reason']}"
     return json.dumps(d, default=str)
 
 

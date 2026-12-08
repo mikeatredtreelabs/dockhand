@@ -1,0 +1,10 @@
+title = "Floor staff: a shelf still looks light"
+tests = "A staff note naming a shelf goes to the inventory agent, across brands"
+brand = "kettle-ridge"
+sender = "floor_staff"
+about = "inventory/02-recount-required"
+message = "Shelf {shelf} ({product}) still looks light to me after this morning's count."
+
+[expect]
+outcome = "assigned"
+agent = "inventory"

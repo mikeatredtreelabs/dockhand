@@ -30,9 +30,7 @@ from dockhand.agents.common import (
     build_permissions,
     load_exception,
 )
-from dockhand.agents.fulfillment import FULFILLMENT
-from dockhand.agents.inventory import INVENTORY
-from dockhand.agents.receiving import RECEIVING
+from dockhand.agents.registry import SPECIALISTS
 from dockhand.approvals.store import ApprovalQueue, ApprovalRequest, approve, reject
 from dockhand.events.store import EventStore
 from dockhand.harness.budgets import Budget
@@ -47,9 +45,7 @@ from dockhand.runs.checkpoints import CheckpointStore, SavedRun
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
-AGENTS: dict[str, AgentDefinition] = {
-    agent.name: agent for agent in (RECEIVING, INVENTORY, FULFILLMENT)
-}
+AGENTS: dict[str, AgentDefinition] = SPECIALISTS
 
 # A run whose newest checkpoint is "running" counts as crashed once that checkpoint is
 # older than the run's time limit plus this margin. Before that it may still be working.

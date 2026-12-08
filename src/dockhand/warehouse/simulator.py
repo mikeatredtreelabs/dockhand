@@ -11,6 +11,9 @@ simulated time forward one hour and does what a warehouse does in that hour:
 4. Receive some new customer orders.
 5. Maybe count one shelf (a cycle count), and raise an exception if it does not match.
 6. Carry out recounts the inventory agent requested (Phase 3).
+7. Maybe receive a free-text message: a note from floor staff or an email from a brand
+   (Phase 4). Some are about an open exception, some ask about an order that is fine, some
+   are for a person. The supervisor agent sorts them (component 10).
 
 Randomness comes from a random.Random seeded at the start, and every query that feeds a
 decision has an ORDER BY, so the same seed from a fresh reset always produces the same data.
@@ -47,6 +50,7 @@ class StepSummary:
     orders_shipped: list[str] = field(default_factory=list)
     counts_done: list[str] = field(default_factory=list)
     recounts_done: list[str] = field(default_factory=list)
+    messages_received: list[str] = field(default_factory=list)
 
 
 class WarehouseSimulator:
@@ -61,6 +65,7 @@ class WarehouseSimulator:
         count_mismatch_rate: float = 0.15,
         short_pick_rate: float = 0.03,
         recount_miscount_rate: float = 0.25,
+        message_rate: float = 0.15,
     ):
         """
         shortage_rate: chance that an arriving truck is short on at least one line.
@@ -74,6 +79,7 @@ class WarehouseSimulator:
             defaults, about one short pick per simulated day.
         recount_miscount_rate: chance that a requested recount finds the shelf matches the
             system after all (the first count was wrong).
+        message_rate: chance that a message arrives in a given hour (about 3 a day).
         """
         self.conn = conn
         # Not for security: a seeded generator is what makes runs repeatable
@@ -92,6 +98,9 @@ class WarehouseSimulator:
         # And one for recounts (seed + 3). Not for security, like the others.
         self.recount_rng = random.Random(None if seed is None else seed + 3)  # noqa: S311
         self.recount_miscount_rate = recount_miscount_rate
+        # And one for messages (seed + 4). Not for security, like the others.
+        self.message_rng = random.Random(None if seed is None else seed + 4)  # noqa: S311
+        self.message_rate = message_rate
 
     def run(self, steps: int) -> list[StepSummary]:
         return [self.step() for _ in range(steps)]
@@ -107,6 +116,7 @@ class WarehouseSimulator:
             self._create_orders(now, summary)
             self._maybe_count_a_shelf(now, summary)
             self._carry_out_recounts(now, summary)
+            self._maybe_receive_message(now, summary)
             self.conn.execute(
                 "UPDATE simulator_clock SET sim_time = %s, steps = steps + 1 WHERE id = 1",
                 (now + STEP,),
@@ -451,6 +461,97 @@ class WarehouseSimulator:
             """,
             (catalog.THREEPL_ID, brand_id, sku, location, expected, counted, note, now),
         ).fetchone()[0]
+
+    # 7. Messages ---------------------------------------------------------------------
+
+    def _maybe_receive_message(self, now: datetime, summary: StepSummary) -> None:
+        """Maybe receive one free-text message, as people would write it.
+
+        Half are about an open exception, worded the way people talk: a shelf, an order or
+        a truck, never an exception number. A quarter are a brand asking about an order
+        that has no problem, and a quarter are floor staff notes no agent can act on.
+        """
+        rng = self.message_rng
+        if rng.random() >= self.message_rate:
+            return
+        kind = rng.random()
+        message = None
+        if kind < 0.5:
+            message = self._message_about_an_exception(rng)
+        elif kind < 0.75:
+            message = self._question_about_an_order(rng)
+        if message is None:
+            message = ("floor_staff", None, rng.choice(STAFF_NOTES))
+        sender, brand_id, body = message
+        number = self.conn.execute(
+            """
+            INSERT INTO messages (threepl_id, brand_id, sender, body, received_at)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING message_number
+            """,
+            (catalog.THREEPL_ID, brand_id, sender, body, now),
+        ).fetchone()[0]
+        summary.messages_received.append(number)
+
+    def _message_about_an_exception(self, rng: random.Random) -> tuple | None:
+        rows = self.conn.execute(
+            """
+            SELECT type, brand_id, asn_number, order_number, details
+            FROM exceptions
+            WHERE status = 'open'
+            ORDER BY exception_number
+            """
+        ).fetchall()
+        if not rows:
+            return None
+        kind, brand_id, asn_number, order_number, details = rng.choice(rows)
+        line = details[0]
+        what = DESCRIPTIONS.get(line["sku"], line["sku"])
+        if kind == "cycle_count_discrepancy":
+            body = f"Shelf {line['location']} ({what}) still looks light to me. Can someone check?"
+            return "floor_staff", None, body
+        if kind == "short_pick":
+            if rng.random() < 0.5:
+                body = (
+                    f"Hi, our customer is asking about order {order_number}. "
+                    "Has it shipped yet? They need it this week."
+                )
+                return "brand", brand_id, body
+            body = f"Couldn't finish {order_number}, not enough {what} at {line['location']}."
+            return "floor_staff", None, body
+        if rng.random() < 0.5:
+            body = (
+                f"Our supplier says the truck on {asn_number} shipped complete, but your "
+                f"receipt shows {what} short. Can you look into it?"
+            )
+            return "brand", brand_id, body
+        body = f"The truck on {asn_number} came in short on {what}. Paperwork didn't match."
+        return "floor_staff", None, body
+
+    def _question_about_an_order(self, rng: random.Random) -> tuple | None:
+        rows = self.conn.execute(
+            """
+            SELECT o.order_number, o.brand_id FROM orders o
+            WHERE NOT EXISTS (SELECT 1 FROM exceptions e WHERE e.order_number = o.order_number)
+            ORDER BY o.order_number DESC
+            LIMIT 20
+            """
+        ).fetchall()
+        if not rows:
+            return None
+        order_number, brand_id = rng.choice(rows)
+        body = f"Can you confirm order {order_number} is on its way? Just checking."
+        return "brand", brand_id, body
+
+
+# Notes from the floor that no agent can act on: they go to a person
+STAFF_NOTES = (
+    "Forklift 3 battery is dying again, can someone order a replacement?",
+    "Dock door 2 is sticking, maintenance should look before the afternoon trucks.",
+    "We're almost out of pallet wrap.",
+    "Can we get an extra person on second shift tomorrow? Big outbound day.",
+)
+DESCRIPTIONS = {product.sku: product.description for product in catalog.PRODUCTS}
 
 
 def next_location(location: str) -> str:

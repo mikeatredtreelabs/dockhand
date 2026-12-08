@@ -18,7 +18,7 @@ In Dockhand every exception becomes a run of this loop. For a receiving shortage
    - `FinalAnswer`: the run is done. Return the answer.
    - `ToolCall`: a request to run a tool with some input.
 4. For a tool call, look the tool up by name and run it. If no tool has that name, nothing runs and the result says so, marked as an error, so the model can correct itself. If the tool refuses the input (`ToolInputError`, raised by the tool system's validation, component 3), the result is `Invalid input: ...`, also marked as an error.
-5. Add the model's request and the tool's result to the conversation. Go back to step 2.
+5. Add the model's request and the tool's result to the conversation. Go back to step 2. Exception: a tool marked `ends_run` that ran without an error finishes the run there, with its result as the answer and the stop reason `handed_off`. The supervisor's routing tools use it (component 10): routing is the whole job.
 6. Before every turn the budget (component 5) decides whether the turn runs normally, as a last turn with no tools, or not at all. A run that reaches a limit stops with status `stopped`, a stop reason and a handoff summary.
 
 ```mermaid

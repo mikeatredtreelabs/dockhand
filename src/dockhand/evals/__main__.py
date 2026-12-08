@@ -5,6 +5,7 @@
     uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
     uv run python -m dockhand.evals inventory              # the inventory agent's scenarios
     uv run python -m dockhand.evals fulfillment            # the fulfillment agent's scenarios
+    uv run python -m dockhand.evals supervisor             # the supervisor's routing scenarios
 
 Evals use their own database, dockhand_eval, created on first use, so they never touch the
 demo warehouse. It holds its own copy of the knowledge base and its own run ledger, with a
@@ -25,6 +26,7 @@ from pathlib import Path
 import psycopg
 
 from dockhand.approvals.store import ApprovalQueue
+from dockhand.evals import supervisor
 from dockhand.evals.runner import EvalReport, ScenarioResult, run_eval, run_scenario
 from dockhand.evals.setup import START_TIME, eval_agents
 from dockhand.harness.budgets import RunLimits
@@ -70,7 +72,8 @@ RESULTS_DIR = Path("eval-results")
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run an agent's evals with the real model.")
     agents = eval_agents()
-    parser.add_argument("agent", choices=sorted(agents), help="which agent's scenarios to run")
+    names = sorted([*agents, supervisor.NAME])
+    parser.add_argument("agent", choices=names, help="which agent's scenarios to run")
     parser.add_argument("--only", help="run only scenarios whose id starts with this")
     parser.add_argument("--repeat", type=int, default=1, help="runs per scenario (default 1)")
     parser.add_argument(
@@ -81,8 +84,8 @@ def main() -> None:
     # Retries and tool failures (component 6) are logged; show them in order, marked
     logging.basicConfig(level=logging.WARNING, format="      [log] %(message)s", stream=sys.stdout)
 
-    eval_agent = agents[args.agent]
-    scenarios = eval_agent.scenarios()
+    eval_agent = agents.get(args.agent)  # None for the supervisor, which has its own runner
+    scenarios = eval_agent.scenarios() if eval_agent else supervisor.scenarios()
     if args.only:
         scenarios = [s for s in scenarios if s.id.startswith(args.only)]
         if not scenarios:
@@ -105,6 +108,10 @@ def main() -> None:
         knowledge = KnowledgeBase(agent_conn, FastEmbedEmbedder())
 
         def run_one(scenario):
+            if eval_agent is None:
+                return supervisor.run_scenario(
+                    scenario, ClaudeCodeModel, setup_conn, tools_conn, ledger
+                )
             # A fresh model client per scenario, so each run's calls are its own
             return run_scenario(
                 eval_agent,

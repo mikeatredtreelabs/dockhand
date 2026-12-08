@@ -89,6 +89,9 @@ class Tool:
     tools.py) builds these from tool specs, with validation and the run's scope built in.
     `check`, when given, returns the input's problems without running anything, so the
     permission hook (component 7) only ever judges well-formed requests.
+    `ends_run`: a successful call finishes the run, with the tool's result as the answer.
+    A hand-off to another agent works this way (component 10): once the work is handed
+    on, this agent has nothing left to do.
     """
 
     name: str
@@ -98,6 +101,7 @@ class Tool:
         default_factory=lambda: {"type": "object", "properties": {}}
     )
     check: Callable[[dict[str, Any]], list[str]] | None = None
+    ends_run: bool = False
 
 
 class ToolInputError(Exception):

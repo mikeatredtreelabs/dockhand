@@ -172,3 +172,24 @@ def test_adding_counts_did_not_change_the_receiving_history(test_database):
 
     assert receipts(count_rate=0.0) == receipts(count_rate=1.0)
     assert receipts(short_pick_rate=0.0) == receipts(short_pick_rate=1.0)
+
+
+def test_messages_arrive_as_people_write_them(warehouse_conn):
+    summaries = WarehouseSimulator(warehouse_conn, seed=7, message_rate=1.0).run(24)
+
+    rows = warehouse_conn.execute("SELECT sender, brand_id, body FROM messages").fetchall()
+    assert len(rows) == 24 == sum(len(s.messages_received) for s in summaries)
+    assert {sender for sender, _, _ in rows} == {"brand", "floor_staff"}
+    for sender, brand_id, body in rows:
+        assert (brand_id is not None) == (sender == "brand")
+        assert body.strip() and "EXC-" not in body  # people never quote exception numbers
+
+
+def test_adding_messages_did_not_change_the_rest_of_the_warehouse(test_database):
+    def exceptions(**options):
+        with connect(test_database) as conn:
+            reset_warehouse(conn, datetime(2026, 12, 7, 6, 0, tzinfo=UTC))
+            WarehouseSimulator(conn, seed=42, **options).run(48)
+            return conn.execute("SELECT * FROM exceptions ORDER BY exception_number").fetchall()
+
+    assert exceptions(message_rate=0.0) == exceptions(message_rate=1.0)
