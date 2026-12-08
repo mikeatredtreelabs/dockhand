@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from dockhand.harness.conversation import (
     Entry,
     FinalAnswer,
+    HarnessNote,
     Model,
     Summary,
     Tool,
@@ -132,7 +133,12 @@ def model_summarizer(model: Model) -> Summarizer:
 
 def _entry_text(entry: Entry) -> str:
     match entry:
-        case UserMessage(text=text) | FinalAnswer(text=text) | Summary(text=text):
+        case (
+            UserMessage(text=text)
+            | FinalAnswer(text=text)
+            | Summary(text=text)
+            | HarnessNote(text=text)
+        ):
             return text
         case ToolCall(tool=tool, input=tool_input):
             return f"{tool} {json.dumps(tool_input)}"

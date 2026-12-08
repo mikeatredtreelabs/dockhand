@@ -18,9 +18,12 @@ from datetime import UTC, datetime
 import psycopg
 import pytest
 
+from dockhand.harness.budgets import RunLimits
 from dockhand.knowledge.demo import demo_documents
 from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
-from dockhand.warehouse.db import connect, connect_agent, reset_warehouse
+from dockhand.runs.ledger import RunLedger, reset_runs
+from dockhand.warehouse import catalog
+from dockhand.warehouse.db import connect, connect_agent, connect_recorder, reset_warehouse
 
 ADMIN_URL = os.environ.get(
     "TEST_ADMIN_DATABASE_URL", "postgresql://dockhand:dockhand@localhost:5433/dockhand"
@@ -31,6 +34,10 @@ TEST_DATABASE_URL = os.environ.get(
 TEST_AGENT_DATABASE_URL = os.environ.get(
     "TEST_AGENT_DATABASE_URL",
     "postgresql://dockhand_agent:dockhand_agent@localhost:5433/dockhand_test",
+)
+TEST_RECORDER_DATABASE_URL = os.environ.get(
+    "TEST_RECORDER_DATABASE_URL",
+    "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand_test",
 )
 START_TIME = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
 
@@ -109,3 +116,15 @@ def knowledge_base(warehouse_conn, agent_conn, embedder):
     for document in demo_documents():
         add_document(warehouse_conn, document, embedder)
     return KnowledgeBase(agent_conn, embedder)
+
+
+# The demo-sized budget the ledger tests use: $5 a month, the default per-run limits
+TEST_MONTHLY_USD = 5.00
+
+
+@pytest.fixture
+def ledger(warehouse_conn):
+    """A freshly reset run ledger with a budget for the demo 3PL, used as the recorder user."""
+    reset_runs(warehouse_conn, {catalog.THREEPL_ID: (TEST_MONTHLY_USD, RunLimits())})
+    with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
+        yield RunLedger(conn)

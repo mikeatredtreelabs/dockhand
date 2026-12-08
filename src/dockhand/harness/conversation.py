@@ -54,11 +54,19 @@ class Summary:
     text: str
 
 
+@dataclass(frozen=True)
+class HarnessNote:
+    """A message from the harness itself, for example that the budget is nearly used up.
+    Kept in the run's record, so it shows what the model was told and when."""
+
+    text: str
+
+
 # What the model can reply with on each turn
 Action = ToolCall | FinalAnswer
 
 # One entry in the conversation the loop keeps and resends every turn
-Entry = UserMessage | ToolCall | ToolResult | FinalAnswer | Summary
+Entry = UserMessage | ToolCall | ToolResult | FinalAnswer | Summary | HarnessNote
 
 
 # --- Tools and the model, as the loop sees them -------------------------------------------
@@ -86,9 +94,53 @@ class ToolInputError(Exception):
     """Raised by a tool when the model's input is not acceptable. Nothing has run."""
 
 
-class Model(Protocol):
-    """Anything that can decide the next action from the conversation so far."""
+@dataclass(frozen=True)
+class ModelCall:
+    """What one model call used. Budgets (component 5) add these up; the event stream (8)
+    will record them."""
 
-    def next_action(self, system: str, conversation: list[Entry], tools: list[Tool]) -> Action:
-        """Return the next action. Must not change `conversation`."""
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    # What the call would have cost on an API key. On the subscription nothing is billed.
+    api_equivalent_cost_usd: float
+    duration_ms: int
+
+    @property
+    def total_tokens(self) -> int:
+        """Every token the model read or wrote in this call, cached or not."""
+        return (
+            self.input_tokens
+            + self.output_tokens
+            + self.cache_read_tokens
+            + self.cache_write_tokens
+        )
+
+
+class OutOfTime(Exception):
+    """Raised by a model when the run's time ran out before it could reply."""
+
+
+class Model(Protocol):
+    """Anything that can decide the next action from the conversation so far.
+
+    calls: every call it has made, with what it used, so the harness can enforce budgets.
+        A model that reports nothing here would make cost limits meaningless, so it is
+        part of the interface, not an optional extra.
+    """
+
+    calls: list[ModelCall]
+
+    def next_action(
+        self,
+        system: str,
+        conversation: list[Entry],
+        tools: list[Tool],
+        seconds_left: float | None = None,
+    ) -> Action:
+        """Return the next action. Must not change `conversation`.
+
+        seconds_left: how long the run has left; give up with OutOfTime after that.
+        """
         ...

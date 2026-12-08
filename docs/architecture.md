@@ -65,7 +65,8 @@ Everything else:
 | File | What it does |
 |---|---|
 | `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
-| `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py` (with `conversation.py` and `embeddings.py`). See [harness/](harness/README.md) |
+| `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py` (with `conversation.py` and `embeddings.py`). See [harness/](harness/README.md) |
+| `src/dockhand/runs/` | Dockhand's own `dockhand` schema: each 3PL's AI budget and the append-only ledger of agent runs, written by the `dockhand_recorder` user (see [harness/05-stop-conditions-and-budgets.md](harness/05-stop-conditions-and-budgets.md)) |
 | `src/dockhand/knowledge/` | The knowledge base: the 3PL's procedures and brand rules as embedded chunks in their own `knowledge` schema, the demo documents, and the loader (see [harness/04-context-manager.md](harness/04-context-manager.md)) |
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |
 | `src/dockhand/agents/receiving.py` | The receiving agent: instructions, and a command that runs it on an open exception (see [agents/receiving.md](agents/receiving.md)) |

@@ -4,13 +4,13 @@ Code: [`src/dockhand/harness/loop.py`](../../src/dockhand/harness/loop.py), with
 
 ## What it does
 
-A language model on its own only answers. The agent loop turns it into an agent: it gives the model a task, asks what it wants to do next, carries out the tool it asks for, shows it the result, and asks again. It stops when the model gives a final answer, or when the run reaches its turn limit.
+A language model on its own only answers. The agent loop turns it into an agent: it gives the model a task, asks what it wants to do next, carries out the tool it asks for, shows it the result, and asks again. It stops when the model gives a final answer, or when the run reaches one of its limits (component 5).
 
 In Dockhand every exception becomes a run of this loop. For a receiving shortage, the model might ask for the ASN, then the receipt, then the brand's rules, and then propose a resolution.
 
 ## How it works
 
-`run_agent(model, system, task, tools, max_turns, context)`:
+`run_agent(model, system, task, tools, context, budget)`:
 
 1. Start the conversation with the task, for example "Investigate EXC-000003". Ask the context manager (component 4) for the system prompt: the agent's instructions plus knowledge retrieved for this task.
 2. Send the model the system prompt, **the conversation so far** (a copy the context manager may trim to fit a budget), and the list of tools.
@@ -19,7 +19,7 @@ In Dockhand every exception becomes a run of this loop. For a receiving shortage
    - `ToolCall`: a request to run a tool with some input.
 4. For a tool call, look the tool up by name and run it. If no tool has that name, nothing runs and the result says so, marked as an error, so the model can correct itself. If the tool refuses the input (`ToolInputError`, raised by the tool system's validation, component 3), the result is `Invalid input: ...`, also marked as an error.
 5. Add the model's request and the tool's result to the conversation. Go back to step 2.
-6. If the model has not finished after `max_turns` turns, stop with status `max_turns` and no answer.
+6. Before every turn the budget (component 5) decides whether the turn runs normally, as a last turn with no tools, or not at all. A run that reaches a limit stops with status `stopped`, a stop reason and a handoff summary.
 
 ```mermaid
 flowchart TD
@@ -32,9 +32,9 @@ flowchart TD
     known -- "no" --> refuse["Result: no such tool (error)"]
     run --> append["Add the request and the result to the conversation"]
     refuse --> append
-    append --> limit{"Turn limit reached?"}
-    limit -- "no" --> ask
-    limit -- "yes" --> stop(["Return: max_turns, no answer"])
+    append --> limit{"Budget: room for another turn?"}
+    limit -- "yes" --> ask
+    limit -- "no" --> stop(["Return: stopped, with a handoff"])
 ```
 
 ### The conversation grows every turn
@@ -65,8 +65,9 @@ sequenceDiagram
 | `FinalAnswer` | The model saying it is done |
 | `Tool` | A name, description and input schema the model sees, and the function the loop runs. Built by the tool system (component 3) |
 | `ToolInputError` | Raised by a tool to refuse the model's input; the loop sends the reason back as an error result |
-| `Model` | Anything with `next_action(system, conversation, tools)` that returns a `ToolCall` or `FinalAnswer` |
-| `RunResult` | How the run ended (`completed` or `max_turns`), the answer, the number of turns, the full conversation, the system prompt used, the knowledge retrieved and the context manager's per-turn reports |
+| `HarnessNote` | A message from the harness itself, such as the last-turn warning from the budget |
+| `Model` | Anything with `next_action(system, conversation, tools, seconds_left)` that returns a `ToolCall` or `FinalAnswer`, and a `calls` list of what each call used |
+| `RunResult` | How the run ended (`completed` or `stopped`, with a stop reason and handoff), the answer, the number of turns, the tokens, dollars and seconds used, the full conversation, the system prompt used, the knowledge retrieved and the context manager's per-turn reports |
 
 ## Design decisions and tradeoffs
 
@@ -76,7 +77,7 @@ sequenceDiagram
 - **The model suggests, the loop decides.** A `ToolCall` is data. Nothing runs unless the loop finds a matching tool. Later components check each call before it runs: input validation (3) and permission tiers (7).
 - **The conversation types live in `conversation.py`.** They started in `loop.py` and moved in Phase 2, because the context manager needs them too and the loop uses the context manager. `loop.py` re-exports them, so imports from it keep working.
 - **One action per turn.** Each reply is either one tool request or a final answer. Some APIs allow several tool calls at once, which is faster but harder to follow and to govern. One at a time is enough for exception work.
-- **A simple turn cap now.** `max_turns` (default 10) stops a confused model from looping forever. Component 5 replaces it with turn, token and dollar budgets.
+- **Limits live in the budget, not the loop.** The loop asks component 5 before every turn; turn, token, dollar and time limits and the wind-down are in `budgets.py`.
 - **Known gaps, filled by later components.** A refused input (`ToolInputError`) goes back to the model, but any other exception from a tool currently stops the run (component 6 feeds failures back to the model). Nothing is recorded yet beyond the returned conversation (component 8). Runs cannot pause and resume (component 9).
 
 ## In short

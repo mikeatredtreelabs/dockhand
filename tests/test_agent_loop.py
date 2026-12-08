@@ -1,5 +1,6 @@
 """Tests for the agent loop, using a scripted fake model. No real model is called."""
 
+from dockhand.harness.budgets import Budget, RunLimits
 from dockhand.harness.loop import (
     Action,
     Entry,
@@ -19,7 +20,11 @@ class ScriptedModel:
         self.actions = list(actions)
         self.seen: list[list[Entry]] = []
 
-    def next_action(self, system: str, conversation: list[Entry], tools: list[Tool]) -> Action:
+    calls: list = []  # a fake uses nothing, so budgets see zero tokens and dollars
+
+    def next_action(
+        self, system: str, conversation: list[Entry], tools: list[Tool], seconds_left=None
+    ) -> Action:
         self.seen.append(list(conversation))
         return self.actions.pop(0)
 
@@ -88,13 +93,17 @@ def test_unknown_tool_is_not_run_and_the_model_is_told():
     assert result.status == "completed"
 
 
-def test_run_stops_at_the_turn_limit():
+def test_run_stops_at_the_turn_limit_after_a_last_turn_without_tools():
     calls: list[dict] = []
     model = ScriptedModel([ToolCall("get_asn", {"asn_number": "A"})] * 5)
+    budget = Budget(RunLimits(max_turns=3))
 
-    result = run_agent(model, "system", "task", tools=[echo_tool(calls)], max_turns=3)
+    result = run_agent(model, "system", "task", tools=[echo_tool(calls)], budget=budget)
 
-    assert result.status == "max_turns"
+    assert result.status == "stopped"
+    assert result.stop_reason == "turn_limit"
     assert result.answer is None
     assert result.turns == 3
-    assert len(calls) == 3
+    # Turn 3 was the last turn: no tools offered, so its tool request was not run
+    assert len(calls) == 2
+    assert "turn limit (3 turns) reached" in result.handoff
