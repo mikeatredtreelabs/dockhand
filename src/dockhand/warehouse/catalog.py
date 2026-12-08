@@ -122,3 +122,29 @@ CUSTOMERS = (
     ("Hannah Mbeki", "Knoxville, TN"),
     ("Ray Castellano", "Tallahassee, FL"),
 )
+
+
+# Billing (Phase 4, the billing agent). Each brand's contract sets its prices in a rate card,
+# in cents: per unit received, per pallet stored for a week, per order shipped, and per unit
+# shipped beyond the first in an order. Two contract terms differ between brands: whether
+# units damaged at the dock are charged for receiving, and a number of pallets stored free
+# each week. The brand's knowledge document says the same in words.
+@dataclass(frozen=True)
+class RateCard:
+    brand_id: str
+    receiving_per_unit_cents: int
+    storage_per_pallet_week_cents: int
+    pick_per_order_cents: int
+    pick_per_extra_unit_cents: int
+    bill_damaged_receiving: bool
+    free_pallets: int
+
+
+RATE_CARDS = (
+    RateCard("kettle-ridge", 25, 500, 300, 75, bill_damaged_receiving=False, free_pallets=0),
+    RateCard("switchgrass", 40, 600, 350, 100, bill_damaged_receiving=True, free_pallets=2),
+    RateCard("barkwell", 20, 450, 275, 50, bill_damaged_receiving=True, free_pallets=0),
+)
+
+# Cases that fit on one pallet, for the weekly storage count
+CASES_PER_PALLET = 40

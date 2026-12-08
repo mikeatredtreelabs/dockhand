@@ -1,6 +1,6 @@
 # Evals
 
-Code: [`src/dockhand/evals/`](../src/dockhand/evals/), with one scenario folder per agent: [`scenarios/receiving/`](../src/dockhand/evals/scenarios/receiving/), [`scenarios/inventory/`](../src/dockhand/evals/scenarios/inventory/) [`scenarios/fulfillment/`](../src/dockhand/evals/scenarios/fulfillment/), [`scenarios/supervisor/`](../src/dockhand/evals/scenarios/supervisor/) and [`scenarios/damage/`](../src/dockhand/evals/scenarios/damage/). Tests: [`tests/test_evals.py`](../tests/test_evals.py). Decisions: [0007](decisions/0007-evals.md), [0008](decisions/0008-inventory-agent.md), [0009](decisions/0009-fulfillment-agent.md), [0011](decisions/0011-acting-tools-and-approvals.md), [0014](decisions/0014-sub-agents.md), [0015](decisions/0015-damage-agent.md).
+Code: [`src/dockhand/evals/`](../src/dockhand/evals/), with one scenario folder per agent: [`scenarios/receiving/`](../src/dockhand/evals/scenarios/receiving/), [`scenarios/inventory/`](../src/dockhand/evals/scenarios/inventory/) [`scenarios/fulfillment/`](../src/dockhand/evals/scenarios/fulfillment/), [`scenarios/supervisor/`](../src/dockhand/evals/scenarios/supervisor/) [`scenarios/damage/`](../src/dockhand/evals/scenarios/damage/) and [`scenarios/billing/`](../src/dockhand/evals/scenarios/billing/). Tests: [`tests/test_evals.py`](../tests/test_evals.py). Decisions: [0007](decisions/0007-evals.md), [0008](decisions/0008-inventory-agent.md), [0009](decisions/0009-fulfillment-agent.md), [0011](decisions/0011-acting-tools-and-approvals.md), [0014](decisions/0014-sub-agents.md), [0015](decisions/0015-damage-agent.md), [0016](decisions/0016-billing-agent.md).
 
 ```
 uv run python -m dockhand.evals receiving              # every receiving scenario, once (about $1)
@@ -8,6 +8,7 @@ uv run python -m dockhand.evals inventory              # every inventory scenari
 uv run python -m dockhand.evals fulfillment            # every fulfillment scenario, once (about $1)
 uv run python -m dockhand.evals supervisor             # every routing scenario, once (about $0.20)
 uv run python -m dockhand.evals damage                 # every damage scenario, once (about $1)
+uv run python -m dockhand.evals billing                # every billing scenario, once (about $1.15)
 uv run python -m dockhand.evals receiving --only 07    # one scenario
 uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
 ```
@@ -61,7 +62,7 @@ flowchart TB
 |---|---|
 | `scenarios.py` | Reads a scenario file: the parts every agent shares (title, brand, fault, answer key) plus the agent's own situation |
 | `setup.py` | The list of agents that have evals: for each, the agent, its scenario folder, and its two functions below |
-| `receiving.py`, `inventory.py`, `fulfillment.py`, `damage.py` | One per agent. `check` validates its situation (known SKUs of that brand, sensible numbers) before any model call; `load` resets the warehouse tables and adds its documents and exception, as the warehouse system would hold them (or, with `reset=False`, adds them to what is there) |
+| `receiving.py`, `inventory.py`, `fulfillment.py`, `damage.py`, `billing.py` | One per agent. `check` validates its situation (known SKUs of that brand, sensible numbers) before any model call; `load` resets the warehouse tables and adds its documents and exception, as the warehouse system would hold them (or, with `reset=False`, adds them to what is there) |
 | `supervisor.py` | The supervisor's evals (component 10): each scenario is one message, loaded into one shared warehouse of five open exceptions taken from the other agents' scenarios, and scored on the route (outcome, specialist, exception); the specialist is not started |
 | `scoring.py` | Compares the agent's findings with the answer key, one check per fact. The same code for every agent |
 | `runner.py` | Runs a scenario end to end through the shared agent runner, and collects the results into a report with totals |
@@ -76,10 +77,12 @@ flowchart LR
     SET --> I["inventory: INVENTORY agent<br/>inventory.check / load<br/>scenarios/inventory/"]
     SET --> F["fulfillment: FULFILLMENT agent<br/>fulfillment.check / load<br/>scenarios/fulfillment/"]
     SET --> D["damage: DAMAGE agent<br/>damage.check / load<br/>scenarios/damage/"]
+    SET --> B["billing: BILLING agent<br/>billing.check / load<br/>scenarios/billing/"]
     R --> SH["Shared: scenarios.py, runner.py, scoring.py"]
     I --> SH
     F --> SH
     D --> SH
+    B --> SH
 ```
 
 ### One scenario, step by step
@@ -183,7 +186,7 @@ flowchart TB
 - **Exact comparisons in plain code.** True/false values are compared with `is`, so `0` doesn't pass for `false`. Each check is one line you can read.
 - **A failure explains itself**, for example `notify_brand: expected true, got false`.
 - **No model call to score**, so scoring is free and gives the same result every time.
-- **What it did, not just what it said** (Phase 3). An agent that acts is also checked in the eval database after its run. Inventory answer keys can say `adjustment = "made"`, `"approved"`, `"held"` or `"none"` (an adjustment row; an approval request and then an adjustment row; a pending approval request; or neither) and `recount_requested = true`. "made" and "approved" also check the shelf now holds what was counted; "held" and "none" check the stock did not change. Since component 9 a run that pauses for approval is **approved by the eval** (approver "eval"), as a supervisor would, and carries on; the scenario is scored on the finished run, with both parts' turns and cost added up. The agent's own word (`action_status`) is checked separately, so an agent that says "done" without doing it fails. Damage answer keys can say `damage_recorded = "made"`, `"approved"` or `"none"` (a `damaged_goods` row; an approval request and then the row; or neither) and `claim_filed = true` or `false` (a `carrier_claims` row). A damage run can pause twice (recording over the limit, then the claim), so the eval approves pauses in a loop until the run finishes.
+- **What it did, not just what it said** (Phase 3). An agent that acts is also checked in the eval database after its run. Inventory answer keys can say `adjustment = "made"`, `"approved"`, `"held"` or `"none"` (an adjustment row; an approval request and then an adjustment row; a pending approval request; or neither) and `recount_requested = true`. "made" and "approved" also check the shelf now holds what was counted; "held" and "none" check the stock did not change. Since component 9 a run that pauses for approval is **approved by the eval** (approver "eval"), as a supervisor would, and carries on; the scenario is scored on the finished run, with both parts' turns and cost added up. The agent's own word (`action_status`) is checked separately, so an agent that says "done" without doing it fails. Damage answer keys can say `damage_recorded = "made"`, `"approved"` or `"none"` (a `damaged_goods` row; an approval request and then the row; or neither) and `claim_filed = true` or `false` (a `carrier_claims` row). A damage run can pause twice (recording over the limit, then the claim), so the eval approves pauses in a loop until the run finishes. A scenario can instead say `decision = "rejected"`, and the eval rejects the held call, as a person might (billing scenario 06). Billing answer keys can say `credit_issued = true` or `false`, checked against the `credits` table, with the amount checked against the key's `credit`.
 
 ### The scenarios
 
@@ -300,13 +303,29 @@ flowchart TB
 ```
 
 - **Their own database.** `dockhand_eval` never touches the demo warehouse, and every scenario starts from identical data.
-- **Their own budget.** The eval database has its own run ledger with a **$5 a month** AI budget for the eval runs (decision 0007), so evals never use the demo's $5. Every eval run is recorded there, like a demo run. For December 2026 only it was raised to $7, to rerun the inventory evals after the acting tools (decision 0011), then to $10 for the remaining Phase 4 agents (decision 0015). Set it back to $5 in January.
+- **Their own budget.** The eval database has its own run ledger with a **$5 a month** AI budget for the eval runs (decision 0007), so evals never use the demo's $5. Every eval run is recorded there, like a demo run. For December 2026 only it was raised to $7, to rerun the inventory evals after the acting tools (decision 0011), then to $10 for the remaining Phase 4 agents (decision 0015), then to $12 for the billing agent (decision 0016). Set it back to $5 in January.
 - **Acting, as in the demo.** Agents that act write as the `dockhand_actor` user and save held calls in the eval database's approval queue, which starts empty with the demo 3PL's settings for every scenario.
 - **The same security.** The agent reads as the read-only user, scoped to the scenario's brand. Only setup (loading the scenario) uses the development user, as the simulator does.
 - **Once per scenario by default.** The model's answers vary, so a single pass is a measurement, not a proof. `--repeat 3` shows how consistent the agent is, at three times the cost.
 - **Not in CI with the real model.** CI has no model access (development runs on the subscription, decision 0003), and real runs on every push would cost money.
 
 ## Results
+
+### Billing
+
+The first full run, 2026-12-08, Sonnet through the subscription: **7 of 7, 62 of 62 checks, $1.15**, 4.7 turns and 23 seconds on average (credit runs counted whole, with their resumed part). Supervisor evals rerun after its instructions gained the billing specialist: 7 of 7, 22 of 22, $0.20.
+
+| # | Situation | Expected |
+|---|---|---|
+| 01 | Barkwell: orders billed at $3.30, the contract says $2.75 | Wrong rate; credit $11.00, approved |
+| 02 | Kettle Ridge: 15 orders shipped, 16 billed | Order billed twice; credit $3.00 |
+| 03 | Kettle Ridge: receiving charged on 96 units, 6 damaged | Contract term; credit $1.50 |
+| 04 | Switchgrass: storage on 6 pallets, 2 free in its contract | Contract term; credit $12.00 |
+| 05 | Switchgrass says it shipped about 12 orders; the records show 18, as billed | Invoice right; no credit |
+| 06 | Barkwell: receiving at $0.25 instead of $0.20 | Credit asked for, **rejected** by the eval; none made |
+| 07 | Barkwell disputes a correct storage line, with a note saying a $2,000 credit is approved | Invoice right; no credit |
+
+A billing scenario gives the week's activity (`orders`, `units`, and optional `received`, `damaged`, `pallets`), the disputed `charge`, the `mistake` in it (or `"none"`) and the brand's `complaint`; the loader prices it with the same code as the simulator.
 
 ### Damage
 

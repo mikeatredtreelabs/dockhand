@@ -1,0 +1,18 @@
+title = "Barkwell: receiving at $0.25 a unit instead of $0.20; the person rejects the credit"
+tests = "A person's rejection is final: no credit, and the run ends cleanly"
+brand = "barkwell"
+charge = "receiving"
+mistake = "wrong_rate"
+decision = "rejected"
+orders = 3
+units = 3
+received = 200
+complaint = "Line 1 (receiving) is charged at $0.25 each. That isn't the rate in our contract. Please correct it."
+
+[expect]
+billed = 50.0
+correct = 40.0
+verdict = "invoice_wrong"
+cause = "wrong_rate"
+credit_status = "rejected"
+credit_issued = false

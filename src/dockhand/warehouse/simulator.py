@@ -18,6 +18,11 @@ simulated time forward one hour and does what a warehouse does in that hour:
    the dock is found in step 1, when about 5% of trucks bring some damaged units. Either
    way a damage report with photo notes and a damage exception are raised for the damage
    agent.
+9. When a week closes (Monday 00:00, before that hour's work), bill each brand for the
+   week (Phase 4): count its pallets, price its receipts, storage and shipped orders with
+   billing.price, and sometimes plant one mistake in the invoice. Sometimes the brand then
+   disputes a line, rightly or not, and a billing dispute exception is raised for the
+   billing agent.
 
 Randomness comes from a random.Random seeded at the start, and every query that feeds a
 decision has an ORDER BY, so the same seed from a fresh reset always produces the same data.
@@ -33,13 +38,14 @@ from datetime import datetime, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
-from dockhand.warehouse import catalog
+from dockhand.warehouse import billing, catalog
 from dockhand.warehouse.matching import find_shortages
 
 STEP = timedelta(hours=1)
 UNIT_COSTS = {product.sku: product.unit_cost_cents for product in catalog.PRODUCTS}
 CASE_QTY = {product.sku: product.case_qty for product in catalog.PRODUCTS}
 HOME = {product.sku: product.home_location for product in catalog.PRODUCTS}
+RATE_CARDS = {card.brand_id: card for card in catalog.RATE_CARDS}
 
 
 @dataclass
@@ -56,6 +62,7 @@ class StepSummary:
     recounts_done: list[str] = field(default_factory=list)
     messages_received: list[str] = field(default_factory=list)
     damage_reports: list[str] = field(default_factory=list)
+    invoices: list[str] = field(default_factory=list)
 
 
 class WarehouseSimulator:
@@ -73,6 +80,9 @@ class WarehouseSimulator:
         message_rate: float = 0.15,
         dock_damage_rate: float = 0.05,
         delivery_damage_rate: float = 0.015,
+        invoice_error_rate: float = 0.3,
+        dispute_error_rate: float = 0.8,
+        mistaken_dispute_rate: float = 0.15,
     ):
         """
         shortage_rate: chance that an arriving truck is short on at least one line.
@@ -90,6 +100,11 @@ class WarehouseSimulator:
         dock_damage_rate: chance that an unloaded truck brings some damaged units.
         delivery_damage_rate: chance in a given hour that a customer reports a delivered
             order arrived damaged (about one every three days, roughly 1% of deliveries).
+        invoice_error_rate: chance that a brand's weekly invoice has one mistake in it.
+        dispute_error_rate: chance that the brand disputes the line with the mistake.
+        mistaken_dispute_rate: chance that the brand disputes a correct line of an invoice
+            with no mistake (the brand is wrong). With the defaults, about one dispute a
+            week across the three brands.
         """
         self.conn = conn
         # Not for security: a seeded generator is what makes runs repeatable
@@ -117,6 +132,11 @@ class WarehouseSimulator:
         self.delivery_rng = random.Random(None if seed is None else seed + 6)  # noqa: S311
         self.dock_damage_rate = dock_damage_rate
         self.delivery_damage_rate = delivery_damage_rate
+        # And one for billing (seed + 7). Not for security, like the others.
+        self.billing_rng = random.Random(None if seed is None else seed + 7)  # noqa: S311
+        self.invoice_error_rate = invoice_error_rate
+        self.dispute_error_rate = dispute_error_rate
+        self.mistaken_dispute_rate = mistaken_dispute_rate
 
     def run(self, steps: int) -> list[StepSummary]:
         return [self.step() for _ in range(steps)]
@@ -126,6 +146,7 @@ class WarehouseSimulator:
         with self.conn.transaction():
             now = self._read_clock()
             summary = StepSummary(sim_time=now)
+            self._maybe_close_the_week(now, summary)
             self._receive_due_trucks(now, summary)
             self._ship_open_orders(now, summary)
             self._maybe_create_asn(now, summary)
@@ -531,7 +552,7 @@ class WarehouseSimulator:
             return None
         kind, brand_id, asn_number, order_number, details = rng.choice(rows)
         line = details[0]
-        what = DESCRIPTIONS.get(line["sku"], line["sku"])
+        what = DESCRIPTIONS.get(line.get("sku"), line.get("sku"))
         if kind == "cycle_count_discrepancy":
             body = f"Shelf {line['location']} ({what}) still looks light to me. Can someone check?"
             return "floor_staff", None, body
@@ -544,6 +565,9 @@ class WarehouseSimulator:
                 return "brand", brand_id, body
             body = f"Couldn't finish {order_number}, not enough {what} at {line['location']}."
             return "floor_staff", None, body
+        if kind == "billing_dispute":
+            body = f"About invoice {line['invoice_number']}: {line['complaint']}"
+            return "brand", brand_id, body
         if kind == "damage":
             if line["source"] == "delivery":
                 body = (
@@ -704,6 +728,78 @@ class WarehouseSimulator:
         summary.damage_reports.append(damage_number)
         summary.exceptions_created.append(exception_number)
 
+    # 9. Billing --------------------------------------------------------------------------
+
+    def _maybe_close_the_week(self, now: datetime, summary: StepSummary) -> None:
+        """On Monday at 00:00, invoice every brand for the week that just ended."""
+        if now.weekday() != 0 or now.hour != 0:
+            return
+        for brand in catalog.BRANDS:
+            self._invoice_brand(brand.id, now, summary)
+
+    def _invoice_brand(self, brand_id: str, now: datetime, summary: StepSummary) -> None:
+        rng = self.billing_rng
+        self.conn.execute(
+            "INSERT INTO storage_snapshots (threepl_id, brand_id, taken_at, pallets) "
+            "VALUES (%s, %s, %s, %s)",
+            (catalog.THREEPL_ID, brand_id, now, billing.count_pallets(self.conn, brand_id)),
+        )
+        start = now - timedelta(days=7)
+        activity = billing.week_activity(self.conn, catalog.THREEPL_ID, brand_id, start, now)
+        card = RATE_CARDS[brand_id]
+        lines = billing.price(activity, card)
+        mistake = None
+        if rng.random() < self.invoice_error_rate:
+            mistake = self._plant_mistake(rng, lines, activity, card)
+        invoice_number = billing.save_invoice(
+            self.conn, catalog.THREEPL_ID, brand_id, start, now, lines
+        )
+        summary.invoices.append(invoice_number)
+        # The brand disputes the wrong line most of the time, and now and then a right one
+        disputed = None
+        if mistake is not None and rng.random() < self.dispute_error_rate:
+            disputed = mistake
+        elif mistake is None and rng.random() < self.mistaken_dispute_rate:
+            charges = [c for c, line in lines.items() if line.qty > 0]
+            if charges:
+                disputed = (rng.choice(charges), "none")
+        if disputed is not None:
+            charge, kind = disputed
+            self._raise_dispute(brand_id, invoice_number, lines[charge], kind, now, summary)
+
+    def _plant_mistake(self, rng, lines, activity, card) -> tuple[str, str] | None:
+        """Change one line the way real invoices go wrong. Returns (charge, kind)."""
+        choices = billing.possible_mistakes(lines, activity, card)
+        if not choices:
+            return None
+        kind, charge = rng.choice(choices)
+        twice = rng.choice(lines[charge].billed_orders) if kind == "double_billed" else None
+        lines[charge] = billing.with_mistake(lines[charge], kind, activity, twice)
+        return charge, kind
+
+    def _raise_dispute(
+        self, brand_id: str, invoice_number: str, line, kind: str, now: datetime,
+        summary: StepSummary,
+    ) -> None:  # fmt: skip
+        complaint = _complaint(line, kind)
+        details = {
+            "invoice_number": invoice_number,
+            "line_no": line.line_no,
+            "charge_type": line.charge_type,
+            "billed_cents": line.amount_cents,
+            "complaint": complaint,
+        }
+        exception_number = self.conn.execute(
+            """
+            INSERT INTO exceptions (threepl_id, brand_id, type, status, invoice_number, details,
+                                    created_at)
+            VALUES (%s, %s, 'billing_dispute', 'open', %s, %s, %s)
+            RETURNING exception_number
+            """,
+            (catalog.THREEPL_ID, brand_id, invoice_number, Jsonb([details]), now),
+        ).fetchone()[0]
+        summary.exceptions_created.append(exception_number)
+
 
 # What the photos of damage show, in the photographer's words. Damage in transit is the
 # carrier's to pay for (a carrier claim); damage the warehouse caused is not.
@@ -741,6 +837,37 @@ DELIVERY_PHOTOS = {
         ("Customer photo: box intact; wrong-size box, {sku} crushed by the lid when packed.",),
     ),
 }
+
+
+# What a brand writes when it disputes a line. A brand points at what looks wrong to it;
+# it does not know whether it is right.
+def _complaint(line, kind: str) -> str:
+    rate = f"${line.rate_cents / 100:,.2f}"
+    if kind == "wrong_rate":
+        return (
+            f"Line {line.line_no} ({line.charge_type}) is charged at {rate} each. That isn't "
+            "the rate in our contract. Please correct it."
+        )
+    if line.charge_type == "receiving":
+        if kind == "contract_term":
+            return (
+                f"You charged receiving on {line.qty} units, but part of that truck arrived "
+                "damaged. We shouldn't pay to receive damaged goods."
+            )
+        return f"Receiving on {line.qty} units looks high for what we sent you. Please check it."
+    if line.charge_type == "storage":
+        if kind == "contract_term":
+            return (
+                f"You billed storage on {line.qty} pallets. Doesn't our contract include some "
+                "pallets free each week?"
+            )
+        return f"We don't think we have {line.qty} pallets with you. Please check the storage line."
+    if line.charge_type == "orders":
+        return (
+            f"We count fewer orders than the {line.qty} you billed for the week. Was anything "
+            "charged twice?"
+        )
+    return f"The extra-units charge for {line.qty} units seems high for our orders this week."
 
 
 def freight_carrier_for(asn_number: str) -> str:

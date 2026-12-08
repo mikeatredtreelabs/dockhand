@@ -36,3 +36,9 @@ with the SKU, the quantity and the value. Barkwell reconciles its stock records 
 Barkwell's customers are waiting on pet food, so the rest of an order should not wait for
 one missing line. If a line cannot be filled by the ship-by time, ask the brand to approve
 cancelling that line so the rest of the order ships on time.
+
+## Billing
+
+The brand is billed weekly at its contract rates: $0.20 per unit received, $4.50 per pallet
+stored per week, $2.75 per order shipped and $0.50 per extra unit. Its contract has no
+special terms: damaged units are charged for receiving, and there are no free pallets.

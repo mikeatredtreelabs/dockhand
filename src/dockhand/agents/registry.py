@@ -5,6 +5,7 @@ saved run (agents/resume.py), and checking a supervisor's hand-off (tools/routin
 the specialist must be the one for the exception's type, whatever the model asked for.
 """
 
+from dockhand.agents.billing import BILLING
 from dockhand.agents.common import AgentDefinition
 from dockhand.agents.damage import DAMAGE
 from dockhand.agents.fulfillment import FULFILLMENT
@@ -12,7 +13,7 @@ from dockhand.agents.inventory import INVENTORY
 from dockhand.agents.receiving import RECEIVING
 
 SPECIALISTS: dict[str, AgentDefinition] = {
-    agent.name: agent for agent in (RECEIVING, INVENTORY, FULFILLMENT, DAMAGE)
+    agent.name: agent for agent in (RECEIVING, INVENTORY, FULFILLMENT, DAMAGE, BILLING)
 }
 
 # Each kind of exception has exactly one specialist

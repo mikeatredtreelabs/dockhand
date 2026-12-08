@@ -37,3 +37,10 @@ with the SKU, the quantity and the value. Smaller adjustments need not be report
 Never split a Switchgrass order. Customers expect every item of a camping kit to arrive
 together. If an order cannot be filled in full, hold the whole order until it can ship
 complete, and tell the brand's account manager. Do not ask the brand to split or cancel.
+
+## Billing
+
+The brand is billed weekly at its contract rates: $0.40 per unit received, $6.00 per
+pallet stored per week, $3.50 per order shipped and $1.00 per extra unit. Its contract
+includes 2 pallets of storage free each week: storage is billed on the pallets counted at
+the week's close, less 2. Damaged units are charged for receiving like any other.

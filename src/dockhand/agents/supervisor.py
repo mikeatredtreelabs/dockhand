@@ -35,10 +35,11 @@ The specialists, each working one open exception of its own kind:
 - inventory: a shelf count that does not match the system (cycle_count_discrepancy).
 - fulfillment: an order the picker could not finish (short_pick).
 - damage: goods damaged at the dock or on delivery (damage).
+- billing: a brand disputing a line of its invoice (billing_dispute).
 
 How to route:
 1. Read the message and the list of open exceptions in the task. Match on the order, ASN,
-   SKU or shelf the message names.
+   SKU, shelf or invoice the message names.
 2. If the message is about one listed exception, call assign_agent with that exception,
    its specialist, and a brief: one or two sentences saying what the message adds (for
    example "The brand says its supplier shipped complete; check the receipt."). If you
@@ -123,6 +124,11 @@ def _summary(e: OpenException) -> str:
         else:
             where = f"the truck on ASN {e.asn_number}"
         what = f"{first.get('damaged_qty')} x SKU {sku} damaged, {where}"
+    elif e.type == "billing_dispute":
+        what = (
+            f"invoice {first.get('invoice_number')}, line {first.get('line_no')} "
+            f"({first.get('charge_type')}) disputed"
+        )
     else:
         what = f"order {e.order_number}, SKU {sku} at shelf {first.get('location')}"
     return f"- {e.exception_number} {e.type}, brand {e.brand_id}: {what}"

@@ -26,7 +26,7 @@ It was built in two steps ([decision 0010](../decisions/0010-permissions.md)). S
 |---|---|---|
 | `read` | Always allowed, within the run's 3PL and brand | The 7 lookup tools |
 | `act_within_limits` | Runs on its own if the 3PL has switched it on and its value is under the 3PL's limit; otherwise a person must approve it | `request_recount` (no dollar limit); `create_adjustment` (limit `auto_adjust_limit`: $200 for the demo 3PL); the supervisor's `assign_agent` and `route_to_person` (component 10); the damage agent's `record_damage` (limit `auto_adjust_limit`) |
-| `act_with_approval` | Never runs on its own; a person must approve it | The damage agent's `open_carrier_claim`: a claim asks an outside company for money in the 3PL's name (decision 0015) |
+| `act_with_approval` | Never runs on its own; a person must approve it | The damage agent's `open_carrier_claim`: a claim asks an outside company for money in the 3PL's name (decision 0015); the billing agent's `draft_credit`: any credit is the 3PL's money (decision 0016) |
 | `forbidden` | Never runs | `delete_records`, `change_permissions` (no such tools exist; the rules record the intent) |
 
 A tool **not in the policy** is treated as forbidden. A new tool cannot run until someone gives it a tier.

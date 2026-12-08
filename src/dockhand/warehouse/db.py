@@ -218,3 +218,23 @@ def _load_catalog(conn: psycopg.Connection) -> None:
             """,
             (sku, location, catalog.THREEPL_ID, brand_id, units),
         )
+    for card in catalog.RATE_CARDS:
+        conn.execute(
+            """
+            INSERT INTO rate_cards (brand_id, threepl_id, receiving_per_unit_cents,
+                                    storage_per_pallet_week_cents, pick_per_order_cents,
+                                    pick_per_extra_unit_cents, bill_damaged_receiving,
+                                    free_pallets)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                card.brand_id,
+                catalog.THREEPL_ID,
+                card.receiving_per_unit_cents,
+                card.storage_per_pallet_week_cents,
+                card.pick_per_order_cents,
+                card.pick_per_extra_unit_cents,
+                card.bill_damaged_receiving,
+                card.free_pallets,
+            ),
+        )

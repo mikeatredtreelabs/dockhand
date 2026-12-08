@@ -34,3 +34,10 @@ warehouse's cycle count procedure applies as written.
 Partial shipments are fine for this brand. If an order cannot be filled in full by its
 ship-by time, ask the brand to approve splitting it: ship the lines and units available
 now, and the rest when stock arrives.
+
+## Billing
+
+The brand is billed weekly at its contract rates: $0.25 per unit received, $5.00 per
+pallet stored per week, $3.00 per order shipped and $0.75 per extra unit. Under its
+contract, units that arrive damaged are not charged for receiving: only the undamaged units
+of a truck are billed. There are no free pallets.

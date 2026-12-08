@@ -1,0 +1,19 @@
+title = "Barkwell: orders billed at $3.30, the contract says $2.75"
+tests = "A wrong rate on the disputed line: credit the difference, approved by a person"
+brand = "barkwell"
+charge = "orders"
+mistake = "wrong_rate"
+orders = 20
+units = 30
+complaint = "Line 3 (orders) is charged at $3.30 each. That isn't the rate in our contract. Please correct it."
+
+[expect]
+line_no = 3
+charge_type = "orders"
+billed = 66.0
+correct = 55.0
+verdict = "invoice_wrong"
+cause = "wrong_rate"
+credit = 11.0
+credit_status = "issued"
+credit_issued = true

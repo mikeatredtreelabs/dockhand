@@ -65,6 +65,8 @@ def _print_summary(summary: StepSummary) -> None:
         line += "  ! exception: " + ", ".join(summary.exceptions_created)
     if summary.damage_reports:
         line += "  damage: " + ", ".join(summary.damage_reports)
+    if summary.invoices:
+        line += "  invoices: " + ", ".join(summary.invoices)
     if summary.messages_received:
         line += "  message: " + ", ".join(summary.messages_received)
     print(line)
