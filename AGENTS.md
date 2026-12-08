@@ -220,7 +220,9 @@ Phase 2 is under way.
 
 - Component 5, stop conditions and budgets, is built (`docs/harness/05-stop-conditions-and-budgets.md`): turn, token, dollar and time limits per run, a no-tools last turn near a limit, a harness-written handoff when a limit is reached, and a monthly AI budget per 3PL backed by the `dockhand.agent_runs` ledger (`src/dockhand/runs/`, set up with `python -m dockhand.runs --reset`). Demo limits are in decision 0005; the owner wants them kept low.
 
-Next: component 6, error handling (feed tool failures back to the model, retry transient errors, handle malformed model replies). Explain it, build it, and write `docs/harness/06-error-handling.md`.
+- Component 6, error handling, is built (`docs/harness/06-error-handling.md`): temporary tool failures are retried with growing pauses (the warehouse tools mark them, and reconnect after a lost connection; every agent query has a 5-second time limit), other failures go back to the model as fixed error messages that never include the raw error, an unusable model reply gets one repair turn, and three tool errors in a row or an unreachable model stop the run with a handoff, so every run is recorded. Numbers in decision 0006. Demo: `--fault get_receipt:flaky` or `:down` on the receiving agent.
+
+Next: the rest of Phase 2: the first eval scenarios, then the inventory and fulfillment agents. Explain the eval approach and ask before building it.
 
 ## Working with the software factory
 

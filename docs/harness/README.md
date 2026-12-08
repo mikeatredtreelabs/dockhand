@@ -29,7 +29,7 @@ Each component gets its own doc here when it is built.
 | 3 | Tool system | 1 | [`03-tool-system.md`](03-tool-system.md) (built) |
 | 4 | Context manager | 2 | [`04-context-manager.md`](04-context-manager.md) (built) |
 | 5 | Stop conditions and budgets | 2 | [`05-stop-conditions-and-budgets.md`](05-stop-conditions-and-budgets.md) (built) |
-| 6 | Error handling | 2 | `06-error-handling.md` (not started) |
+| 6 | Error handling | 2 | [`06-error-handling.md`](06-error-handling.md) (built) |
 | 7 | Hooks and permissions | 3 | `07-hooks-and-permissions.md` (not started) |
 | 8 | Event stream | 3 | `08-event-stream.md` (not started) |
 | 9 | State and persistence | 4 | `09-state-and-persistence.md` (not started) |

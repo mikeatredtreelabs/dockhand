@@ -60,7 +60,7 @@ flowchart LR
 - **Headless Claude Code instead of the API.** Development runs on the subscription in a way Anthropic supports. The cost: a new process per call adds a few seconds, and tool calling is implemented by the harness rather than built into the API. See decision 0003.
 - **The harness implements tool calling.** The JSON schema makes Claude Code check the reply's shape, and `parse_action` checks it again. A reply that breaks the rules is never turned into an action.
 - **Everything that could change the command is kept out of it.** The command is a fixed list run without a shell, and the conversation goes in on standard input. Ruff's subprocess check (S603) is silenced on that one line, with that reason.
-- **Retry failures, not bad replies.** A crashed process or a timeout is usually temporary, so it is retried. A badly formed reply is passed up as `ModelError`; component 6 will decide whether to show the model its mistake and ask again.
+- **Retry failures, not bad replies.** A crashed process or a timeout is usually temporary, so it is retried, with a 2 s and then a 4 s pause (component 6). A badly formed reply is passed up as `MalformedReply`, and the loop gives the model one repair turn (see `06-error-handling.md`).
 - **One action per call.** This matches the loop: one tool request or a final answer per turn.
 - **Usage is recorded on the client.** The loop's interface stays small, and cost tracking (component 5) and the event stream (component 8) will read `calls`.
 

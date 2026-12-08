@@ -43,6 +43,9 @@ StopReason = Literal[
     "time_limit",
     "context_limit",  # the conversation could not be shrunk to fit, even on the last turn
     "monthly_budget",  # the 3PL's monthly AI budget is used up
+    # Error handling (component 6, errors.py)
+    "tool_failures",  # tools failed too many times in a row
+    "model_error",  # the model could not be reached, or kept giving unusable replies
 ]
 
 # What the loop should do before the next turn
@@ -171,13 +174,20 @@ REASON_TEXT: dict[str, str] = {
     "time_limit": "time limit ({max_seconds:.0f} s) reached",
     "context_limit": "the conversation could not be shrunk to fit its context budget",
     "monthly_budget": "the 3PL's monthly AI budget is used up",
+    "tool_failures": "tools failed too many times in a row",
+    "model_error": "the model could not be used",
 }
 
 
-def handoff_summary(task: str, conversation: list[Entry], budget: Budget) -> str:
+def handoff_summary(
+    task: str, conversation: list[Entry], budget: Budget, detail: str | None = None
+) -> str:
     """A summary for the person taking over a stopped run, written by the harness itself.
 
-    No model call: the budget may already be spent, and this must never fail.
+    No model call: the budget may already be spent, or the model may be unreachable, and
+    this must never fail.
+    detail: more about why the run stopped, for a person (for example the model client's
+        error). Goes in the handoff only, never to the model.
     """
     reason = REASON_TEXT[budget.stop_reason or "turn_limit"].format(
         max_turns=budget.limits.max_turns,
@@ -187,6 +197,8 @@ def handoff_summary(task: str, conversation: list[Entry], budget: Budget) -> str
     )
     if budget.stop_reason == "cost_limit" and budget.max_cost_usd < budget.limits.max_cost_usd:
         reason += ", all that was left of the 3PL's monthly budget"
+    if detail:
+        reason += f" ({detail[:300]})"
     done = [
         f"{entry.tool}({', '.join(str(v) for v in entry.input.values())})"
         for entry in conversation

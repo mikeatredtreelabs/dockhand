@@ -22,8 +22,13 @@ Two components shape each turn:
   as a last turn with no tools, or not, in which case the run stops and the harness writes
   a handoff summary for a person.
 
-Later components hook in here: error handling (6), permission checks before each tool call
-(7) and the event stream (8).
+- Error handling (component 6, errors.py) makes sure no failure crashes the run. A failing
+  tool is retried if the failure may pass, and otherwise the model gets an error result. An
+  unusable model reply gets one repair turn. Tools failing again and again, or a model that
+  cannot be reached, stop the run with a handoff, so the run is still recorded.
+
+Later components hook in here: permission checks before each tool call (7) and the event
+stream (8).
 """
 
 from dataclasses import dataclass, field
@@ -36,7 +41,9 @@ from dockhand.harness.conversation import (
     Entry,
     FinalAnswer,
     HarnessNote,
+    MalformedReply,
     Model,
+    ModelError,
     OutOfTime,
     Summary,
     Tool,
@@ -45,6 +52,7 @@ from dockhand.harness.conversation import (
     ToolResult,
     UserMessage,
 )
+from dockhand.harness.errors import REPAIR_NOTE, ErrorPolicy, run_tool
 
 # The conversation types moved to conversation.py; these names are re-exported so existing
 # imports from dockhand.harness.loop keep working.
@@ -72,13 +80,15 @@ __all__ = [
 class RunResult:
     """How a run ended and everything that happened in it.
 
-    status: "completed" if the agent gave an answer, "stopped" if a limit ended the run.
+    status: "completed" if the agent gave an answer, "stopped" if a limit or a failure ended
+        the run.
     stop_reason: why it ended. "wound_down" means the agent answered on a last turn forced
         by its budget, so the answer may be incomplete and should be reviewed.
     handoff: for a stopped run, the harness's summary for the person taking over.
     conversation: the full record, never trimmed.
     system_prompt: the instructions the model actually read, including retrieved knowledge.
     knowledge: the snippets retrieved for this run (for the audit trail in Phase 3).
+    knowledge_failed: the knowledge search failed and the run went ahead without it.
     context_reports: one per turn, saying how big the context was and what was shrunk.
     tokens, cost_usd, seconds: what the run used (dollars are API-equivalent).
     """
@@ -91,6 +101,7 @@ class RunResult:
     conversation: list[Entry] = field(default_factory=list)
     system_prompt: str = ""
     knowledge: list[Snippet] = field(default_factory=list)
+    knowledge_failed: bool = False
     context_reports: list[ContextReport] = field(default_factory=list)
     tokens: int = 0
     cost_usd: float = 0.0
@@ -104,6 +115,7 @@ def run_agent(
     tools: list[Tool],
     context: ContextManager | None = None,
     budget: Budget | None = None,
+    errors: ErrorPolicy | None = None,
 ) -> RunResult:
     """Run one agent from a task to a final answer, or until a limit stops it.
 
@@ -112,26 +124,31 @@ def run_agent(
     context: decides what the model reads each turn (component 4). The default retrieves
         no knowledge and only trims if the conversation outgrows the default budget.
     budget: the run's limits (component 5). The default uses the demo limits.
+    errors: how hard to try before giving up on a failure (component 6).
     """
     context = context or ContextManager()
     budget = budget or Budget()
+    errors = errors or ErrorPolicy()
+    failures_in_row = 0  # tool error results since the last success
+    repairs_left = errors.repair_attempts
     tools_by_name = {tool.name: tool for tool in tools}
     conversation: list[Entry] = [UserMessage(task)]
 
     # Once per run: retrieve knowledge for this task and build the system prompt
     system_prompt = context.system_prompt(system, task)
 
-    def finish(answer: str | None = None) -> RunResult:
+    def finish(answer: str | None = None, detail: str | None = None) -> RunResult:
         stopped = answer is None
         return RunResult(
             status="stopped" if stopped else "completed",
             stop_reason=budget.stop_reason or "final_answer",
             answer=answer,
             turns=budget.turns,
-            handoff=handoff_summary(task, conversation, budget) if stopped else None,
+            handoff=handoff_summary(task, conversation, budget, detail) if stopped else None,
             conversation=conversation,
             system_prompt=system_prompt,
             knowledge=list(context.snippets),
+            knowledge_failed=context.retrieval_failed,
             context_reports=list(context.reports),
             tokens=budget.tokens,
             cost_usd=budget.cost_usd,
@@ -168,6 +185,24 @@ def run_agent(
             budget.record(model.calls[calls_before:])
             budget.stop_reason = "time_limit"
             return finish()
+        except MalformedReply as error:
+            # The model replied, and was paid for, but not with a usable action
+            budget.turns += 1
+            budget.record(model.calls[calls_before:])
+            if repairs_left > 0:
+                # A repair turn: tell it what was wrong (in the harness's own words) and
+                # ask again. The budget still decides whether that turn can happen.
+                repairs_left -= 1
+                conversation.append(HarnessNote(REPAIR_NOTE.format(problem=error)))
+                continue
+            budget.stop_reason = "model_error"
+            return finish(detail=f"unusable reply: {error}")
+        except ModelError as error:
+            # Claude Code failed on every try (the model client already retried, with
+            # pauses). Stop with a handoff instead of crashing, so the run is recorded.
+            budget.record(model.calls[calls_before:])
+            budget.stop_reason = "model_error"
+            return finish(detail=str(error))
         budget.turns += 1
         budget.record(model.calls[calls_before:])
         conversation.append(action)
@@ -185,17 +220,11 @@ def run_agent(
             # That call used up a limit; the tool is not run, since nothing would follow it
             return finish()
 
-        conversation.append(_run_tool(action, tools_by_name))
-
-
-def _run_tool(call: ToolCall, tools_by_name: dict[str, Tool]) -> ToolResult:
-    tool = tools_by_name.get(call.tool)
-    if tool is None:
-        # The model asked for something it was never given. Nothing runs; the model is told
-        # so it can correct itself. (Component 7 makes "unknown means forbidden" a policy.)
-        return ToolResult(call.tool, f"No tool named '{call.tool}' is available.", is_error=True)
-    try:
-        return ToolResult(call.tool, tool.run(call.input))
-    except ToolInputError as error:
-        # The input was refused before the tool did anything; the model can fix and retry
-        return ToolResult(call.tool, f"Invalid input: {error}", is_error=True)
+        # Component 6: run the tool. Failures come back as error results, never exceptions.
+        result = run_tool(action, tools_by_name, errors, seconds_left=lambda: budget.seconds_left)
+        conversation.append(result)
+        failures_in_row = failures_in_row + 1 if result.is_error else 0
+        if failures_in_row >= errors.max_tool_failures_in_row:
+            # The agent is stuck on failing tools; more turns would only spend money
+            budget.stop_reason = "tool_failures"
+            return finish(detail=f"{failures_in_row} tool errors in a row")

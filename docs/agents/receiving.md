@@ -17,6 +17,8 @@ uv run python -m dockhand.runs --reset                             # run ledger 
 uv run python -m dockhand.agents.receiving                         # oldest open shortage
 uv run python -m dockhand.agents.receiving EXC-000002              # a specific one
 uv run python -m dockhand.agents.receiving --context-budget 1500   # a tiny budget, to see the context manager work
+uv run python -m dockhand.agents.receiving --fault get_receipt:flaky   # fails once; the retry hides it
+uv run python -m dockhand.agents.receiving --fault get_receipt:down    # always fails; the agent says what it could not check
 ```
 
 ## How it works
@@ -54,7 +56,7 @@ sequenceDiagram
     H-->>Cmd: proposal for a supervisor
 ```
 
-When the run ends, one row with its cost, tokens, turns and stop reason is added to the ledger (`dockhand.agent_runs`). A run that hits a limit stops with a handoff summary for a person instead of a proposal; see [component 5](../harness/05-stop-conditions-and-budgets.md) for the limits and demo runs.
+When the run ends, one row with its cost, tokens, turns and stop reason is added to the ledger (`dockhand.agent_runs`). A run that hits a limit stops with a handoff summary for a person instead of a proposal; see [component 5](../harness/05-stop-conditions-and-budgets.md) for the limits and demo runs. A failing tool or model is retried, reported to the agent, or ends the run with a handoff; see [component 6](../harness/06-error-handling.md). The tools read through a connection that reopens if it is lost, and every query has a 5-second time limit.
 
 ### The tools
 

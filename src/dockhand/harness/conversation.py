@@ -94,6 +94,22 @@ class ToolInputError(Exception):
     """Raised by a tool when the model's input is not acceptable. Nothing has run."""
 
 
+class TemporaryToolError(Exception):
+    """Raised by a tool when the system behind it failed in a way that may pass, such as a
+    lost database connection or a query that took too long. The harness retries the tool
+    (component 6, errors.py). The message is for logs only; the model never sees it."""
+
+
+class ModelError(Exception):
+    """The model could not be called, or its reply could not be used."""
+
+
+class MalformedReply(ModelError):
+    """The model replied, but not with a usable action (for example "use a tool" without
+    naming one). The call was made and paid for. The message says what was wrong in the
+    harness's own words, so it is safe to show the model when asking it to try again."""
+
+
 @dataclass(frozen=True)
 class ModelCall:
     """What one model call used. Budgets (component 5) add these up; the event stream (8)

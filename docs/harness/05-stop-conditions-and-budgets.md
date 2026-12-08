@@ -72,7 +72,7 @@ Not done: no proposal.
 Needs: a person to review this exception.
 ```
 
-`RunResult` now says how a run ended: `status` (`completed` or `stopped`), `stop_reason` (`final_answer`, `wound_down`, `turn_limit`, `token_limit`, `cost_limit`, `time_limit`, `context_limit`, `monthly_budget`), the `handoff` text, and the run's `tokens`, `cost_usd` and `seconds`.
+`RunResult` now says how a run ended: `status` (`completed` or `stopped`), `stop_reason` (`final_answer`, `wound_down`, `turn_limit`, `token_limit`, `cost_limit`, `time_limit`, `context_limit`, `monthly_budget`, and from component 6 `tool_failures` and `model_error`), the `handoff` text, and the run's `tokens`, `cost_usd` and `seconds`.
 
 ### The monthly budget
 
