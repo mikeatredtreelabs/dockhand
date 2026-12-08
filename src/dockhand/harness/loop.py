@@ -32,10 +32,18 @@ Before each tool call, the permission hook (component 7) decides whether it may 
 Every step is emitted to the event stream (component 8, events.py) as it happens: the
 knowledge retrieved, each model call, each tool request, permission decision and result,
 harness notes, and how the run ended. The stream is the run's audit trail.
+
+After every step the run's state is saved (component 9, state.py), so a run can pause when
+a tool call is held for a person and carry on after their decision, or carry on after a
+crash. The loop always looks at the last entry of the conversation to decide what to do: a
+tool call with no result yet means "run that tool", anything else means "ask the model".
+That is what lets a resumed run pick up exactly where it stopped.
 """
 
+import logging
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from dockhand.harness.budgets import WIND_DOWN_NOTE, Budget, StopReason, handoff_summary
@@ -60,6 +68,9 @@ from dockhand.harness.conversation import (
 from dockhand.harness.errors import REPAIR_NOTE, ErrorPolicy, run_tool
 from dockhand.harness.events import Event, EventStream, capped
 from dockhand.harness.permissions import Decision, PermissionHook, load_policy
+from dockhand.harness.state import Checkpoint, RunState, RunStatus
+
+logger = logging.getLogger(__name__)
 
 # The conversation types moved to conversation.py; these names are re-exported so existing
 # imports from dockhand.harness.loop keep working.
@@ -88,7 +99,7 @@ class RunResult:
     """How a run ended and everything that happened in it.
 
     status: "completed" if the agent gave an answer, "stopped" if a limit or a failure ended
-        the run.
+        the run, "paused" if a tool call is waiting for a person's decision (component 9).
     stop_reason: why it ended. "wound_down" means the agent answered on a last turn forced
         by its budget, so the answer may be incomplete and should be reviewed.
     findings: the structured facts the agent gave with its answer, if any (evals check
@@ -101,10 +112,14 @@ class RunResult:
     context_reports: one per turn, saying how big the context was and what was shrunk.
     tokens, cost_usd, seconds: what the run used (dollars are API-equivalent).
     decisions: the permission hook's decision for each tool call (component 7).
-    run_id, events: the run's id and every step it took, in order (component 8).
+    run_id, events: the run's id and every step it took, in order (component 8). For a
+        resumed run, the events are this part's only.
+    part: which part of the run this was: 1, then one more each time it resumes.
+    approval_number: for a paused run, the approval request it is waiting for.
+    turns, tokens, cost_usd, seconds: for this part of the run.
     """
 
-    status: Literal["completed", "stopped"]
+    status: Literal["completed", "stopped", "paused"]
     stop_reason: StopReason
     answer: str | None
     turns: int
@@ -121,6 +136,8 @@ class RunResult:
     decisions: list[Decision] = field(default_factory=list)  # component 7, one per tool call
     run_id: str = ""
     events: list[Event] = field(default_factory=list)  # component 8
+    part: int = 1  # component 9
+    approval_number: str | None = None
 
 
 def run_agent(
@@ -133,6 +150,8 @@ def run_agent(
     errors: ErrorPolicy | None = None,
     permissions: PermissionHook | None = None,
     events: EventStream | None = None,
+    checkpoint: Checkpoint | None = None,
+    resume: RunState | None = None,
 ) -> RunResult:
     """Run one agent from a task to a final answer, or until a limit stops it.
 
@@ -146,16 +165,39 @@ def run_agent(
         policy with every action switched off. There is no way to run without a policy.
     events: where the run's steps are recorded (component 8). The default keeps them in
         memory only.
+    checkpoint: where the run's state is saved after every step (component 9). Without it,
+        nothing is saved and the run cannot pause: a call held for a person is only
+        described to the model, as before.
+    resume: a saved state to carry on from instead of starting (component 9). Its system
+        prompt and conversation are used as saved; `system` and `task` are ignored. The
+        caller gives this part its own budget and adds the answer to a held call first.
     """
     context = context or ContextManager()
     budget = budget or Budget()
     errors = errors or ErrorPolicy()
     permissions = permissions or PermissionHook(load_policy())
     events = events or EventStream()
-    failures_in_row = 0  # tool error results since the last success
-    repairs_left = errors.repair_attempts
     tools_by_name = {tool.name: tool for tool in tools}
-    conversation: list[Entry] = [UserMessage(task)]
+
+    if resume is None:
+        part, step, started_at = 1, 0, datetime.now(UTC)
+        conversation: list[Entry] = [UserMessage(task)]
+        failures_in_row = 0  # tool error results since the last success
+        repairs_left = errors.repair_attempts
+        # Once per run: retrieve knowledge for this task and build the system prompt
+        system_prompt = context.system_prompt(system, task)
+        events.emit(
+            "knowledge_retrieved",
+            sources=[snippet.source for snippet in context.snippets],
+            failed=context.retrieval_failed,
+        )
+    else:
+        # Component 9: carry on from where the run was, exactly as it was
+        part, step, started_at = resume.part, resume.step, resume.started_at
+        conversation = list(resume.conversation)
+        failures_in_row = resume.failures_in_row
+        repairs_left = resume.repairs_left
+        task, system_prompt = resume.task, resume.system_prompt
 
     def record_calls(calls: list[ModelCall], purpose: str) -> None:
         """Count model calls against the budget, and record each one as an event."""
@@ -178,13 +220,55 @@ def run_agent(
         events.emit("harness_note", why=why, text=text)
         return HarnessNote(text)
 
-    # Once per run: retrieve knowledge for this task and build the system prompt
-    system_prompt = context.system_prompt(system, task)
-    events.emit(
-        "knowledge_retrieved",
-        sources=[snippet.source for snippet in context.snippets],
-        failed=context.retrieval_failed,
-    )
+    def save(status: RunStatus, approval_number: str | None = None) -> None:
+        """Component 9: save everything needed to carry on from here (a checkpoint)."""
+        nonlocal step
+        if checkpoint is None:
+            return
+        step += 1
+        state = RunState(
+            run_id=events.run_id,
+            part=part,
+            step=step,
+            status=status,
+            started_at=started_at,
+            system_prompt=system_prompt,
+            task=task,
+            conversation=list(conversation),
+            limits=budget.limits,
+            turns=budget.turns,
+            tokens=budget.tokens,
+            cost_usd=budget.cost_usd,
+            seconds=budget.seconds_used,
+            failures_in_row=failures_in_row,
+            repairs_left=repairs_left,
+            events_recorded=events.recorded,
+            approval_number=approval_number,
+        )
+        try:
+            checkpoint(state)
+        except Exception:
+            # Like a failed event: logged, and the run goes on. The run just cannot be
+            # resumed from this step.
+            logger.exception("Could not save step %d of run %s", step, events.run_id)
+
+    def result(**values: Any) -> RunResult:
+        return RunResult(
+            turns=budget.turns,
+            conversation=conversation,
+            system_prompt=system_prompt,
+            knowledge=list(context.snippets),
+            knowledge_failed=context.retrieval_failed,
+            context_reports=list(context.reports),
+            tokens=budget.tokens,
+            cost_usd=budget.cost_usd,
+            seconds=budget.seconds_used,
+            decisions=list(permissions.decisions),
+            run_id=events.run_id,
+            events=list(events.events),
+            part=part,
+            **values,
+        )
 
     def finish(
         answer: str | None = None,
@@ -205,27 +289,99 @@ def run_agent(
             findings=findings,
             detail=detail,
         )
-        return RunResult(
+        save("ended")
+        return result(
             status="stopped" if stopped else "completed",
             stop_reason=stop_reason,
             answer=answer,
-            turns=budget.turns,
             findings=findings,
             handoff=handoff_summary(task, conversation, budget, detail) if stopped else None,
-            conversation=conversation,
-            system_prompt=system_prompt,
-            knowledge=list(context.snippets),
-            knowledge_failed=context.retrieval_failed,
-            context_reports=list(context.reports),
-            tokens=budget.tokens,
-            cost_usd=budget.cost_usd,
-            seconds=budget.seconds_used,
-            decisions=list(permissions.decisions),
-            run_id=events.run_id,
-            events=list(events.events),
         )
 
+    def pause(approval_number: str, tool: str) -> RunResult:
+        """Component 9: stop here until a person decides on the held call. The held call
+        stays the last entry, unanswered; the decision will be its answer."""
+        events.emit(
+            "run_paused",
+            approval_number=approval_number,
+            tool=tool,
+            turns=budget.turns,
+            tokens=budget.tokens,
+            cost_usd=budget.cost_usd,
+            seconds=round(budget.seconds_used, 3),
+        )
+        save("paused", approval_number)
+        return result(
+            status="paused",
+            stop_reason="awaiting_approval",
+            answer=None,
+            approval_number=approval_number,
+        )
+
+    if resume is None:
+        save("running")
+    else:
+        # A crashed run may have stopped between asking for a tool and recording its
+        # result. A read is safe to do again. An action may or may not have happened, so
+        # it is never redone: a person checks.
+        pending = conversation[-1] if isinstance(conversation[-1], ToolCall) else None
+        if pending is not None and permissions.tier(pending.tool) != "read":
+            budget.stop_reason = "interrupted"
+            return finish(detail=f"stopped while {pending.tool} was running")
+
     while True:
+        # The conversation itself says where the run is. If its last entry is a tool call
+        # with no result yet, run that tool. Otherwise ask the model what to do next.
+        if isinstance(conversation[-1], ToolCall):
+            call = conversation[-1]
+            # Component 7: the pre-tool hook decides before any tool code runs. A blocked
+            # call gets the hook's message instead of running.
+            decided_before = len(permissions.decisions)
+            started = time.monotonic()
+            tool_result = permissions.before_tool(call, tools_by_name.get(call.tool))
+            if len(permissions.decisions) > decided_before:
+                made = permissions.decisions[-1]
+                events.emit(
+                    "permission_decision",
+                    tool=made.tool,
+                    outcome=made.outcome,
+                    rule=made.rule,
+                    reason=made.reason,
+                    value_cents=made.value_cents,
+                )
+            if permissions.held is not None and checkpoint is not None:
+                # Saved as an approval request: the run pauses until a person decides
+                return pause(permissions.held, call.tool)
+            ran = tool_result is None
+            if tool_result is None:
+                # Component 6: run the tool. Failures come back as error results.
+                tool_result = run_tool(
+                    call,
+                    tools_by_name,
+                    errors,
+                    seconds_left=lambda: budget.seconds_left,
+                    on_retry=lambda attempt, kind, tool=call.tool: events.emit(
+                        "tool_retry", tool=tool, attempt=attempt, error_kind=kind
+                    ),
+                )
+                permissions.after_tool(call, tool_result)
+            events.emit(
+                "tool_result",
+                tool=call.tool,
+                ran=ran,  # false: the permission hook gave this result instead
+                is_error=tool_result.is_error,
+                duration_ms=round((time.monotonic() - started) * 1000),
+                **capped(tool_result.output),
+            )
+            conversation.append(tool_result)
+            failures_in_row = failures_in_row + 1 if tool_result.is_error else 0
+            save("running")
+            if failures_in_row >= errors.max_tool_failures_in_row:
+                # The agent is stuck on failing tools; more turns would only spend money
+                budget.stop_reason = "tool_failures"
+                return finish(detail=f"{failures_in_row} tool errors in a row")
+            continue
+
         # The model remembers nothing, so it gets the conversation every turn: a copy, which
         # the context manager may trim or summarize. Any summary is a model call too, so it
         # counts against the budget.
@@ -264,6 +420,7 @@ def run_agent(
                 # ask again. The budget still decides whether that turn can happen.
                 repairs_left -= 1
                 conversation.append(note(REPAIR_NOTE.format(problem=error), "repair"))
+                save("running")
                 continue
             budget.stop_reason = "model_error"
             return finish(detail=f"unusable reply: {error}")
@@ -276,6 +433,7 @@ def run_agent(
         budget.turns += 1
         record_calls(model.calls[calls_before:], "turn")
         conversation.append(action)
+        save("running")
 
         if isinstance(action, FinalAnswer):
             if decision == "wind_down":
@@ -290,46 +448,4 @@ def run_agent(
         if budget.exceeded():
             # That call used up a limit; the tool is not run, since nothing would follow it
             return finish()
-
-        # Component 7: the pre-tool hook decides before any tool code runs. A blocked or
-        # held call gets the hook's message instead of running.
-        decided_before = len(permissions.decisions)
-        started = time.monotonic()
-        result = permissions.before_tool(action, tools_by_name.get(action.tool))
-        if len(permissions.decisions) > decided_before:
-            made = permissions.decisions[-1]
-            events.emit(
-                "permission_decision",
-                tool=made.tool,
-                outcome=made.outcome,
-                rule=made.rule,
-                reason=made.reason,
-                value_cents=made.value_cents,
-            )
-        ran = result is None
-        if ran:
-            # Component 6: run the tool. Failures come back as error results, never exceptions.
-            result = run_tool(
-                action,
-                tools_by_name,
-                errors,
-                seconds_left=lambda: budget.seconds_left,
-                on_retry=lambda attempt, kind, tool=action.tool: events.emit(
-                    "tool_retry", tool=tool, attempt=attempt, error_kind=kind
-                ),
-            )
-            permissions.after_tool(action, result)
-        events.emit(
-            "tool_result",
-            tool=action.tool,
-            ran=ran,  # false: the permission hook gave this result instead
-            is_error=result.is_error,
-            duration_ms=round((time.monotonic() - started) * 1000),
-            **capped(result.output),
-        )
-        conversation.append(result)
-        failures_in_row = failures_in_row + 1 if result.is_error else 0
-        if failures_in_row >= errors.max_tool_failures_in_row:
-            # The agent is stuck on failing tools; more turns would only spend money
-            budget.stop_reason = "tool_failures"
-            return finish(detail=f"{failures_in_row} tool errors in a row")
+        # The next time round, the loop runs the tool the model asked for

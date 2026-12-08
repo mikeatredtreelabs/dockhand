@@ -100,6 +100,17 @@ def describe(event: Event) -> str:
             return f"{how}, {d['duration_ms']} ms: {short}"
         case "approval_requested":
             return f"{d['approval_number']} for {d['tool']}"
+        case "run_paused":
+            return (
+                f"waiting for a person: {d['approval_number']} ({d['tool']}); this part used "
+                f"{d['turns']} turns, ${d['cost_usd']:.2f}"
+            )
+        case "run_resumed":
+            if d["reason"] == "crash":
+                how = "carried on after a crash"
+            else:
+                how = f"{d['approval_number']} {d['reason']} by {d['decided_by']}"
+            return f"part {d['part']}: {how}"
         case "run_ended":
             return (
                 f"{d['status']} ({d['stop_reason']}), {d['turns']} turns, {d['tokens']:,} tokens, "
@@ -133,10 +144,11 @@ def print_recent(store: EventStore) -> None:
     runs = store.recent_runs(catalog.THREEPL_ID)
     if not runs:
         print("No runs yet.")
-    for run_id, started, agent, subject, status, reason, turns, cost in runs:
+    for run_id, part, started, agent, subject, status, reason, turns, cost in runs:
+        which = f" part {part}" if part > 1 else ""
         print(
             f"{run_id or '(before events)':<16} {started:%Y-%m-%d %H:%M}  {agent:<12} {subject}  "
-            f"{status} ({reason}), {turns} turns, ${cost:.2f}"
+            f"{status} ({reason}){which}, {turns} turns, ${cost:.2f}"
         )
     print("\nSee one run: uv run python -m dockhand.events trace RUN_ID")
 

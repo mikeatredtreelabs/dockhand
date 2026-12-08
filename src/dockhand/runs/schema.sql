@@ -29,14 +29,22 @@ CREATE TABLE dockhand.ai_budgets (
     run_max_turns   INTEGER NOT NULL CHECK (run_max_turns > 0),
     run_max_tokens  INTEGER NOT NULL CHECK (run_max_tokens > 0),
     run_max_usd     NUMERIC(10, 2) NOT NULL CHECK (run_max_usd > 0),
-    run_max_seconds INTEGER NOT NULL CHECK (run_max_seconds > 0)
+    run_max_seconds INTEGER NOT NULL CHECK (run_max_seconds > 0),
+    -- What a run gets to finish after a person decides on a held action (component 9,
+    -- decision 0013). The first part of the run keeps the limits above.
+    resume_max_turns   INTEGER NOT NULL DEFAULT 2 CHECK (resume_max_turns > 0),
+    resume_max_tokens  INTEGER NOT NULL DEFAULT 30000 CHECK (resume_max_tokens > 0),
+    resume_max_usd     NUMERIC(10, 2) NOT NULL DEFAULT 0.10 CHECK (resume_max_usd > 0),
+    resume_max_seconds INTEGER NOT NULL DEFAULT 60 CHECK (resume_max_seconds > 0)
 );
 
--- One row per agent run, written when the run ends. Dollars are what the run would have
--- cost with an API key (decision 0005).
+-- One row per part of an agent run, written when the part ends: when the run finishes,
+-- pauses for a person, or (recorded on resuming) crashed. Most runs have one part.
+-- Dollars are what the part would have cost with an API key (decision 0005).
 CREATE TABLE dockhand.agent_runs (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    run_id      TEXT UNIQUE,          -- the run's id, shared with its events (component 8)
+    run_id      TEXT,                 -- the run's id, shared with its events (component 8)
+    part        INTEGER NOT NULL DEFAULT 1 CHECK (part > 0),
     threepl_id  TEXT NOT NULL,
     brand_id    TEXT,
     agent       TEXT NOT NULL,        -- e.g. "receiving"
@@ -44,11 +52,12 @@ CREATE TABLE dockhand.agent_runs (
     model       TEXT NOT NULL,
     started_at  TIMESTAMPTZ NOT NULL,
     ended_at    TIMESTAMPTZ NOT NULL,
-    status      TEXT NOT NULL CHECK (status IN ('completed', 'stopped')),
+    status      TEXT NOT NULL CHECK (status IN ('completed', 'stopped', 'paused')),
     stop_reason TEXT NOT NULL,
     turns       INTEGER NOT NULL CHECK (turns >= 0),
     tokens      INTEGER NOT NULL CHECK (tokens >= 0),
-    cost_usd    NUMERIC(12, 6) NOT NULL CHECK (cost_usd >= 0)
+    cost_usd    NUMERIC(12, 6) NOT NULL CHECK (cost_usd >= 0),
+    UNIQUE (run_id, part)
 );
 
 -- The monthly budget check adds up one 3PL's runs since the start of the month
@@ -80,8 +89,32 @@ CREATE TABLE dockhand.instruction_versions (
     first_used   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Saved run state (component 9): one row per step, so a run can pause for a person and
+-- carry on later, or carry on after a crash. The newest row of a run is its state. The
+-- state holds the full conversation, tool results included, so each row carries the
+-- run's 3PL and brand like the events. Two resumes of the same run cannot both start: the
+-- second one's first step repeats (run_id, part, step) and is refused.
+CREATE TABLE dockhand.run_checkpoints (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id     TEXT NOT NULL,
+    part       INTEGER NOT NULL CHECK (part > 0),
+    step       INTEGER NOT NULL CHECK (step > 0),
+    threepl_id TEXT NOT NULL,
+    brand_id   TEXT,
+    agent      TEXT NOT NULL,
+    subject    TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('running', 'paused', 'ended')),
+    state      JSONB NOT NULL,
+    saved_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, part, step)
+);
+CREATE INDEX run_checkpoints_threepl_saved ON dockhand.run_checkpoints (threepl_id, saved_at);
+
 GRANT USAGE ON SCHEMA dockhand TO dockhand_recorder;
 -- Events and instruction versions are append-only too: added and read, never changed
 GRANT SELECT, INSERT ON dockhand.run_events, dockhand.instruction_versions TO dockhand_recorder;
+-- Checkpoints too: a new step is a new row, never a change to an old one
+GRANT SELECT, INSERT ON dockhand.run_checkpoints TO dockhand_recorder;
 GRANT SELECT ON dockhand.ai_budgets TO dockhand_recorder;
 GRANT SELECT, INSERT ON dockhand.agent_runs TO dockhand_recorder;

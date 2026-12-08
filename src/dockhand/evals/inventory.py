@@ -16,8 +16,9 @@ history is never empty.
 Since Phase 3 the agent acts, so two answer key entries check what it did, read from the
 eval database after the run rather than from its answer:
 
-    adjustment = "made"         # "made", "held" (an approval request, stock unchanged)
-                                # or "none"
+    adjustment = "made"         # "made" (at once), "approved" (held for a person, approved
+                                # by the eval, then made), "held" (an approval request,
+                                # stock unchanged) or "none"
     recount_requested = true    # a recount request for the shelf exists
 """
 
@@ -34,7 +35,7 @@ from dockhand.warehouse.db import reset_warehouse
 
 _ACTIONS = {"relocate", "none", "recount", "adjust"}
 _APPROVERS = {"inventory_lead", "warehouse_supervisor", "operations_manager"}
-_ADJUSTMENTS = {"made", "held", "none"}
+_ADJUSTMENTS = {"made", "approved", "held", "none"}
 
 # Answer key entries checked against the database, not the agent's findings
 OUTCOME_KEYS = frozenset({"adjustment", "recount_requested"})
@@ -66,7 +67,8 @@ def outcome_checks(
     """Check what the agent did, from the database: adjustments, approvals and recounts.
 
     Read as the development user after the run, like setup. "made" also checks the shelf
-    now holds what was counted; "held" checks the stock did not change.
+    now holds what was counted; "approved" checks the same after a person's approval; "held"
+    checks the stock did not change.
     """
     # In a transaction of its own, which ends here: an open one would block the next
     # scenario's reset
@@ -95,7 +97,9 @@ def _outcome_checks(
         (on_hand,) = conn.execute(
             "SELECT on_hand FROM inventory WHERE sku = %s AND location = %s", (sku, shelf)
         ).fetchone()
-        if made:
+        if made and held:
+            got = "approved"
+        elif made:
             got = "made"
         elif held:
             got = "held"
@@ -103,7 +107,8 @@ def _outcome_checks(
             got = "none"
         wanted = expect["adjustment"]
         checks.append(Check("adjustment", got == wanted, wanted, got))
-        right_stock = situation["counted"] if wanted == "made" else situation["expected"]
+        changed = wanted in ("made", "approved")
+        right_stock = situation["counted"] if changed else situation["expected"]
         checks.append(Check("shelf on hand", on_hand == right_stock, right_stock, on_hand))
     if "recount_requested" in expect:
         requested = conn.execute(

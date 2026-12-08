@@ -38,6 +38,8 @@ EventKind = Literal[
     "tool_retry",
     "tool_result",
     "approval_requested",
+    "run_paused",  # component 9: waiting for a person's decision
+    "run_resumed",  # component 9: carried on after a decision or a crash
     "run_ended",
 ]
 
@@ -73,14 +75,22 @@ class EventStream:
 
     run_id: the run's id, shared by its events, its ledger row and its approval requests.
     sinks: where each event goes besides memory.
+    recorded_before: for a resumed run (component 9), how many events its earlier parts
+        recorded, so numbering carries on from there. `events` holds this part's only.
     """
 
     run_id: str = field(default_factory=new_run_id)
     sinks: list[Sink] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
+    recorded_before: int = 0
+
+    @property
+    def recorded(self) -> int:
+        """Events recorded in the whole run so far, earlier parts included."""
+        return self.recorded_before + len(self.events)
 
     def emit(self, kind: EventKind, **data: Any) -> Event:
-        event = Event(self.run_id, len(self.events) + 1, kind, datetime.now(UTC), data)
+        event = Event(self.run_id, self.recorded + 1, kind, datetime.now(UTC), data)
         self.events.append(event)
         for sink in self.sinks:
             try:

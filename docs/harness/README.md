@@ -32,7 +32,7 @@ Each component gets its own doc here when it is built.
 | 6 | Error handling | 2 | [`06-error-handling.md`](06-error-handling.md) (built) |
 | 7 | Hooks and permissions | 3 | [`07-hooks-and-permissions.md`](07-hooks-and-permissions.md) (built) |
 | 8 | Event stream | 3 | [`08-event-stream.md`](08-event-stream.md) (built) |
-| 9 | State and persistence | 4 | `09-state-and-persistence.md` (not started) |
+| 9 | State and persistence | 4 | [`09-state-and-persistence.md`](09-state-and-persistence.md) (built) |
 | 10 | Sub-agents | 4 | `10-sub-agents.md` (not started) |
 
 Where the rest of the platform plugs in: governance at the hooks (7), observability and the audit trail at the event stream (8), and multi-agent orchestration at sub-agents (10). Evals run the harness against test cases and score the results (see [`../evals.md`](../evals.md)).

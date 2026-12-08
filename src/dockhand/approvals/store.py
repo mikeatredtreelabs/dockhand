@@ -37,11 +37,6 @@ SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 logger = logging.getLogger(__name__)
 
-HELD = (
-    "Held for a person's approval as {number}: {reason} Nothing was changed. Do not ask "
-    "again. Finish your proposal and say it is waiting for approval {number}."
-)
-
 
 def reset_approvals(conn: psycopg.Connection, settings: dict[str, Settings]) -> None:
     """Drop and recreate the settings and approval tables, then set each 3PL's settings.
@@ -97,6 +92,7 @@ class ApprovalRequest:
     decided_by: str | None = None
     note: str | None = None
     result: str | None = None  # what the approved call did
+    run_id: str | None = None  # the run that asked, which is paused on it (component 9)
 
     @property
     def status(self) -> str:
@@ -121,7 +117,7 @@ class ApprovalQueue:
         subject: str,
         events: EventStream | None = None,
     ) -> RequestApproval:
-        """The permission hook's callback for one run: save a held call, return the message.
+        """The permission hook's callback for one run: save a held call, return its number.
 
         events: the run's event stream. The request records the run's id, and an
         approval_requested event records the request number (component 8).
@@ -151,7 +147,7 @@ class ApprovalQueue:
             ).fetchone()[0]
             if events:
                 events.emit("approval_requested", approval_number=number, tool=call.tool)
-            return HELD.format(number=number, reason=decision.reason)
+            return number
 
         return request
 
@@ -197,7 +193,7 @@ class ApprovalQueue:
             """
             SELECT r.approval_number, r.threepl_id, r.brand_id, r.agent, r.subject, r.tool,
                    r.tool_input, r.value_cents, r.rule, r.reason, r.requested_at,
-                   d.decision, d.decided_by, d.note, o.result
+                   d.decision, d.decided_by, d.note, o.result, r.run_id
             FROM dockhand.approval_requests r
             LEFT JOIN dockhand.approval_decisions d USING (approval_number)
             LEFT JOIN dockhand.approval_outcomes o USING (approval_number)

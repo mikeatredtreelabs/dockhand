@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 
 from dockhand.agents.common import load_exception, run_exception_agent
+from dockhand.agents.resume import decide
 from dockhand.approvals.demo import DEMO_SETTINGS
 from dockhand.approvals.store import ApprovalQueue, reset_approvals
 from dockhand.evals.scenarios import Scenario
@@ -103,7 +104,9 @@ def run_scenario(
     agent_conn: the read-only agent user, to read the exception (as the demo does).
     tools_conn: the connection the agent's tools read through; defaults to agent_conn.
     actor_conn, approvals: the acting user and the approval queue, as in the demo. Each
-        scenario starts with an empty queue and the demo 3PL's settings.
+        scenario starts with an empty queue and the demo 3PL's settings. A run that pauses
+        for a person's approval is approved by the eval, as a supervisor would, and carries
+        on (component 9); the scenario is scored on the finished run, both parts added up.
     """
     agent = eval_agent.agent
     exception_number = eval_agent.load(setup_conn, scenario)
@@ -121,6 +124,21 @@ def run_scenario(
         actor_conn=actor_conn,
         approvals=approvals,
     )
+    parts = [result]
+    if result.status == "paused" and approvals is not None and actor_conn is not None:
+        _, resumed = decide(
+            approvals,
+            result.approval_number,
+            "approved",
+            "eval",
+            "Approved by the eval run.",
+            model,
+            tools_conn or agent_conn,
+            actor_conn,
+        )
+        if resumed is not None:
+            result = resumed
+            parts.append(resumed)
     from_answer = {k: v for k, v in scenario.expect.items() if k not in eval_agent.outcome_keys}
     checks = score(from_answer, result)
     if eval_agent.outcome is not None and result.status == "completed":
@@ -132,10 +150,10 @@ def run_scenario(
         checks=checks,
         status=result.status,
         stop_reason=result.stop_reason,
-        turns=result.turns,
-        tokens=result.tokens,
-        cost_usd=result.cost_usd,
-        seconds=result.seconds,
+        turns=sum(part.turns for part in parts),
+        tokens=sum(part.tokens for part in parts),
+        cost_usd=sum(part.cost_usd for part in parts),
+        seconds=sum(part.seconds for part in parts),
         answer=result.answer,
         findings=result.findings,
         handoff=result.handoff,

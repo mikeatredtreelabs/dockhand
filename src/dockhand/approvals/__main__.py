@@ -8,25 +8,28 @@
 Approving runs exactly the call the agent asked for, through the same tool code, as the
 dockhand_actor user. Who may approve is not checked yet: sign-in and roles come in Phase 5,
 so the name is recorded as typed.
+
+Since component 9, deciding also carries on the run that is paused on the request: the
+agent is told the decision and writes its final answer (agents/resume.py). That makes a
+model call, so it takes a few seconds.
 """
 
 import argparse
+import logging
 import sys
 
-from dockhand.agents.common import all_tools
+from dockhand.agents.common import print_result
+from dockhand.agents.resume import ResumeError, decide
 from dockhand.approvals.demo import DEMO_SETTINGS
 from dockhand.approvals.store import (
     ApprovalError,
     ApprovalQueue,
     ApprovalRequest,
-    approve,
     describe_input,
     load_settings,
-    reject,
     reset_approvals,
 )
-from dockhand.harness.permissions import load_policy
-from dockhand.harness.tools import RunScope
+from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import AgentConnection, connect, connect_actor, connect_recorder
 
@@ -51,25 +54,35 @@ def main() -> None:
 
     with connect_recorder() as rec:
         queue = ApprovalQueue(rec)
-        try:
-            if args.command == "approve":
+        if args.command in ("approve", "reject"):
+            logging.basicConfig(
+                level=logging.WARNING, format="[log] %(message)s", stream=sys.stdout
+            )
+            decision = "approved" if args.command == "approve" else "rejected"
+            try:
                 with AgentConnection() as reader, AgentConnection(connect_actor) as actor:
-
-                    def tool_for(name: str, scope: RunScope):
-                        (tool,) = all_tools(reader, actor).bind(scope, [name])
-                        return tool
-
-                    result = approve(
-                        queue, args.approval_number, args.by, args.note, load_policy(), tool_for
+                    outcome, resumed = decide(
+                        queue,
+                        args.approval_number,
+                        decision,
+                        args.by,
+                        args.note,
+                        ClaudeCodeModel(),
+                        reader,
+                        actor,
                     )
-                print(f"Approved {args.approval_number}. The action ran:\n   {result}")
-                return
-            if args.command == "reject":
-                reject(queue, args.approval_number, args.by, args.note)
+            except (ApprovalError, ResumeError) as error:
+                sys.exit(f"Not done: {error}")
+            if outcome is not None:
+                print(f"Approved {args.approval_number}. The action ran:\n   {outcome}")
+            else:
                 print(f"Rejected {args.approval_number}. Nothing ran.")
-                return
-        except ApprovalError as error:
-            sys.exit(f"Not done: {error}")
+            if resumed is None:
+                print("No paused run is waiting on this request, so nothing else happens.")
+            else:
+                print(f"\nRun {resumed.run_id} carried on:\n")
+                print_result(resumed)
+            return
         settings = load_settings(rec, catalog.THREEPL_ID)
         print(_describe_settings(settings))
         requests = queue.list_requests()
