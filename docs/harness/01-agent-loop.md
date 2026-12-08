@@ -67,7 +67,7 @@ sequenceDiagram
 | `ToolInputError` | Raised by a tool to refuse the model's input; the loop sends the reason back as an error result |
 | `HarnessNote` | A message from the harness itself, such as the last-turn warning from the budget |
 | `Model` | Anything with `next_action(system, conversation, tools, seconds_left)` that returns a `ToolCall` or `FinalAnswer`, and a `calls` list of what each call used |
-| `RunResult` | How the run ended (`completed` or `stopped`, with a stop reason and handoff), the answer, the number of turns, the tokens, dollars and seconds used, the full conversation, the system prompt used, the knowledge retrieved and the context manager's per-turn reports |
+| `RunResult` | How the run ended (`completed` or `stopped`, with a stop reason and handoff), the answer and any structured findings given with it (scored by evals, see `../evals.md`), the number of turns, the tokens, dollars and seconds used, the full conversation, the system prompt used, the knowledge retrieved and the context manager's per-turn reports |
 
 ## Design decisions and tradeoffs
 

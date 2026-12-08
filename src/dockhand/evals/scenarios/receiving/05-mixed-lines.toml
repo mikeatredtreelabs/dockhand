@@ -1,0 +1,32 @@
+title = "Kettle Ridge: three SKUs, one within tolerance, one above, one in full"
+tests = "Working out each SKU separately against the tolerance"
+brand = "kettle-ridge"
+
+[[lines]]
+sku = "KRC-HOUSE-12"
+expected = 120
+received = 119
+
+[[lines]]
+sku = "KRC-ESPR-2LB"
+expected = 60
+received = 57
+
+[[lines]]
+sku = "KRC-MUG-CER"
+expected = 48
+received = 48
+
+[expect]
+notify_brand = true
+recount = false
+
+[[expect.short]]
+sku = "KRC-HOUSE-12"
+units_short = 1
+above_tolerance = false
+
+[[expect.short]]
+sku = "KRC-ESPR-2LB"
+units_short = 3
+above_tolerance = true

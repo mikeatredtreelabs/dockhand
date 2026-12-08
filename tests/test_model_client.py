@@ -204,3 +204,24 @@ def test_a_harness_note_is_labelled_as_one():
     text = render_conversation([UserMessage("t"), HarnessNote("Budget nearly used.")])
 
     assert "NOTE FROM THE HARNESS:\nBudget nearly used." in text
+
+
+def test_a_final_answer_can_carry_structured_findings():
+    action = parse_action(
+        {
+            "structured_output": {
+                "action": "final_answer",
+                "answer": "3 bags short.",
+                "findings": {"notify_brand": True},
+            }
+        }
+    )
+
+    assert action == FinalAnswer("3 bags short.", {"notify_brand": True})
+
+
+def test_findings_that_are_not_an_object_are_refused():
+    with pytest.raises(MalformedReply, match="findings must be an object"):
+        parse_action(
+            {"structured_output": {"action": "final_answer", "answer": "a", "findings": "yes"}}
+        )

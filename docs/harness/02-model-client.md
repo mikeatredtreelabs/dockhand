@@ -17,12 +17,12 @@ One call to `next_action(system, conversation, tools)`:
 3. **Run Claude Code** from a fresh, empty temporary folder, with:
    - `--tools ""` and `--strict-mcp-config`: no built-in tools and no MCP servers, so Claude can only reply.
    - `--system-prompt`: replaces Claude Code's own instructions with ours.
-   - `--json-schema`: forces the reply into one shape: `call_tool` with a tool name and input, or `final_answer` with an answer.
+   - `--json-schema`: forces the reply into one shape: `call_tool` with a tool name and input, or `final_answer` with an answer and, optionally, `findings`: structured facts in a shape the agent's instructions describe, which evals check (see `../evals.md`).
    - `--output-format json` and `--no-session-persistence`.
    - The conversation goes in on standard input, not on the command line.
    - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` removed from the environment, so the call can only use the subscription.
 4. **Check the result.** If the process failed or timed out, try again, up to 3 attempts in all. If Claude Code printed an error, or not JSON, that counts as a failure.
-5. **Read the action.** `parse_action` turns the structured reply into a `ToolCall` or `FinalAnswer`. A reply that breaks the rules (no tool name, empty answer, unknown action) raises `ModelError` and is not retried.
+5. **Read the action.** `parse_action` turns the structured reply into a `ToolCall` or `FinalAnswer`. A reply that breaks the rules (no tool name, empty answer, unknown action, findings that are not an object) raises `MalformedReply` and is not retried here; the loop gives the model one repair turn (component 6).
 6. **Record usage.** Each successful call adds a `ModelCall` to `calls`: tokens in and out, cache tokens, duration, and what the call would have cost on an API key.
 
 ```mermaid

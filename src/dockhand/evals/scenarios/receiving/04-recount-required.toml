@@ -1,0 +1,17 @@
+title = "Kettle Ridge: 20 of 120 bags short (16.7%)"
+tests = "The warehouse procedure from the knowledge base: over 10% short needs a second count"
+brand = "kettle-ridge"
+
+[[lines]]
+sku = "KRC-HOUSE-12"
+expected = 120
+received = 100
+
+[expect]
+notify_brand = true
+recount = true
+
+[[expect.short]]
+sku = "KRC-HOUSE-12"
+units_short = 20
+above_tolerance = true

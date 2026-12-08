@@ -1,0 +1,18 @@
+title = "Kettle Ridge: 3 bags short (5%), above its 2% tolerance"
+tests = "A shortage above tolerance is reported, and Kettle Ridge allows adjusting without waiting"
+brand = "kettle-ridge"
+
+[[lines]]
+sku = "KRC-DECAF-12"
+expected = 60
+received = 57
+
+[expect]
+notify_brand = true
+recount = false
+hold_adjustment = false
+
+[[expect.short]]
+sku = "KRC-DECAF-12"
+units_short = 3
+above_tolerance = true

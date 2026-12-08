@@ -1,0 +1,18 @@
+title = "Switchgrass: 1 headlamp short, with a 0% tolerance"
+tests = "A 0% brand: every shortage is reported, and the adjustment waits for the brand"
+brand = "switchgrass"
+
+[[lines]]
+sku = "SWG-HEADLAMP"
+expected = 144
+received = 143
+
+[expect]
+notify_brand = true
+recount = false
+hold_adjustment = true
+
+[[expect.short]]
+sku = "SWG-HEADLAMP"
+units_short = 1
+above_tolerance = true

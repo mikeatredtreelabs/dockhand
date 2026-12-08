@@ -33,6 +33,8 @@ An agent is the shared harness plus its own instructions and tools. Starting a r
 
 The instructions tell the agent to get the ASN, the receipt and the brand's rules, and then to work out each short SKU's units, percentage and dollar value. It compares each percentage with the brand's tolerance and answers in a fixed shape: summary, findings, rules applied (naming each rule's source), proposed resolution.
 
+With the text it gives **structured findings**: each short SKU (expected, received, units short, above tolerance or not), whether the brand must be notified, whether a second-person recount is required, whether the adjustment must wait for the brand, and which documents it could not read. The command line prints them under the answer, and the evals score them (see [`../evals.md`](../evals.md)).
+
 ```mermaid
 sequenceDiagram
     participant Cmd as receiving command
@@ -117,7 +119,7 @@ Each run reported about $0.12 as the API-equivalent cost, which was not billed b
 - **A dedicated read-only user, built now.** Phase 1 is the first time new code reads the database for an agent, and the security rules forbid using the development user for that. Row-level security (the database filtering by tenant itself) is still planned. Until then, isolation rests on the scoped queries plus the narrow permissions.
 - **All SQL is constant text.** The scope filter is written out in each query rather than pasted in, so Ruff's S608 check passes without being silenced.
 - **Knowledge in the prompt, not a search tool.** The context manager fetches the rules once, up front, so they are always in front of the agent. The short `get_brand_rules` tool stays, because it returns the tolerance as a number.
-- **Instructions in code, with a fixed answer shape.** The proposal is predictable for a supervisor to read and, later, for evals to score. Moving instructions to versioned files arrives with the event stream (every run records its instructions version).
+- **Instructions in code, with a fixed answer shape.** The proposal is predictable for a supervisor to read, and its structured findings are scored by the evals (8 scenarios, all passing at $0.99 for a full run; see `../evals.md`). Moving instructions to versioned files arrives with the event stream (every run records its instructions version).
 - **Proposals only.** The agent has no tools that change anything. `adjust_expected_qty` and `notify_brand` arrive once permission tiers and approvals exist (Phase 3).
 
 ## In short

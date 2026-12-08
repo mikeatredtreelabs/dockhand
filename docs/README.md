@@ -11,6 +11,7 @@ New here? Start with [`architecture.md`](architecture.md), a tour of everything 
 | [`decisions/`](decisions/) | Short numbered records of significant decisions and why they were made |
 | [`software-factory.md`](software-factory.md) | The spec-to-pull-request workflow: specs as issues, Claude Code builds, CI checks, owner merges |
 | [`security.md`](security.md) | The security model: threats, layers of defense and the status of each |
+| [`evals.md`](evals.md) | Evals: the real agents run on scenarios with known answers, and scored |
 | [`comparison/`](comparison/README.md) | Project 2: each component rebuilt in LangGraph and compared with the hand-built version |
 
 ## Conventions

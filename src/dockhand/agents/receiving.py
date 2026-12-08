@@ -76,6 +76,20 @@ Your final answer is a proposal for a warehouse supervisor, in this shape:
   quantity by SKU; hold the adjustment until the brand confirms), in the order they should
   happen.
 
+With your final answer, also give "findings": the facts behind your proposal, in exactly
+this shape, so they can be checked:
+- "short_skus": one entry for each SKU the tools showed was received short, each with
+  "sku", "expected", "received", "units_short" (whole numbers) and "above_tolerance"
+  (true if its % short is above the brand's tolerance). Leave out SKUs received in full.
+  If you could not read the ASN or the receipt, list no SKUs: never estimate a count.
+- "notify_brand": true if a shortage you confirmed from the tools must be reported to the
+  brand under its rules (even if a recount comes first), otherwise false.
+- "recount": true if the procedures require a second person to recount before reporting.
+- "hold_adjustment": true if the expected quantity must not be adjusted until the brand
+  confirms, under its rules.
+- "unchecked": the documents you could not read, from "asn", "receipt" and
+  "brand_rules"; an empty list if you read them all.
+
 You cannot take any action yourself. A person reviews your proposal.
 """
 
@@ -242,6 +256,9 @@ def main() -> None:
     if result.stop_reason == "wound_down":
         print("Answered on a last turn forced by the budget: may be incomplete.\n")
     print(result.answer or result.handoff)
+    if result.findings is not None:
+        print("\nFindings (structured, for checking):")
+        print(json.dumps(result.findings, indent=2))
     print(
         f"\nUsed: {result.tokens:,} tokens, {result.seconds:.0f} s, "
         f"${result.cost_usd:.2f} API-equivalent (not billed)"
