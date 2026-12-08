@@ -232,7 +232,11 @@ Phase 2 is done.
 
 Fixed after Phase 2: a stalled model call once ran 569 seconds against the 120-second run limit, because `claude` starts child programs (a shell and a console window) that kept the call's output open after the timeout ended `claude` itself. A timeout now ends the whole process tree (`run_command` in `src/dockhand/harness/model_client.py`, `docs/harness/02-model-client.md`).
 
-Next: Phase 3, starting with component 7 (hooks and permissions, driven by a policy file; see the component note above). Explain the plan and ask before building.
+Phase 3 is under way.
+
+- Component 7, step 1 is built (`docs/harness/07-hooks-and-permissions.md`, decision 0010): `policies/default.toml` gives every tool a tier and a reason, and `PermissionHook` (`src/dockhand/harness/permissions.py`) checks every tool call before it runs: allow, block, or hold for a person. A tool not in the policy is blocked; every run has a policy. Every current tool is `read`, so behaviour is unchanged. Each run's decisions are kept in `RunResult.decisions` and printed by the agents.
+
+Next: component 7, step 2 (decision 0010): the inventory agent's `request_recount` and `create_adjustment` (`act_within_limits`, $200 `auto_adjust_limit` for the demo 3PL, value measured from the database), a `dockhand_actor` database user that can only add adjustments and recount requests and change `inventory.on_hand`, a `dockhand.action_settings` table, append-only approval requests and decisions with `python -m dockhand.approvals` (approving runs exactly the recorded action), and the inventory agent's instructions and evals. Explain the plan and ask before building.
 
 ## Working with the software factory
 

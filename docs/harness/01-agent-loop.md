@@ -74,7 +74,7 @@ sequenceDiagram
 - **Hand-built, no agent framework.** The loop is about 40 lines, so every step can be read and explained. Project 2 rebuilds it with LangGraph for comparison.
 - **The loop does not know which model it talks to.** It depends only on the `Model` interface. The Claude Code client (component 2, decision 0003), a future API-key client and the tests' scripted fake all plug in the same way. Without this, the tests would need a real model and CI would cost money.
 - **The conversation is Dockhand's own types, not one provider's message format.** Each model client translates it into what its provider expects. This keeps the loop neutral between providers.
-- **The model suggests, the loop decides.** A `ToolCall` is data. Nothing runs unless the loop finds a matching tool. Later components check each call before it runs: input validation (3) and permission tiers (7).
+- **The model suggests, the loop decides.** A `ToolCall` is data. Nothing runs unless the loop finds a matching tool. Each call is checked before it runs: input validation (3) and permission tiers (7, `07-hooks-and-permissions.md`).
 - **The conversation types live in `conversation.py`.** They started in `loop.py` and moved in Phase 2, because the context manager needs them too and the loop uses the context manager. `loop.py` re-exports them, so imports from it keep working.
 - **One action per turn.** Each reply is either one tool request or a final answer. Some APIs allow several tool calls at once, which is faster but harder to follow and to govern. One at a time is enough for exception work.
 - **Limits live in the budget, not the loop.** The loop asks component 5 before every turn; turn, token, dollar and time limits and the wind-down are in `budgets.py`.

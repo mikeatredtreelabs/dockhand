@@ -67,6 +67,7 @@ Everything else:
 | `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
 | `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
 | `src/dockhand/evals/` | Evals: scenario files (situation plus answer key), loading them into the `dockhand_eval` database, scoring the agent's structured findings, and the report (see [evals.md](evals.md)) |
+| `policies/` | The permission policy: every tool's tier and the reason for it, checked by the harness before each tool call (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
 | `src/dockhand/runs/` | Dockhand's own `dockhand` schema: each 3PL's AI budget and the append-only ledger of agent runs, written by the `dockhand_recorder` user (see [harness/05-stop-conditions-and-budgets.md](harness/05-stop-conditions-and-budgets.md)) |
 | `src/dockhand/knowledge/` | The knowledge base: the 3PL's procedures and brand rules as embedded chunks in their own `knowledge` schema, the demo documents, and the loader (see [harness/04-context-manager.md](harness/04-context-manager.md)) |
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |

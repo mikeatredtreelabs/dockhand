@@ -85,7 +85,8 @@ def run_tool(
     tool = tools_by_name.get(call.tool)
     if tool is None:
         # The model asked for something it was never given. Nothing runs; the model is told
-        # so it can correct itself. (Component 7 makes "unknown means forbidden" a policy.)
+        # so it can correct itself. (A tool it was given but the policy does not list is
+        # blocked by the permission hook, component 7: unknown means forbidden.)
         return ToolResult(call.tool, f"No tool named '{call.tool}' is available.", is_error=True)
 
     attempts = 0
