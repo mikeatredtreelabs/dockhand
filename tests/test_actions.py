@@ -118,13 +118,12 @@ def test_a_large_adjustment_is_held_and_saved(warehouse_conn, agent_conn, actor_
     record = load(warehouse_conn, agent_conn, "05-operations-manager")  # 12 tents, $1,068
     call = adjust("SWG-TENT-2P", "B-01-01", -12, "recount_confirmed")
 
-    result, told = run(record, [call, call], agent_conn, actor_conn, approvals)
+    result, told = run(record, [call], agent_conn, actor_conn, approvals)
 
-    assert [d.outcome for d in result.decisions] == ["approval", "approval"]
+    assert [d.outcome for d in result.decisions] == ["approval"]
     assert result.decisions[0].value_cents == 106_800
     assert not told[0].is_error
     assert told[0].output.startswith("Held for a person's approval as APR-000001")
-    assert told[1].output == told[0].output  # asking again gives the same request
     (request,) = approvals.list_requests()
     assert (request.status, request.subject, request.value_cents) == (
         "pending",

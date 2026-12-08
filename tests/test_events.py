@@ -167,7 +167,8 @@ SCENARIOS = {s.id: s for s in INVENTORY.scenarios()}
 
 @pytest.fixture
 def held_run(warehouse_conn, agent_conn, actor_conn, approvals):
-    """A real inventory run, saved as it goes: a $1,068 adjustment held for approval."""
+    """A real inventory run, saved as it goes: a $1,068 adjustment held for approval, so the
+    run pauses after two turns (component 9)."""
     exception_number = INVENTORY.load(warehouse_conn, SCENARIOS["05-operations-manager"])
     record = load_exception(agent_conn, exception_number)
     model = ScriptedModel(
@@ -182,7 +183,6 @@ def held_run(warehouse_conn, agent_conn, actor_conn, approvals):
                     "reason_code": "recount_confirmed",
                 },
             ),
-            FinalAnswer("Held for approval.", {"action": "adjust"}),
         ]
     )
     ledger = RunLedger(approvals.conn)
@@ -256,7 +256,7 @@ def test_a_trace_reads_every_step(held_run):
     assert "inventory agent, EXC-000001 (switchgrass)" in trace
     assert "approval (create_adjustment: act_within_limits, $1,068.00)" in trace
     assert "APR-000001 for create_adjustment" in trace
-    assert "completed (final_answer), 3 turns" in trace
+    assert "waiting for a person: APR-000001 (create_adjustment); this part used 2 turns" in trace
 
 
 def test_the_cost_report_adds_up_runs_and_approvals(held_run):
@@ -268,7 +268,7 @@ def test_the_cost_report_adds_up_runs_and_approvals(held_run):
     with redirect_stdout(out):
         print_costs(store, now - timedelta(days=1), now + timedelta(days=1))
 
-    assert (row.agent, row.runs, row.tokens, row.held, row.approved) == ("inventory", 1, 3000, 1, 0)
-    assert row.cost_usd == pytest.approx(0.03)
+    assert (row.agent, row.runs, row.tokens, row.held, row.approved) == ("inventory", 1, 2000, 1, 0)
+    assert row.cost_usd == pytest.approx(0.02)
     assert row.override_rate is None  # nothing decided yet
     assert "1 (0 approved, 0 rejected)" in out.getvalue()

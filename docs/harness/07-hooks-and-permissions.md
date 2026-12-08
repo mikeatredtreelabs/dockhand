@@ -75,7 +75,7 @@ flowchart TB
 4. **The outcome:**
    - **Allow:** the tool runs as before (with component 6's retries), and the decision records whether it ran or failed.
    - **Block:** the tool does not run. The model gets an error result: *"Not allowed: the harness's policy does not let agents use 'X'. ..."*.
-   - **Hold:** the tool does not run. The hook hands the call to the approval queue, which saves it and gives a request number, and the model gets a normal (not error) result: *"Held for a person's approval as APR-000001: $394.20 is over this 3PL's auto_adjust_limit of $200.00. Nothing was changed. Do not ask again..."*. Asking again in the same run returns the same request. A run without an approval queue (tests) tells the model to put the action in its proposal instead.
+   - **Hold:** the tool does not run. The hook hands the call to the approval queue, which saves it and gives a request number, and the model gets a normal (not error) result: *"Held for a person's approval as APR-000001: $394.20 is over this 3PL's auto_adjust_limit of $200.00. Nothing was changed. Do not ask again..."*. With checkpoints (component 9) the run then pauses, so the model never sees this message; without them (tests) it does, and the run goes on. A run without an approval queue tells the model to put the action in its proposal instead.
 5. **Every decision is kept** in `RunResult.decisions`: the tool, the outcome, the rule matched, the reason, the value if measured, and whether the tool ran or failed. Each decision is also recorded in the event stream as a `permission_decision` event, so it is part of the audit trail (see `08-event-stream.md`).
 
 ### Where the hook sits in the loop
@@ -110,7 +110,7 @@ A 3PL with no rows has everything off, so every acting tool goes to a person. Ch
 
 ### Approvals
 
-Until component 9 (Phase 4) a run cannot be paused and picked up later. So a held call ends the agent's part: the call is saved, the agent finishes its proposal saying what waits, and the run ends. Later a person decides.
+A held call is saved as an approval request, and a person decides later. Since component 9 the run **pauses** at the hold and carries on after the decision, with the decision as the answer to the held call (see `09-state-and-persistence.md`). The diagram shows the approval itself.
 
 ```mermaid
 sequenceDiagram
@@ -120,12 +120,13 @@ sequenceDiagram
   participant T as The tool (actor user)
   A->>Q: save the held call: tool, exact input, value, rule, reason, exception
   Q-->>A: APR-000001
-  Note over A: run ends; the proposal says it waits for APR-000001
+  Note over A: run pauses (component 9)
   P->>Q: approvals approve APR-000001 --by "Dana Ruiz"
   Q->>Q: record the decision (only one per request)
   Q->>T: run exactly the recorded call, with the run's 3PL, brand and exception
   T->>T: the tool's own checks, against the warehouse as it is now
   T-->>Q: result, recorded as the outcome
+  Q-->>A: the run resumes with the result as its answer
 ```
 
 ```
@@ -163,7 +164,7 @@ Permission decisions (policy file, component 7):
 - **A hold is not an error.** The model did nothing wrong by asking, so a held call is not counted towards component 6's "three errors in a row" stop. A blocked call is an error.
 - **The tool's own handler is never trusted to check permission.** The check is outside the tool, in one place, for every tool. A tool cannot forget it.
 - **Input is checked before permission.** Otherwise a measure would compute a value from unchecked input. The tool system still checks again when it runs the tool, so a tool used without the hook is still protected.
-- **Approvals wait for component 9 to resume a run.** Until runs can be saved and resumed, a held call is saved as an approval request and the run ends; approving it runs exactly the recorded call. The agent does not see the outcome until Phase 4.
+- **A hold pauses the run** (component 9, decision 0013). Approving runs exactly the recorded call and then resumes the run, so the agent sees the outcome; rejecting resumes it with no tools, so it can only write up the outcome.
 - **The hook decides whether a tool may run; the tool decides what it may do.** The hook knows the policy and limits; `create_adjustment` itself refuses anything but the exception's own shelf and the latest count's difference, and the `dockhand_actor` database user can only touch two tables and one column. Three separate locks.
 
 ## In short

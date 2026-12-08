@@ -14,6 +14,8 @@ describe one as a task. Everything else is here, written once:
    (component 7). Calls held for a person go to the approval queue.
 5. Record every step in the event stream as it happens (component 8), and the run in the
    ledger when it ends.
+6. Save the run's state after every step (component 9), so a run whose call is held for a
+   person pauses, and carries on after their decision (agents/resume.py).
 """
 
 import argparse
@@ -35,9 +37,16 @@ from dockhand.harness.events import EventStream
 from dockhand.harness.faults import FAULTS, Fault, inject_fault
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
 from dockhand.harness.model_client import ClaudeCodeModel
-from dockhand.harness.permissions import PermissionHook, Settings, fingerprint, load_policy
+from dockhand.harness.permissions import (
+    PermissionHook,
+    Policy,
+    Settings,
+    fingerprint,
+    load_policy,
+)
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
+from dockhand.runs.checkpoints import CheckpointStore
 from dockhand.runs.ledger import RunLedger
 from dockhand.tools.actions import action_tools, adjustment_value
 from dockhand.tools.fulfillment import fulfillment_tools
@@ -150,15 +159,17 @@ def run_exception_agent(
     knowledge: the knowledge base to search; None runs without retrieved knowledge.
     token_budget: the most each turn's context should be, estimated in tokens.
     ledger: the run ledger. With it, the run gets the 3PL's own limits and what is left of
-        its monthly budget, its steps are saved as they happen (component 8), and it is
-        recorded when it ends. Without it (tests), the default limits apply and events are
-        kept in memory only.
+        its monthly budget, its steps are saved as they happen (component 8), its state is
+        saved after every step (component 9), and it is recorded when it ends. Without it
+        (tests), the default limits apply, events are kept in memory only, and nothing is
+        saved, so a held call cannot pause the run.
     fault: for the demo and tests only, a tool to make fail on purpose, for example
         ("get_receipt", "down"), to show error handling (component 6).
     actor_conn: the dockhand_actor user, for tools that change the warehouse.
     approvals: the approval queue. With it, the run uses the 3PL's action settings, and
-        calls held for a person are saved as approval requests. Without it, every action
-        is off and a held call is only described in the proposal.
+        calls held for a person are saved as approval requests; with a ledger too, the run
+        then pauses until a person decides. Without it, every action is off and a held
+        call is only described in the proposal.
     """
     if record.type != agent.exception_type:
         raise ValueError(f"The {agent.name} agent does not handle {record.type} exceptions")
@@ -208,20 +219,14 @@ def run_exception_agent(
         task=task,
     )
 
-    # Component 7: every tool call is checked against the policy file before it runs. The
-    # policy is the business's; the settings (actions switched on, dollar limits) are the
-    # 3PL's; the hook only enforces them. A value is measured from the database.
-    permissions = PermissionHook(
-        policy,
-        load_settings(approvals.conn, record.threepl_id) if approvals else Settings(),
-        measures={"create_adjustment": adjustment_value(tools_conn, scope)},
-        request_approval=(
-            approvals.requester(
-                record.threepl_id, record.brand_id, agent.name, record.exception_number, events
-            )
-            if approvals
-            else None
-        ),
+    permissions = build_permissions(policy, agent, record, scope, tools_conn, approvals, events)
+    # Component 9: with a ledger, the run's state is saved after every step
+    checkpoint = (
+        CheckpointStore(ledger.conn).saver(
+            record.threepl_id, record.brand_id, agent.name, record.exception_number, model_name
+        )
+        if ledger
+        else None
     )
     result = run_agent(
         model,
@@ -232,6 +237,7 @@ def run_exception_agent(
         budget=budget,
         permissions=permissions,
         events=events,
+        checkpoint=checkpoint,
     )
     if ledger:
         ledger.record(
@@ -244,6 +250,34 @@ def run_exception_agent(
             started_at=started_at,
         )
     return result
+
+
+def build_permissions(
+    policy: Policy,
+    agent: AgentDefinition,
+    record: ExceptionRecord,
+    scope: RunScope,
+    tools_conn: psycopg.Connection | AgentConnection,
+    approvals: ApprovalQueue | None,
+    events: EventStream,
+) -> PermissionHook:
+    """Component 7: every tool call is checked against the policy file before it runs.
+
+    The policy is the business's; the settings (actions switched on, dollar limits) are the
+    3PL's; the hook only enforces them. A value is measured from the database.
+    """
+    return PermissionHook(
+        policy,
+        load_settings(approvals.conn, record.threepl_id) if approvals else Settings(),
+        measures={"create_adjustment": adjustment_value(tools_conn, scope)},
+        request_approval=(
+            approvals.requester(
+                record.threepl_id, record.brand_id, agent.name, record.exception_number, events
+            )
+            if approvals
+            else None
+        ),
+    )
 
 
 # --- The command line --------------------------------------------------------------------
@@ -343,10 +377,19 @@ def print_result(result: RunResult) -> None:
             line += ", over budget"
         print(line)
 
-    print(f"\nStatus: {result.status} ({result.stop_reason}) after {result.turns} turns\n")
+    part = f" (part {result.part} of the run)" if result.part > 1 else ""
+    print(f"\nStatus: {result.status} ({result.stop_reason}) after {result.turns} turns{part}\n")
     if result.stop_reason == "wound_down":
         print("Answered on a last turn forced by the budget: may be incomplete.\n")
-    print(result.answer or result.handoff)
+    if result.status == "paused":
+        number = result.approval_number
+        print(
+            f"Paused: waiting for a person's decision on {number}. The run carries on when "
+            f"they decide:\n   uv run python -m dockhand.approvals approve {number} --by NAME"
+            f"\n   uv run python -m dockhand.approvals reject {number} --by NAME --note WHY"
+        )
+    else:
+        print(result.answer or result.handoff)
     if result.findings is not None:
         print("\nFindings (structured, for checking):")
         print(json.dumps(result.findings, indent=2))
@@ -355,7 +398,8 @@ def print_result(result: RunResult) -> None:
         f"${result.cost_usd:.2f} API-equivalent (not billed)"
     )
     print(
-        f"Run {result.run_id}: {len(result.events)} steps recorded. "
+        f"Run {result.run_id}: {len(result.events)} steps recorded"
+        f"{' in this part' if result.part > 1 else ''}. "
         f"Trace: uv run python -m dockhand.events trace {result.run_id}"
     )
 

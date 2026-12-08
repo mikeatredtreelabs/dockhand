@@ -191,14 +191,15 @@ def test_a_held_call_goes_to_the_approval_queue_when_there_is_one():
 
     def request_approval(call, decision):
         queued.append((call.tool, decision.reason))
-        return "Waiting for approval: APR-000001."
+        return "APR-000001"
 
     hook = PermissionHook(POLICY, ON, request_approval=request_approval)
     _, told = run_one_call(tool_named("credit", runs), hook)
 
     assert runs == []
     assert queued == [("credit", "Money to a brand.")]
-    assert told.output == "Waiting for approval: APR-000001."
+    assert hook.held == "APR-000001"  # without a checkpoint the run goes on, and is told
+    assert told.output.startswith("Held for a person's approval as APR-000001: Money")
 
 
 def test_the_value_is_measured_by_the_harness_for_rules_with_a_limit():

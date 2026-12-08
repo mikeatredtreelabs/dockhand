@@ -46,6 +46,10 @@ StopReason = Literal[
     # Error handling (component 6, errors.py)
     "tool_failures",  # tools failed too many times in a row
     "model_error",  # the model could not be reached, or kept giving unusable replies
+    # State and persistence (component 9, state.py)
+    "awaiting_approval",  # paused: a tool call is waiting for a person's decision
+    "interrupted",  # resumed after a crash that hit while an action was running
+    "crashed",  # the program died partway; recorded when the run is resumed
 ]
 
 # What the loop should do before the next turn
@@ -176,6 +180,11 @@ REASON_TEXT: dict[str, str] = {
     "monthly_budget": "the 3PL's monthly AI budget is used up",
     "tool_failures": "tools failed too many times in a row",
     "model_error": "the model could not be used",
+    "interrupted": (
+        "the run was interrupted while an action was running, so the harness cannot tell "
+        "whether it took effect; check the warehouse before doing it again"
+    ),
+    "crashed": "the program stopped partway through the run",
 }
 
 

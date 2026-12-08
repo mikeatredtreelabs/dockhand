@@ -74,6 +74,8 @@ Needs: a person to review this exception.
 
 `RunResult` now says how a run ended: `status` (`completed` or `stopped`), `stop_reason` (`final_answer`, `wound_down`, `turn_limit`, `token_limit`, `cost_limit`, `time_limit`, `context_limit`, `monthly_budget`, and from component 6 `tool_failures` and `model_error`), the `handoff` text, and the run's `tokens`, `cost_usd` and `seconds`.
 
+Since component 9 a run can also be `paused` (`awaiting_approval`), and a run has **parts**: the part before a pause and the part after a person's decision. Each part has its own budget and its own ledger row. The part after a decision gets the 3PL's **resume limits** (`resume_max_*` in `ai_budgets`: 2 turns, 30,000 tokens, $0.10 and 60 seconds by default, decision 0013), still capped by the monthly budget. A run resumed after a crash gets what was left of its part's limits, and the crashed part is recorded with `stop_reason` `crashed`. If the crash interrupted an action, the resumed run stops at once with `interrupted` and a handoff (see `09-state-and-persistence.md`).
+
 ### The monthly budget
 
 ```mermaid

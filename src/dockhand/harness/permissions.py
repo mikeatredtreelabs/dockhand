@@ -27,7 +27,6 @@ tool code runs.
 """
 
 import hashlib
-import json
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -163,10 +162,11 @@ def decide(
 # Returns None if it cannot tell.
 Measure = Callable[[ToolCall], int | None]
 
-# Records a call that needs a person's approval; returns the message for the model.
+# Records a call that needs a person's approval; returns the request's number.
 RequestApproval = Callable[[ToolCall, Decision], str]
 
 BLOCKED = "Not allowed: the harness's policy does not let agents use '{tool}'. {reason}"
+HELD = "Held for a person's approval as {number}: {reason} Nothing was changed."
 NO_APPROVALS = (
     "Not run: '{tool}' needs a person's approval ({reason}), and approvals are not set up "
     "for this run. Include it in your proposal instead."
@@ -178,7 +178,10 @@ class PermissionHook:
 
     measures: for tools whose rule has a limit, how to work out a call's value.
     request_approval: records a call that needs approval. Without it, such calls are
-        blocked and the model is told to propose them instead.
+        not run and the model is told to propose them instead.
+
+    After `before_tool`, `held` is the approval request's number if the call was just held
+    for a person. The loop then pauses the run there (component 9).
     """
 
     def __init__(
@@ -194,9 +197,12 @@ class PermissionHook:
         self.request_approval = request_approval
         self.decisions: list[Decision] = []
         self._pending: int | None = None  # the decision for the call now running
-        # Calls already held in this run, so asking again gives the same request, not a
-        # second one
-        self._held: dict[str, str] = {}
+        self.held: str | None = None  # the request number of the call just held
+
+    def tier(self, tool: str) -> Tier:
+        """The tool's tier in the policy; a tool the policy does not list is forbidden."""
+        rule = self.policy.rules.get(tool)
+        return rule.tier if rule else "forbidden"
 
     def before_tool(self, call: ToolCall, tool: Tool | None) -> ToolResult | None:
         """Decide about a call. Returns None to let it run, or the result to give instead.
@@ -206,6 +212,7 @@ class PermissionHook:
         nothing to permit, and the model gets the tool system's message as before.
         """
         self._pending = None
+        self.held = None
         if tool is None or (tool.check is not None and tool.check(call.input)):
             return None
         measure = self.measures.get(call.tool)
@@ -220,10 +227,8 @@ class PermissionHook:
         elif self.request_approval is None:
             message = NO_APPROVALS.format(tool=call.tool, reason=decision.reason)
         else:
-            key = json.dumps([call.tool, call.input], sort_keys=True)
-            if key not in self._held:
-                self._held[key] = self.request_approval(call, decision)
-            message = self._held[key]
+            self.held = self.request_approval(call, decision)
+            message = HELD.format(number=self.held, reason=decision.reason)
         return ToolResult(call.tool, message, is_error=decision.outcome == "block")
 
     def after_tool(self, call: ToolCall, result: ToolResult) -> None:

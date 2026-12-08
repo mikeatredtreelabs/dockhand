@@ -76,10 +76,11 @@ class EventStore:
         return row[0] if row else None
 
     def recent_runs(self, threepl_id: str, limit: int = 10) -> list[tuple]:
-        """The latest runs: run id, when, agent, subject, how it ended, turns, cost."""
+        """The latest run parts: run id, part, when, agent, subject, how it ended, turns,
+        cost. A run that paused for a person has a row per part (component 9)."""
         return self.conn.execute(
             """
-            SELECT run_id, started_at, agent, subject, status, stop_reason, turns, cost_usd
+            SELECT run_id, part, started_at, agent, subject, status, stop_reason, turns, cost_usd
             FROM dockhand.agent_runs
             WHERE threepl_id = %s
             ORDER BY started_at DESC
@@ -90,10 +91,11 @@ class EventStore:
 
     def costs(self, threepl_id: str, start: datetime, end: datetime) -> list["AgentCosts"]:
         """What each agent's runs used between two times, and what people decided about the
-        actions it asked for."""
+        actions it asked for. A run that paused counts once, with all its parts' costs."""
         runs = self.conn.execute(
             """
-            SELECT agent, count(*), coalesce(sum(tokens), 0), coalesce(sum(cost_usd), 0),
+            SELECT agent, count(DISTINCT coalesce(run_id, id::text)),
+                   coalesce(sum(tokens), 0), coalesce(sum(cost_usd), 0),
                    count(*) FILTER (WHERE status = 'stopped')
             FROM dockhand.agent_runs
             WHERE threepl_id = %s AND started_at >= %s AND started_at < %s

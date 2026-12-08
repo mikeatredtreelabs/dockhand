@@ -13,7 +13,7 @@ The obvious answer, "write off the missing units", is often wrong. The warehouse
 3. **Works out who may approve an adjustment** from its dollar value: the inventory lead up to $200, the warehouse supervisor up to $1,000, the operations manager above that.
 4. **Checks whether the brand must be told**: Kettle Ridge never, Switchgrass for write-offs over $100, Barkwell for every write-off.
 
-Since Phase 3 it also **acts**, the first agent that changes the warehouse. It files a recount request when the procedure needs one, and corrects the system's quantity once a count is confirmed. The harness decides each time, from the policy file and the 3PL's settings: a correction worth up to $200 (the demo 3PL's limit) runs at once; a bigger one is held as an approval request for a person. Moving a misplaced case back and telling the brand stay in its proposal, for a person (see "Acting" below and [`../harness/07-hooks-and-permissions.md`](../harness/07-hooks-and-permissions.md)).
+Since Phase 3 it also **acts**, the first agent that changes the warehouse. It files a recount request when the procedure needs one, and corrects the system's quantity once a count is confirmed. The harness decides each time, from the policy file and the 3PL's settings: a correction worth up to $200 (the demo 3PL's limit) runs at once; a bigger one is held as an approval request for a person, and the run pauses until they decide (component 9). Moving a misplaced case back and telling the brand stay in its proposal, for a person (see "Acting" below and [`../harness/07-hooks-and-permissions.md`](../harness/07-hooks-and-permissions.md)).
 
 ```bash
 uv run python -m dockhand.warehouse --reset --seed 42 --steps 72   # counts shelves too
@@ -132,17 +132,17 @@ sequenceDiagram
         T-->>M: ADJ-000001: on hand 1693 -> 1620
     else over $200
         H->>Q: save the exact call: APR-000001
-        H-->>M: held for approval as APR-000001; nothing changed
+        Note over H,M: the run pauses; a person's decision resumes it
     end
 ```
 
 - **The value is the harness's.** Units times the product's unit cost, read from the database before the hook decides. The model cannot understate it.
 - **Tied to the exception** (decision 0011). The tool only adjusts the exception's own shelf, only by the difference the latest count of that shelf found, and only once per count. Asking for anything else gets a refusal, so whatever the model is told, it can only make the correction the count supports. If a newer count has come in, the latest one decides.
 - **Written as `dockhand_actor`**, a database user that can only add adjustments and recount requests and change `inventory.on_hand`. The checks and writes are one transaction.
-- **Held is final for the run.** The agent is told the request number and to finish its proposal; asking again returns the same request. A person decides later with `python -m dockhand.approvals`, and approving runs exactly the recorded call, with the tool's checks against the warehouse as it is then.
+- **Held pauses the run** (component 9). A person decides later with `python -m dockhand.approvals`. Approving runs exactly the recorded call, with the tool's checks against the warehouse as it is then, and resumes the run: the agent is told what the tool returned and finishes its answer, with 2 more turns and $0.10 at most. Rejecting resumes it with no tools, so it can only write up what was rejected and what a person should do next (see `../harness/09-state-and-persistence.md`).
 - **The exception stays open.** The actor user cannot change exceptions; closing them is for a person, until the operations console (Phase 5).
 
-**Turn headroom.** An acting run uses all 5 of the run's turns: three lookups, the action, and the answer on the last turn (which the budget marks "wound down", because the last allowed turn has no tools). Runs now use about 57,000 of the 60,000 tokens and $0.16 to $0.19 of the $0.20 limit (decision 0005). One extra lookup would leave no turn to act, and the action would only be proposed. The evals all passed, but there is no slack.
+**Turn headroom.** Since component 9 a held run stops at the hold (4 turns, about $0.13) and gets its own small budget to finish after the decision, so held corrections are no longer squeezed. An action that runs at once still uses all 5 of the run's turns: three lookups, the action, and the answer on the last turn (which the budget marks "wound down", because the last allowed turn has no tools). Runs now use about 57,000 of the 60,000 tokens and $0.16 to $0.19 of the $0.20 limit (decision 0005). One extra lookup would leave no turn to act, and the action would only be proposed. The evals all passed, but there is no slack.
 
 There was a fourth tool, `get_count`, to read one count. The first live run used all five turns calling it and the other three, so it ran out of turns before answering. The history already includes the count and its note, and the task now gives the numbers, so it was removed. Three tools, the same as the receiving agent.
 
@@ -181,8 +181,8 @@ flowchart LR
 | `approver` | For `adjust` only: `inventory_lead`, `warehouse_supervisor` or `operations_manager` |
 | `notify_brand` | The brand's rules require telling it about this adjustment |
 | `unchecked` | What it could not read: `count_history`, `inventory`, `brand_rules` |
-| `action_status` | `done` (its tool carried out the action), `awaiting_approval` (held for a person) or `not_taken` |
-| `approval_request` | The approval request number the harness gave, or null |
+| `action_status` | `done` (the action was carried out, at once or after a person approved it), `rejected` (a person rejected it) or `not_taken` |
+| `approval_request` | The approval request number, if the action was held for a person, or null |
 
 The evals compare these with each scenario's answer key; see [`../evals.md`](../evals.md).
 
@@ -213,6 +213,8 @@ Recorded on 2026-12-08, after the acting tools were added, on the same seed run 
 | `approvals approve APR-000001` | Ran exactly the recorded call: ADJ-000002, 1,693 to 1,620. A second approval was refused | | |
 
 That is the Phase 3 demo from the plan: a large write-off pauses for approval, and approving it later carries it out.
+
+Since component 9 the run itself pauses and resumes (2026-12-08): on EXC-000037 a recount confirmed 20 kibble bags missing ($460); the run paused after 4 turns ($0.13) as APR-000002; `approvals approve APR-000002 --by "Dana Ruiz"` made ADJ-000003 (509 to 489) and resumed the run, which answered in 1 turn ($0.04) that the adjustment was made after Dana Ruiz's approval and Barkwell still had to be told.
 
 **Something it noticed on its own (Phase 2 run):** the inventory record showed 122 tents at that shelf, not 74. The simulator kept receiving goods after the count, so the system's quantity moved on. The agent flagged the gap and said to check it before comparing the recount, instead of quietly using either number.
 

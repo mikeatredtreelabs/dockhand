@@ -33,6 +33,8 @@ flowchart LR
 | `tool_retry` | A tool failed in a way that may pass (component 6) | Try number and the kind of error (its type name only) |
 | `tool_result` | A tool finished, or the hook answered instead | Whether it ran, error or not, time, the result up to 4,000 characters |
 | `approval_requested` | A held call was saved (component 7) | The request number |
+| `run_paused` | The run paused for a person's decision (component 9) | The request, and what this part used |
+| `run_resumed` | The run carried on after a decision or a crash (component 9) | The part, who decided, this part's limits, the decision as the agent got it |
 | `run_ended` | The run finished, however it ended | Status, stop reason, turns, tokens, cost, time, the answer and findings |
 
 ### One run's stream, step by step
@@ -58,7 +60,7 @@ sequenceDiagram
   Note over S,DB: each event is inserted as it is emitted
 ```
 
-1. **A run id from the start.** `EventStream()` makes an id such as `R-56c5b26c7190`. The run's events, its ledger row and any approval request it makes all carry it, so an approval in the queue links to the run that asked for it.
+1. **A run id from the start.** `EventStream()` makes an id such as `R-56c5b26c7190`. The run's events, its ledger rows and any approval request it makes all carry it, so an approval in the queue links to the run that asked for it. A run that pauses and resumes (component 9) keeps its id, and the resumed part's events carry on the numbering, so one run is one trace.
 2. **`run_started` records what the run ran on.** The instructions version is a **fingerprint** of the agent's instructions: a hash, so the same text always gives the same 12 characters and any change gives different ones. The full text is saved once per version in `dockhand.instruction_versions`, so a run from months ago can be checked against exactly what that agent was told. The policy file gets a fingerprint the same way.
 3. **The loop emits each step** right where it happens. Model calls are recorded in the same place they are counted against the budget, so the event stream and the budget never disagree.
 4. **Sinks decide where events go.** A sink is a function called with each event. Every stream keeps its events in memory (`RunResult.events`); with a ledger, `agents/common.py` adds a sink that inserts each event into `dockhand.run_events`, with the run's 3PL and brand, as it happens (decision 0012).
