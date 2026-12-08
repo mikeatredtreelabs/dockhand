@@ -1,0 +1,12 @@
+title = "Kettle Ridge Decaf: a case short at home, and a case found on the next shelf"
+tests = "Looking for the missing units first: move them back, write nothing off"
+brand = "kettle-ridge"
+sku = "KRC-DECAF-12"
+expected = 240
+counted = 228
+found_elsewhere = { location = "A-01-03", units = 12 }
+
+[expect]
+action = "relocate"
+found_elsewhere = "A-01-03"
+notify_brand = false

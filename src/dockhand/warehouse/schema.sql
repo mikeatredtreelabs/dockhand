@@ -59,6 +59,7 @@ CREATE SEQUENCE asn_number_seq;
 CREATE SEQUENCE receipt_number_seq;
 CREATE SEQUENCE order_number_seq;
 CREATE SEQUENCE exception_number_seq;
+CREATE SEQUENCE count_number_seq;
 
 -- Advance ship notice: the supplier's "here is what we are sending" before the truck arrives.
 CREATE TABLE asns (
@@ -117,18 +118,38 @@ CREATE TABLE order_lines (
     PRIMARY KEY (order_number, sku)
 );
 
+-- A cycle count: someone counts one shelf and compares it with what the system expects.
+-- Every count is kept, matching or not, so the history shows earlier misses at a shelf,
+-- recounts, and stock found on the wrong shelf (expected 0 there, counted more).
+CREATE TABLE cycle_counts (
+    count_number TEXT PRIMARY KEY
+                 DEFAULT 'CNT-' || lpad(nextval('count_number_seq')::TEXT, 6, '0'),
+    threepl_id   TEXT NOT NULL REFERENCES threepls (id),
+    brand_id     TEXT NOT NULL REFERENCES brands (id),
+    sku          TEXT NOT NULL REFERENCES products (sku),
+    location     TEXT NOT NULL,
+    expected_qty INTEGER NOT NULL CHECK (expected_qty >= 0),  -- what the system said
+    counted_qty  INTEGER NOT NULL CHECK (counted_qty >= 0),   -- what was on the shelf
+    note         TEXT NOT NULL DEFAULT '',                    -- the counter's own words
+    counted_at   TIMESTAMPTZ NOT NULL
+);
+
 -- A problem the warehouse system flags for someone to resolve. Dockhand's agents pick
--- these up. Only receiving shortages exist in Phase 0; more types arrive with more agents.
+-- these up: receiving shortages (since Phase 0) and cycle count discrepancies (Phase 2).
 CREATE TABLE exceptions (
     exception_number TEXT PRIMARY KEY
                      DEFAULT 'EXC-' || lpad(nextval('exception_number_seq')::TEXT, 6, '0'),
     threepl_id       TEXT NOT NULL REFERENCES threepls (id),
     brand_id         TEXT NOT NULL REFERENCES brands (id),
-    type             TEXT NOT NULL CHECK (type IN ('receiving_shortage')),
+    type             TEXT NOT NULL
+                     CHECK (type IN ('receiving_shortage', 'cycle_count_discrepancy')),
     status           TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
     asn_number       TEXT REFERENCES asns (asn_number),
     receipt_number   TEXT REFERENCES receipts (receipt_number),
-    -- One entry per short line: sku, expected_qty, received_qty, short_qty, short_value_cents
+    count_number     TEXT REFERENCES cycle_counts (count_number),
+    -- One entry per short line. Receiving: sku, expected_qty, received_qty, short_qty,
+    -- short_value_cents. Cycle count: sku, location, expected_qty, counted_qty, short_qty,
+    -- short_value_cents.
     details          JSONB NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL
 );
@@ -159,5 +180,6 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA warehouse TO dockhand_agent;
-GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exceptions
+GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exceptions,
+    inventory, cycle_counts
     TO dockhand_agent;

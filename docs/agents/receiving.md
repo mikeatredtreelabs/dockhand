@@ -23,7 +23,7 @@ uv run python -m dockhand.agents.receiving --fault get_receipt:down    # always 
 
 ## How it works
 
-An agent is the shared harness plus its own instructions and tools. Starting a run (`investigate`):
+An agent is the shared harness plus its own instructions and tools. Since the inventory agent arrived, the steps below live in [`agents/common.py`](../../src/dockhand/agents/common.py) and every agent runs through them; `receiving.py` holds only the receiving agent's instructions, tool names and task text (see [inventory.md](inventory.md) and decision 0008). Starting a run (`investigate`):
 
 1. **Read the exception** (`load_exception`) through the read-only agent connection.
 2. **Set the run's scope from the exception record**: its 3PL and brand. The model never chooses it.
@@ -78,11 +78,11 @@ The tools log in as `dockhand_agent`, not the all-powerful development user (sec
 flowchart LR
     tools["Agent tools"] --> conn["connect_agent()<br/>read-only session"]
     conn --> role["dockhand_agent user<br/>SELECT only"]
-    role --> ok["brands, products, asns, asn_lines,<br/>receipts, receipt_lines, exceptions"]
-    role -. "no permission" .-> no["inventory, orders, order_lines,<br/>clock; and no writes anywhere"]
+    role --> ok["brands, products, asns, asn_lines,<br/>receipts, receipt_lines, exceptions,<br/>inventory, cycle_counts (inventory agent)"]
+    role -. "no permission" .-> no["orders, order_lines,<br/>clock; and no writes anywhere"]
 ```
 
-The user is created by `schema.sql` on every warehouse reset, with a password for local development only. Tests confirm it cannot write and cannot read `inventory`. Since Phase 2 it can also read (only read) the two knowledge base tables, `knowledge.documents` and `knowledge.chunks`.
+The user is created by `schema.sql` on every warehouse reset, with a password for local development only. Tests confirm it cannot write and cannot read `orders`. Since the inventory agent it can also read `inventory` and `cycle_counts`. Since Phase 2 it can also read (only read) the two knowledge base tables, `knowledge.documents` and `knowledge.chunks`.
 
 ## Demo runs
 

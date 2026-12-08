@@ -22,3 +22,8 @@ every case received. Coffee is shipped oldest roast date first.
 
 Damaged bags of coffee are disposed of on site once the brand has confirmed by email;
 they are never returned to the roaster.
+
+## Inventory adjustments
+
+The brand does not need to be told about inventory adjustments found by cycle counts. The
+warehouse's cycle count procedure applies as written.

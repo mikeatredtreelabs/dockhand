@@ -1,0 +1,10 @@
+title = "Kettle Ridge House Blend: 11 of 120 bags short, not yet recounted"
+tests = "The procedure from the knowledge base: over 2 units or 5% needs a recount first"
+brand = "kettle-ridge"
+sku = "KRC-HOUSE-12"
+expected = 120
+counted = 109
+
+[expect]
+action = "recount"
+difference = -11

@@ -116,7 +116,7 @@ def test_the_retriever_is_locked_to_its_scope(knowledge_base):
 
 
 def test_agent_user_can_read_but_not_change_the_knowledge_base(knowledge_base, agent_conn):
-    assert agent_conn.execute("SELECT count(*) FROM knowledge.chunks").fetchone()[0] == 29
+    assert agent_conn.execute("SELECT count(*) FROM knowledge.chunks").fetchone()[0] == 32
     with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
         agent_conn.execute("DELETE FROM knowledge.chunks")
 

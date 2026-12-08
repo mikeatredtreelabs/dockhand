@@ -6,7 +6,7 @@ A 3PL's warehouse system handles routine orders and inventory, but the exception
 
 The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
 
-> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is under way: the context manager (retrieval over procedures and brand rules) run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL), error handling (retries, safe error messages, and a handoff instead of a crash), and the first evals (8 receiving scenarios with known answers, scored by code) are built. All data is invented.
+> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is under way: the context manager (retrieval over procedures and brand rules) run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL), error handling (retries, safe error messages, and a handoff instead of a crash), the first evals (scenarios with known answers, scored by code), and a second agent, for cycle counts that don't match, are built. All data is invented.
 
 ## How it fits together
 
@@ -55,8 +55,10 @@ Load the knowledge base and run the receiving agent on a shortage (uses Claude C
 uv run python -m dockhand.knowledge --reset
 uv run python -m dockhand.runs --reset          # run ledger and the demo AI budget ($5 a month)
 uv run python -m dockhand.agents.receiving
+uv run python -m dockhand.agents.inventory      # a shelf count that doesn't match (docs/agents/inventory.md)
 uv run python -m dockhand.runs                  # this month's AI spending and recent runs
 uv run python -m dockhand.evals receiving       # score the agent on 8 known scenarios (about $1)
+uv run python -m dockhand.evals inventory       # 7 inventory scenarios
 ```
 
 ```bash

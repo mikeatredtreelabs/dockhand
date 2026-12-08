@@ -32,7 +32,8 @@ def test_every_short_receipt_raises_one_exception_that_matches_it(warehouse_conn
 
     receipts = warehouse_conn.execute("SELECT count(*) FROM receipts").fetchone()[0]
     exceptions = warehouse_conn.execute(
-        "SELECT asn_number, receipt_number, details FROM exceptions ORDER BY exception_number"
+        "SELECT asn_number, receipt_number, details FROM exceptions "
+        "WHERE type = 'receiving_shortage' ORDER BY exception_number"
     ).fetchall()
     assert receipts > 0
     assert len(exceptions) == receipts  # shortage_rate=1.0: every truck is short
@@ -55,7 +56,10 @@ def test_every_short_receipt_raises_one_exception_that_matches_it(warehouse_conn
 def test_no_shortages_when_shortage_rate_is_zero(warehouse_conn):
     WarehouseSimulator(warehouse_conn, seed=7, shortage_rate=0.0, new_asn_rate=1.0).run(24)
 
-    assert warehouse_conn.execute("SELECT count(*) FROM exceptions").fetchone()[0] == 0
+    shortages = warehouse_conn.execute(
+        "SELECT count(*) FROM exceptions WHERE type = 'receiving_shortage'"
+    ).fetchone()[0]
+    assert shortages == 0
 
 
 def test_same_seed_produces_the_same_warehouse(test_database):
@@ -68,8 +72,60 @@ def test_same_seed_produces_the_same_warehouse(test_database):
                 table: conn.execute(
                     sql.SQL("SELECT * FROM {} ORDER BY 1, 2").format(sql.Identifier(table))
                 ).fetchall()
-                for table in ("asn_lines", "receipt_lines", "order_lines", "exceptions")
+                for table in (
+                    "asn_lines",
+                    "receipt_lines",
+                    "order_lines",
+                    "exceptions",
+                    "cycle_counts",
+                )
             }
 
     assert snapshot(42) == snapshot(42)
     assert snapshot(42) != snapshot(43)
+
+
+def test_cycle_counts_raise_an_exception_for_every_shelf_found_short(warehouse_conn):
+    WarehouseSimulator(warehouse_conn, seed=7, count_rate=1.0, count_mismatch_rate=0.5).run(48)
+
+    counts = warehouse_conn.execute("SELECT count(*) FROM cycle_counts").fetchone()[0]
+    rows = warehouse_conn.execute(
+        """
+        SELECT e.details, c.sku, c.location, c.expected_qty, c.counted_qty
+        FROM exceptions e JOIN cycle_counts c ON c.count_number = e.count_number
+        WHERE e.type = 'cycle_count_discrepancy'
+        """
+    ).fetchall()
+    assert counts >= 48
+    assert rows
+    for details, sku, location, expected, counted in rows:
+        (line,) = details
+        assert (line["sku"], line["location"]) == (sku, location)
+        assert line["short_qty"] == expected - counted > 0
+
+
+def test_a_misplaced_case_is_found_on_the_neighbouring_shelf(warehouse_conn):
+    WarehouseSimulator(warehouse_conn, seed=7, count_rate=1.0, count_mismatch_rate=1.0).run(48)
+
+    found = warehouse_conn.execute(
+        """
+        SELECT sku, location, counted_qty, note FROM cycle_counts
+        WHERE expected_qty = 0 AND counted_qty > 0
+        ORDER BY count_number
+        """
+    ).fetchall()
+    assert found
+    case_qty = {product.sku: product.case_qty for product in catalog.PRODUCTS}
+    for sku, _location, counted, note in found:
+        assert counted <= case_qty[sku]
+        assert "not on record" in note
+
+
+def test_adding_counts_did_not_change_the_receiving_history(test_database):
+    def receipts(**options):
+        with connect(test_database) as conn:
+            reset_warehouse(conn, START_TIME)
+            WarehouseSimulator(conn, seed=42, **options).run(48)
+            return conn.execute("SELECT * FROM receipt_lines ORDER BY 1, 2").fetchall()
+
+    assert receipts(count_rate=0.0) == receipts(count_rate=1.0)

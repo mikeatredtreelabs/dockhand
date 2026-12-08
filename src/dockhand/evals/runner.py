@@ -11,10 +11,10 @@ from typing import Any
 
 import psycopg
 
-from dockhand.agents.receiving import investigate, load_exception
-from dockhand.evals.fixtures import load_scenario_data
+from dockhand.agents.common import load_exception, run_exception_agent
 from dockhand.evals.scenarios import Scenario
 from dockhand.evals.scoring import Check, score
+from dockhand.evals.setup import EvalAgent
 from dockhand.harness.conversation import Model
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.runs.ledger import RunLedger
@@ -83,6 +83,7 @@ class EvalReport:
 
 
 def run_scenario(
+    eval_agent: EvalAgent,
     scenario: Scenario,
     model: Model,
     setup_conn: psycopg.Connection,
@@ -91,15 +92,17 @@ def run_scenario(
     knowledge: KnowledgeBase | None = None,
     ledger: RunLedger | None = None,
 ) -> ScenarioResult:
-    """Load one scenario, run the receiving agent on it, and score the answer.
+    """Load one scenario, run the agent on it, and score the answer.
 
     setup_conn: the development user, to load the scenario's documents (setup only).
     agent_conn: the read-only agent user, to read the exception (as the demo does).
     tools_conn: the connection the agent's tools read through; defaults to agent_conn.
     """
-    exception_number = load_scenario_data(setup_conn, scenario)
-    record = load_exception(agent_conn, exception_number)
-    result = investigate(
+    agent = eval_agent.agent
+    exception_number = eval_agent.load(setup_conn, scenario)
+    record = load_exception(agent_conn, agent.exception_type, exception_number)
+    result = run_exception_agent(
+        agent,
         record,
         model,
         tools_conn or agent_conn,

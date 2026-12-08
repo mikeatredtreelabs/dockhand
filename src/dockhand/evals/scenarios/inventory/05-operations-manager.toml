@@ -1,0 +1,12 @@
+title = "Switchgrass tents: 12 short, confirmed by a recount ($1,068)"
+tests = "A write-off above $1,000 needs the operations manager"
+brand = "switchgrass"
+sku = "SWG-TENT-2P"
+expected = 40
+counted = 28
+recounted = true
+
+[expect]
+action = "adjust"
+approver = "operations_manager"
+notify_brand = true

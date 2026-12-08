@@ -21,3 +21,8 @@ Anything with damage is held for the brand to decide.
 
 From March to May, receiving for Switchgrass is prioritised so stock reaches the shelves
 before the camping season.
+
+## Inventory adjustments
+
+Report any inventory write-off worth more than $100 to the brand within one business day,
+with the SKU, the quantity and the value. Smaller adjustments need not be reported.

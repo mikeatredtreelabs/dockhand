@@ -19,3 +19,8 @@ date.
 
 If Barkwell announces a recall, every case of the affected lot numbers is placed on hold
 within two hours and none may ship until the brand releases it.
+
+## Inventory adjustments
+
+Report every inventory write-off to the brand, however small, within one business day,
+with the SKU, the quantity and the value. Barkwell reconciles its stock records weekly.

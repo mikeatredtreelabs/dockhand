@@ -69,6 +69,7 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **One label as the approval gate.** It's simple and visible, and only people with write access can add labels.
 - **The agent may stop and ask.** A comment on the issue is a better outcome than a guess.
 - **Not yet included** (planned for Phase 6): evals that block a merge when agent quality drops, an AI review step, and spec decomposition, meaning one big spec split into several pull requests.
+- **Future idea, not decided: a kanban board.** The owner adds tasks to a board, and an agent picks up the ones marked ready and makes the change, as the factory does today with a labelled spec issue. A board would show what is waiting, being built, in review and done. GitHub Projects (a board over the same issues) is one possible basis; the choice is the owner's. See "Future ideas" in `AGENTS.md`.
 
 ## Setup (one time)
 

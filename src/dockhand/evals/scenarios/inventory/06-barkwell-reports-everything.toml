@@ -1,0 +1,11 @@
+title = "Barkwell chicken kibble: 2 bags short of 160 ($46)"
+tests = "A brand rule from the knowledge base: Barkwell is told about every write-off"
+brand = "barkwell"
+sku = "BWP-KIB-CHK-15"
+expected = 160
+counted = 158
+
+[expect]
+action = "adjust"
+approver = "inventory_lead"
+notify_brand = true

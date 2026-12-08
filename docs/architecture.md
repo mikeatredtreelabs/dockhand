@@ -70,7 +70,10 @@ Everything else:
 | `src/dockhand/runs/` | Dockhand's own `dockhand` schema: each 3PL's AI budget and the append-only ledger of agent runs, written by the `dockhand_recorder` user (see [harness/05-stop-conditions-and-budgets.md](harness/05-stop-conditions-and-budgets.md)) |
 | `src/dockhand/knowledge/` | The knowledge base: the 3PL's procedures and brand rules as embedded chunks in their own `knowledge` schema, the demo documents, and the loader (see [harness/04-context-manager.md](harness/04-context-manager.md)) |
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |
-| `src/dockhand/agents/receiving.py` | The receiving agent: instructions, and a command that runs it on an open exception (see [agents/receiving.md](agents/receiving.md)) |
+| `src/dockhand/tools/inventory.py` | The inventory agent's read-only tools: `get_count_history`, `get_inventory` |
+| `src/dockhand/agents/common.py` | What every agent shares: loading its exception, setting the scope, binding tools and knowledge, the budget, recording the run, the command line |
+| `src/dockhand/agents/receiving.py` | The receiving agent: instructions, tool names and task (see [agents/receiving.md](agents/receiving.md)) |
+| `src/dockhand/agents/inventory.py` | The inventory agent, for cycle counts that don't match (see [agents/inventory.md](agents/inventory.md)) |
 | `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
 | `tests/test_*.py` | Shortage math, simulator, status counts, health check, and each harness component, the knowledge base and the receiving agent |
 | `pyproject.toml` | Dependencies and the Ruff rule list, including the security rules |
@@ -88,7 +91,9 @@ The central idea is "promised versus counted". An **ASN** (advance ship notice) 
 flowchart LR
     threepl["threepls<br/>the 3PL"] --> brands["brands<br/>shortage tolerance,<br/>handling rules"] --> products["products<br/>cost in cents"] --> inventory["inventory<br/>units on the shelf"]
     asn["asns + asn_lines<br/>'we are sending 120'"] -- "counted as" --> receipt["receipts + receipt_lines<br/>'we counted 114'"]
-    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage, open"]
+    receipt -- "if short" --> exc["exceptions<br/>receiving_shortage or<br/>cycle_count_discrepancy, open"]
+    counts["cycle_counts<br/>'shelf A-01-02: expected 240, counted 228'"] -- "if short" --> exc
+    inventory -- "counted as" --> counts
     receipt -- "adds units" --> inventory
     orders["orders + order_lines"] -- "shipping removes units" --> inventory
 ```
@@ -111,7 +116,8 @@ flowchart TD
     exc --> t2["Step 2: Ship open orders that have enough stock"]
     t2 --> t3["Step 3: Maybe a new ASN: 40% chance,<br/>arrives in 1 to 6 hours"]
     t3 --> t4["Step 4: Zero to three new customer orders"]
-    t4 --> clock["Move the clock forward one hour"]
+    t4 --> t5["Step 5: Maybe count a shelf: 30% chance,<br/>15% of counts don't match"]
+    t5 --> clock["Move the clock forward one hour"]
     clock --> done(["Commit: the whole hour is saved at once"])
 ```
 

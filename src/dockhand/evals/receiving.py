@@ -1,0 +1,118 @@
+"""Receiving evals: check a receiving scenario, and load it into the warehouse tables.
+
+A receiving scenario's situation is one ASN and what was counted against it:
+
+    asn_brand = "switchgrass"        # optional: the ASN belongs to another brand
+    supplier = "..."                 # optional: the ASN's supplier name
+
+    [[lines]]                        # one per SKU on the ASN
+    sku = "KRC-DECAF-12"
+    expected = 60
+    received = 57
+
+Its answer key may also list the SKUs a correct answer must report as short:
+
+    [[expect.short]]
+    sku = "KRC-DECAF-12"
+    units_short = 3
+    above_tolerance = true
+"""
+
+from datetime import timedelta
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from dockhand.evals.scenarios import BRANDS, PRODUCTS, Scenario
+from dockhand.evals.setup import START_TIME
+from dockhand.warehouse import catalog
+from dockhand.warehouse.db import reset_warehouse
+
+
+def check(scenario: Scenario) -> None:
+    """Refuse a scenario with a mistake in its situation, before any model call."""
+    situation = scenario.situation
+    asn_brand = situation.get("asn_brand", scenario.brand)
+    if asn_brand not in BRANDS:
+        raise ValueError(f"unknown brand {asn_brand!r}")
+    if not situation.get("lines"):
+        raise ValueError("a receiving scenario needs at least one [[lines]] entry")
+    for line in situation["lines"]:
+        product = PRODUCTS.get(line["sku"])
+        if product is None or product.brand_id != asn_brand:
+            raise ValueError(f"SKU {line['sku']!r} is not a {asn_brand} product")
+        if line["expected"] <= 0 or line["received"] < 0:
+            raise ValueError(f"SKU {line['sku']!r}: quantities must be positive")
+    for item in scenario.expect.get("short", []):
+        if {"sku", "units_short", "above_tolerance"} - set(item):
+            raise ValueError("each [[expect.short]] needs sku, units_short and above_tolerance")
+
+
+def load(conn: psycopg.Connection, scenario: Scenario) -> str:
+    """Reset the warehouse and add the scenario's ASN, receipt and exception.
+
+    Returns the exception number. Setup, so it runs as the development user.
+    """
+    situation = scenario.situation
+    asn_brand = situation.get("asn_brand", scenario.brand)
+    supplier = situation.get("supplier", BRANDS[asn_brand].suppliers[0])
+    reset_warehouse(conn, START_TIME)
+    created, arrived = START_TIME, START_TIME + timedelta(hours=8)
+    with conn.transaction():
+        asn_number = conn.execute(
+            """
+            INSERT INTO asns (threepl_id, brand_id, supplier, created_at, expected_at, status)
+            VALUES (%s, %s, %s, %s, %s, 'received')
+            RETURNING asn_number
+            """,
+            (catalog.THREEPL_ID, asn_brand, supplier, created, arrived),
+        ).fetchone()[0]
+        receipt_number = conn.execute(
+            """
+            INSERT INTO receipts (threepl_id, brand_id, asn_number, received_at)
+            VALUES (%s, %s, %s, %s)
+            RETURNING receipt_number
+            """,
+            (catalog.THREEPL_ID, asn_brand, asn_number, arrived),
+        ).fetchone()[0]
+        for line in situation["lines"]:
+            conn.execute(
+                "INSERT INTO asn_lines (asn_number, sku, expected_qty) VALUES (%s, %s, %s)",
+                (asn_number, line["sku"], line["expected"]),
+            )
+            conn.execute(
+                "INSERT INTO receipt_lines (receipt_number, sku, received_qty) VALUES (%s, %s, %s)",
+                (receipt_number, line["sku"], line["received"]),
+            )
+
+        # The exception the warehouse system raised, with one entry per short line, the
+        # same shape the simulator writes. Its brand is the run's scope, which in one
+        # scenario deliberately differs from the ASN's brand.
+        details = [
+            {
+                "sku": line["sku"],
+                "expected_qty": line["expected"],
+                "received_qty": line["received"],
+                "short_qty": line["expected"] - line["received"],
+                "short_value_cents": (line["expected"] - line["received"])
+                * PRODUCTS[line["sku"]].unit_cost_cents,
+            }
+            for line in situation["lines"]
+            if line["received"] < line["expected"]
+        ]
+        return conn.execute(
+            """
+            INSERT INTO exceptions (threepl_id, brand_id, type, status, asn_number,
+                                    receipt_number, details, created_at)
+            VALUES (%s, %s, 'receiving_shortage', 'open', %s, %s, %s, %s)
+            RETURNING exception_number
+            """,
+            (
+                catalog.THREEPL_ID,
+                scenario.brand,
+                asn_number,
+                receipt_number,
+                Jsonb(details),
+                arrived,
+            ),
+        ).fetchone()[0]

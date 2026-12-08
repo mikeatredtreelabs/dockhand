@@ -99,12 +99,14 @@ def test_agent_user_cannot_write(agent_conn):
 
 def test_agent_user_cannot_read_tables_it_does_not_need(agent_conn):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        agent_conn.execute("SELECT * FROM inventory")
+        # Orders are for the fulfillment agent; no tool reads them yet
+        agent_conn.execute("SELECT * FROM orders")
 
 
 def test_load_exception_finds_the_oldest_open_shortage(busy_warehouse, agent_conn):
     oldest = busy_warehouse.execute(
-        "SELECT exception_number FROM exceptions ORDER BY created_at, exception_number LIMIT 1"
+        "SELECT exception_number FROM exceptions WHERE type = 'receiving_shortage' "
+        "ORDER BY created_at, exception_number LIMIT 1"
     ).fetchone()[0]
 
     assert load_exception(agent_conn, None).exception_number == oldest
