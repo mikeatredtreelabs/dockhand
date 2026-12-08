@@ -27,7 +27,8 @@ Two components shape each turn:
   unusable model reply gets one repair turn. Tools failing again and again, or a model that
   cannot be reached, stop the run with a handoff, so the run is still recorded.
 
-Later components hook in here: permission checks before each tool call (7) and the event
+Before each tool call, the permission hook (component 7) decides whether it may run.
+Later components hook in here too: the event
 stream (8).
 """
 
@@ -53,6 +54,7 @@ from dockhand.harness.conversation import (
     UserMessage,
 )
 from dockhand.harness.errors import REPAIR_NOTE, ErrorPolicy, run_tool
+from dockhand.harness.permissions import Decision, PermissionHook, load_policy
 
 # The conversation types moved to conversation.py; these names are re-exported so existing
 # imports from dockhand.harness.loop keep working.
@@ -109,6 +111,7 @@ class RunResult:
     tokens: int = 0
     cost_usd: float = 0.0
     seconds: float = 0.0
+    decisions: list[Decision] = field(default_factory=list)  # component 7, one per tool call
 
 
 def run_agent(
@@ -119,6 +122,7 @@ def run_agent(
     context: ContextManager | None = None,
     budget: Budget | None = None,
     errors: ErrorPolicy | None = None,
+    permissions: PermissionHook | None = None,
 ) -> RunResult:
     """Run one agent from a task to a final answer, or until a limit stops it.
 
@@ -128,10 +132,13 @@ def run_agent(
         no knowledge and only trims if the conversation outgrows the default budget.
     budget: the run's limits (component 5). The default uses the demo limits.
     errors: how hard to try before giving up on a failure (component 6).
+    permissions: the permission hooks (component 7). The default applies the default
+        policy with every action switched off. There is no way to run without a policy.
     """
     context = context or ContextManager()
     budget = budget or Budget()
     errors = errors or ErrorPolicy()
+    permissions = permissions or PermissionHook(load_policy())
     failures_in_row = 0  # tool error results since the last success
     repairs_left = errors.repair_attempts
     tools_by_name = {tool.name: tool for tool in tools}
@@ -161,6 +168,7 @@ def run_agent(
             tokens=budget.tokens,
             cost_usd=budget.cost_usd,
             seconds=budget.seconds_used,
+            decisions=list(permissions.decisions),
         )
 
     while True:
@@ -228,8 +236,15 @@ def run_agent(
             # That call used up a limit; the tool is not run, since nothing would follow it
             return finish()
 
-        # Component 6: run the tool. Failures come back as error results, never exceptions.
-        result = run_tool(action, tools_by_name, errors, seconds_left=lambda: budget.seconds_left)
+        # Component 7: the pre-tool hook decides before any tool code runs. A blocked or
+        # held call gets the hook's message instead of running.
+        result = permissions.before_tool(action, tools_by_name.get(action.tool))
+        if result is None:
+            # Component 6: run the tool. Failures come back as error results, never exceptions.
+            result = run_tool(
+                action, tools_by_name, errors, seconds_left=lambda: budget.seconds_left
+            )
+            permissions.after_tool(action, result)
         conversation.append(result)
         failures_in_row = failures_in_row + 1 if result.is_error else 0
         if failures_in_row >= errors.max_tool_failures_in_row:

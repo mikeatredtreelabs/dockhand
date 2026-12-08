@@ -87,6 +87,8 @@ class Tool:
     input). `run` takes the model's input and returns text. If the input is not acceptable,
     `run` raises ToolInputError and the model is told why. The tool system (component 3,
     tools.py) builds these from tool specs, with validation and the run's scope built in.
+    `check`, when given, returns the input's problems without running anything, so the
+    permission hook (component 7) only ever judges well-formed requests.
     """
 
     name: str
@@ -95,6 +97,7 @@ class Tool:
     input_schema: dict[str, Any] = field(
         default_factory=lambda: {"type": "object", "properties": {}}
     )
+    check: Callable[[dict[str, Any]], list[str]] | None = None
 
 
 class ToolInputError(Exception):

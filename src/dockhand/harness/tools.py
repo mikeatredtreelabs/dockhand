@@ -148,10 +148,14 @@ def format_result(result: Any) -> str:
 
 
 def _bind_one(spec: ToolSpec, scope: RunScope) -> Tool:
+    def check(tool_input: dict[str, Any]) -> list[str]:
+        return validate_input(spec.fields, tool_input)
+
     def run(tool_input: dict[str, Any]) -> str:
-        problems = validate_input(spec.fields, tool_input)
+        # Checked again here, whatever ran before: bad input never reaches the function
+        problems = check(tool_input)
         if problems:
             raise ToolInputError("; ".join(problems))
         return format_result(spec.handler(scope, tool_input))
 
-    return Tool(spec.name, spec.description, run, spec.input_schema())
+    return Tool(spec.name, spec.description, run, spec.input_schema(), check)

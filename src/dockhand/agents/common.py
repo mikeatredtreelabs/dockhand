@@ -29,6 +29,7 @@ from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.faults import FAULTS, Fault, inject_fault
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
 from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.permissions import PermissionHook, Settings, load_policy
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
 from dockhand.runs.ledger import RunLedger
@@ -145,7 +146,18 @@ def run_exception_agent(
 
     started_at = datetime.now(UTC)
     task = agent.describe_task(record)
-    result = run_agent(model, agent.instructions, task, tools, context=context, budget=budget)
+    # Component 7: every tool call is checked against the policy file before it runs. This
+    # 3PL's settings switch no actions on yet, and every current tool is read-only.
+    permissions = PermissionHook(load_policy(), Settings())
+    result = run_agent(
+        model,
+        agent.instructions,
+        task,
+        tools,
+        context=context,
+        budget=budget,
+        permissions=permissions,
+    )
     if ledger:
         ledger.record(
             result,
@@ -219,6 +231,15 @@ def print_result(result: RunResult) -> None:
             print(f"-> {entry.tool} {json.dumps(entry.input)}")
         elif isinstance(entry, ToolResult) and entry.is_error:
             print(f"   ! {entry.output}")
+
+    print("\nPermission decisions (policy file, component 7):")
+    for decision in result.decisions:
+        ran = ""
+        if decision.tool_failed is not None:
+            ran = " - failed" if decision.tool_failed else " - ran"
+        print(f"   {decision.tool}: {decision.outcome} ({decision.rule}){ran}")
+    if not result.decisions:
+        print("   none (no tool was called)")
 
     print("\nContext per turn (estimated tokens):")
     for report in result.context_reports:

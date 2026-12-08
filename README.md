@@ -6,7 +6,7 @@ A 3PL's warehouse system handles routine orders and inventory, but the exception
 
 The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
 
-> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is under way: the context manager (retrieval over procedures and brand rules) run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL), error handling (retries, safe error messages, and a handoff instead of a crash), the first evals (scenarios with known answers, scored by code), and two more agents, for cycle counts that don't match and for short picks, are built. All data is invented.
+> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is done: the context manager (retrieval over procedures and brand rules), run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL), error handling (retries, safe error messages, and a handoff instead of a crash), the first evals (scenarios with known answers, scored by code), and two more agents, for cycle counts that don't match and for short picks. Phase 3 is under way: a policy file gives every tool a permission tier, and the harness checks every tool call against it before it runs. All data is invented.
 
 ## How it fits together
 

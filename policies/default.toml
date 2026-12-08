@@ -1,0 +1,66 @@
+# Dockhand's default permission policy (component 7).
+#
+# Every tool an agent can call is listed here with its permission tier and the reason for
+# it. The harness checks this file before every tool call, in code; nothing depends on the
+# model following it. A tool that is not listed is forbidden, so a new tool cannot run until
+# someone decides its tier here.
+#
+# The four tiers:
+#   read               always allowed, within the run's 3PL and brand
+#   act_within_limits  runs on its own if the 3PL has switched it on and it is under the
+#                      3PL's limit (a dollar value set in the 3PL's settings); otherwise a
+#                      person must approve it
+#   act_with_approval  never runs on its own; a person must approve it
+#   forbidden          never runs
+#
+# The policy belongs to the business: changing a tier is an edit here, not a code change.
+# The numbers (limits, which actions are on) belong to each 3PL's settings, so the same
+# policy serves every 3PL.
+
+version = 1
+
+# --- Receiving agent ---------------------------------------------------------------------
+
+[tools.get_asn]
+tier = "read"
+reason = "Looks up what a supplier said it was sending. Changes nothing."
+
+[tools.get_receipt]
+tier = "read"
+reason = "Looks up what the warehouse counted when a truck arrived. Changes nothing."
+
+[tools.get_brand_rules]
+tier = "read"
+reason = "Looks up the run's own brand's rules. Changes nothing."
+
+# --- Inventory agent ---------------------------------------------------------------------
+
+[tools.get_count_history]
+tier = "read"
+reason = "Looks up earlier shelf counts of a product. Changes nothing."
+
+[tools.get_inventory]
+tier = "read"
+reason = "Looks up a product's cost, case size and where the system believes it is. Changes nothing."
+
+# --- Fulfillment agent -------------------------------------------------------------------
+
+[tools.get_order]
+tier = "read"
+reason = "Looks up an order and the picker's report, without the customer's name. Changes nothing."
+
+[tools.find_alternate_stock]
+tier = "read"
+reason = "Looks up other shelves and incoming trucks for a product. Changes nothing."
+
+# --- Never, for any agent ----------------------------------------------------------------
+# No such tools exist. The rules record the intent: if one were ever written, it could not
+# run, whatever the model asked.
+
+[tools.delete_records]
+tier = "forbidden"
+reason = "Warehouse and audit records are never deleted by an agent."
+
+[tools.change_permissions]
+tier = "forbidden"
+reason = "Who may do what is decided by people, never by an agent."

@@ -65,7 +65,7 @@ flowchart LR
 - **Bad input goes back to the model as an error.** Crashing the run would waste the investigation; the model can usually fix its input. This needed one small addition to the loop: it catches `ToolInputError` (component 1 doc).
 - **Validation is in code, not in the prompt.** The schema is shown to the model so it can get the input right, but nothing depends on it doing so.
 - **Results are JSON with sorted keys.** The same data always gives the same text, which keeps tests and later evals repeatable.
-- **What this does not do yet.** It does not check whether a tool is *allowed* (permission tiers, component 7). Errors inside a handler, such as the database being down, are handled by component 6 (`06-error-handling.md`). Scope is enforced by each handler's queries, and later also by the database itself (row-level security, Phase 5).
+- **What this does not do.** It does not check whether a tool is *allowed*: that is the permission hook (component 7, `07-hooks-and-permissions.md`), which runs a tool's input check (`Tool.check`) first, so a value is only measured from valid input. Errors inside a handler, such as the database being down, are handled by component 6 (`06-error-handling.md`). Scope is enforced by each handler's queries, and later also by the database itself (row-level security, Phase 5).
 
 ## In short
 
