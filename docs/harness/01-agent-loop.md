@@ -17,7 +17,7 @@ In Dockhand every exception becomes a run of this loop. For a receiving shortage
 3. The model replies with one action:
    - `FinalAnswer`: the run is done. Return the answer.
    - `ToolCall`: a request to run a tool with some input.
-4. For a tool call, look the tool up by name and run it. If no tool has that name, nothing runs and the result says so, marked as an error, so the model can correct itself.
+4. For a tool call, look the tool up by name and run it. If no tool has that name, nothing runs and the result says so, marked as an error, so the model can correct itself. If the tool refuses the input (`ToolInputError`, raised by the tool system's validation, component 3), the result is `Invalid input: ...`, also marked as an error.
 5. Add the model's request and the tool's result to the conversation. Go back to step 2.
 6. If the model has not finished after `max_turns` turns, stop with status `max_turns` and no answer.
 
@@ -62,7 +62,8 @@ sequenceDiagram
 | `ToolCall` | The model asking for a tool. Only a request until the loop acts on it |
 | `ToolResult` | What the tool returned, or why it could not run (`is_error`) |
 | `FinalAnswer` | The model saying it is done |
-| `Tool` | A name and description the model sees, and the function the loop runs |
+| `Tool` | A name, description and input schema the model sees, and the function the loop runs. Built by the tool system (component 3) |
+| `ToolInputError` | Raised by a tool to refuse the model's input; the loop sends the reason back as an error result |
 | `Model` | Anything with `next_action(system, conversation, tools)` that returns a `ToolCall` or `FinalAnswer` |
 | `RunResult` | How the run ended (`completed` or `max_turns`), the answer, the number of turns, and the full conversation |
 
@@ -74,7 +75,7 @@ sequenceDiagram
 - **The model suggests, the loop decides.** A `ToolCall` is data. Nothing runs unless the loop finds a matching tool. Later components check each call before it runs: input validation (3) and permission tiers (7).
 - **One action per turn.** Each reply is either one tool request or a final answer. Some APIs allow several tool calls at once, which is faster but harder to follow and to govern. One at a time is enough for exception work.
 - **A simple turn cap now.** `max_turns` (default 10) stops a confused model from looping forever. Component 5 replaces it with turn, token and dollar budgets.
-- **Known gaps, filled by later components.** A tool that raises an exception currently stops the run (component 6 feeds failures back to the model). Nothing is recorded yet beyond the returned conversation (component 8). Runs cannot pause and resume (component 9).
+- **Known gaps, filled by later components.** A refused input (`ToolInputError`) goes back to the model, but any other exception from a tool currently stops the run (component 6 feeds failures back to the model). Nothing is recorded yet beyond the returned conversation (component 8). Runs cannot pause and resume (component 9).
 
 ## In short
 

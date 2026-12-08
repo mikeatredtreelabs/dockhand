@@ -171,7 +171,10 @@ class ClaudeCodeModel:
 
 def system_prompt(agent_instructions: str, tools: list[Tool]) -> str:
     """The agent's instructions, then how to reply, then the tools it may use."""
-    tool_lines = [f"- {tool.name}: {tool.description}" for tool in tools] or ["- (none)"]
+    tool_lines = [
+        f"- {tool.name}: {tool.description}\n  Input schema: {json.dumps(tool.input_schema)}"
+        for tool in tools
+    ] or ["- (none)"]
     return f"{agent_instructions}\n\n{PROTOCOL}" + "\n".join(tool_lines)
 
 

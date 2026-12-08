@@ -45,8 +45,8 @@ flowchart TD
 | # | Layer | What it enforces | Status |
 |---|---|---|---|
 | 1 | Sign-in and roles | Every person is authenticated; roles decide who can see, approve or administer | Planned, Phase 5 |
-| 2 | Run scope | Every agent run belongs to exactly one 3PL and, where relevant, one brand. Tools get this scope from the harness, never from the model's arguments | Planned, Phase 1 |
-| 3 | Input validation | Tool arguments must match the tool's input schema (allowed fields, types and ranges) before the tool runs | Planned, Phase 1 |
+| 2 | Run scope | Every agent run belongs to exactly one 3PL and, where relevant, one brand. Tools get this scope from the harness, never from the model's arguments | **Built** in the tool system: handlers receive `RunScope` from the harness, and a tool cannot declare `threepl_id` or `brand_id` as inputs (see `harness/03-tool-system.md`) |
+| 3 | Input validation | Tool arguments must match the tool's input schema (allowed fields, types and ranges) before the tool runs | **Built**: required fields, no extra fields, types, maximum length and format are checked before a handler runs; refused input goes back to the model as an error |
 | 4 | Permission tiers | Read, act within limits, act with approval, forbidden. Driven by a policy file plus each 3PL's limits; unknown tools are forbidden | Planned, Phase 3 |
 | 5a | Parameterized queries | Values are always sent separately from SQL text, so they can never run as commands | **Built.** Ruff rule S608 fails CI on SQL built from strings |
 | 5b | Least-privilege database users | The app and agent tools log in as users that can only touch the tables they need, and cannot drop or alter tables | Planned, Phase 1 |
