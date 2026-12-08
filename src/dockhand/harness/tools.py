@@ -28,7 +28,9 @@ from dockhand.harness.conversation import Tool, ToolInputError
 FieldType = Literal["string", "integer", "number", "boolean"]
 
 # Input names a tool may never take from the model, because the harness supplies them
-SCOPE_FIELDS = frozenset({"threepl_id", "brand_id", "exception_number", "approval_number"})
+SCOPE_FIELDS = frozenset(
+    {"threepl_id", "brand_id", "exception_number", "approval_number", "message_number"}
+)
 
 # Python types that count as each field type. bool is excluded from the number types,
 # because in Python True is also the integer 1.
@@ -53,6 +55,9 @@ class RunScope:
     # Set only when a person's approval runs a held call (python -m dockhand.approvals), so
     # what the tool records shows the approval it ran under.
     approval_number: str | None = None
+    # The message the supervisor is routing (component 10), so its routing tools can only
+    # record a route for that message.
+    message_number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +84,7 @@ class ToolSpec:
     description: str
     fields: list[Field]
     handler: Handler
+    ends_run: bool = False  # a successful call finishes the run (a hand-off, component 10)
 
     def input_schema(self) -> dict[str, Any]:
         """The accepted input as JSON Schema, the format models and APIs expect."""
@@ -165,4 +171,4 @@ def _bind_one(spec: ToolSpec, scope: RunScope) -> Tool:
             raise ToolInputError("; ".join(problems))
         return format_result(spec.handler(scope, tool_input))
 
-    return Tool(spec.name, spec.description, run, spec.input_schema(), check)
+    return Tool(spec.name, spec.description, run, spec.input_schema(), check, spec.ends_run)

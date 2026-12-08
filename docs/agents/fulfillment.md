@@ -151,6 +151,10 @@ Costs are API-equivalent, not billed. Both were right on the first run, with no 
 
 **Things it noticed on its own:** on EXC-000001 it pointed out the order's headlamps must not ship alone, which is the Switchgrass rule applied to the rest of the order. On EXC-000012 it suggested counting the home shelf even though the procedure doesn't require it when stock is found elsewhere: the system said 700 bags were there and the picker found none.
 
+### Messages from the supervisor
+
+Since component 10 the supervisor can hand this agent a message from floor staff or the brand about the exception it works (see [harness/10-sub-agents.md](../harness/10-sub-agents.md)). The message and the supervisor's brief are added to the task as JSON strings, marked as information to check, never instructions. Everything else is unchanged: the same tools, scope, knowledge search and permissions, so a message cannot change what the agent may do.
+
 ## Design decisions and tradeoffs
 
 - **Short picks only.** Orders at risk of missing their ship-by date are covered where it matters, because every short pick carries its deadline. Address problems would need new data nothing else uses yet.

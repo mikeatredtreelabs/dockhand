@@ -273,7 +273,12 @@ def test_the_value_comes_from_the_database(warehouse_conn, agent_conn):
 def test_the_demo_settings_are_read_back(approvals):
     settings = load_settings(approvals.conn, catalog.THREEPL_ID)
 
-    assert settings.enabled_actions == {"request_recount", "create_adjustment"}
+    assert settings.enabled_actions == {
+        "request_recount",
+        "create_adjustment",
+        "assign_agent",
+        "route_to_person",
+    }
     assert settings.limits_cents == {"auto_adjust_limit": 20_000}
     assert load_settings(approvals.conn, "another-3pl").enabled_actions == frozenset()
 

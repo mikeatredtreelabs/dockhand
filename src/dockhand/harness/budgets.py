@@ -50,6 +50,8 @@ StopReason = Literal[
     "awaiting_approval",  # paused: a tool call is waiting for a person's decision
     "interrupted",  # resumed after a crash that hit while an action was running
     "crashed",  # the program died partway; recorded when the run is resumed
+    # Sub-agents (component 10)
+    "handed_off",  # the agent handed the work to another agent or a person, which ends it
 ]
 
 # What the loop should do before the next turn

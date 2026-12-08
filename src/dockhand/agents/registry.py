@@ -1,0 +1,20 @@
+"""The specialist agents, by name and by the kind of exception each one handles.
+
+Used wherever the harness has to pick an agent from a name it was given: carrying on a
+saved run (agents/resume.py), and checking a supervisor's hand-off (tools/routing.py), where
+the specialist must be the one for the exception's type, whatever the model asked for.
+"""
+
+from dockhand.agents.common import AgentDefinition
+from dockhand.agents.fulfillment import FULFILLMENT
+from dockhand.agents.inventory import INVENTORY
+from dockhand.agents.receiving import RECEIVING
+
+SPECIALISTS: dict[str, AgentDefinition] = {
+    agent.name: agent for agent in (RECEIVING, INVENTORY, FULFILLMENT)
+}
+
+# Each kind of exception has exactly one specialist
+BY_EXCEPTION_TYPE: dict[str, AgentDefinition] = {
+    agent.exception_type: agent for agent in SPECIALISTS.values()
+}

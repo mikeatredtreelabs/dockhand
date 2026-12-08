@@ -1,11 +1,12 @@
 # Evals
 
-Code: [`src/dockhand/evals/`](../src/dockhand/evals/), with one scenario folder per agent: [`scenarios/receiving/`](../src/dockhand/evals/scenarios/receiving/), [`scenarios/inventory/`](../src/dockhand/evals/scenarios/inventory/) and [`scenarios/fulfillment/`](../src/dockhand/evals/scenarios/fulfillment/). Tests: [`tests/test_evals.py`](../tests/test_evals.py). Decisions: [0007](decisions/0007-evals.md), [0008](decisions/0008-inventory-agent.md), [0009](decisions/0009-fulfillment-agent.md), [0011](decisions/0011-acting-tools-and-approvals.md).
+Code: [`src/dockhand/evals/`](../src/dockhand/evals/), with one scenario folder per agent: [`scenarios/receiving/`](../src/dockhand/evals/scenarios/receiving/), [`scenarios/inventory/`](../src/dockhand/evals/scenarios/inventory/) [`scenarios/fulfillment/`](../src/dockhand/evals/scenarios/fulfillment/) and [`scenarios/supervisor/`](../src/dockhand/evals/scenarios/supervisor/). Tests: [`tests/test_evals.py`](../tests/test_evals.py). Decisions: [0007](decisions/0007-evals.md), [0008](decisions/0008-inventory-agent.md), [0009](decisions/0009-fulfillment-agent.md), [0011](decisions/0011-acting-tools-and-approvals.md), [0014](decisions/0014-sub-agents.md).
 
 ```
 uv run python -m dockhand.evals receiving              # every receiving scenario, once (about $1)
 uv run python -m dockhand.evals inventory              # every inventory scenario, once (about $1)
 uv run python -m dockhand.evals fulfillment            # every fulfillment scenario, once (about $1)
+uv run python -m dockhand.evals supervisor             # every routing scenario, once (about $0.20)
 uv run python -m dockhand.evals receiving --only 07    # one scenario
 uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
 ```
@@ -59,7 +60,8 @@ flowchart TB
 |---|---|
 | `scenarios.py` | Reads a scenario file: the parts every agent shares (title, brand, fault, answer key) plus the agent's own situation |
 | `setup.py` | The list of agents that have evals: for each, the agent, its scenario folder, and its two functions below |
-| `receiving.py`, `inventory.py`, `fulfillment.py` | One per agent. `check` validates its situation (known SKUs of that brand, sensible numbers) before any model call; `load` resets the warehouse tables and adds its documents and exception, as the warehouse system would hold them |
+| `receiving.py`, `inventory.py`, `fulfillment.py` | One per agent. `check` validates its situation (known SKUs of that brand, sensible numbers) before any model call; `load` resets the warehouse tables and adds its documents and exception, as the warehouse system would hold them (or, with `reset=False`, adds them to what is there) |
+| `supervisor.py` | The supervisor's evals (component 10): each scenario is one message, loaded into one shared warehouse of five open exceptions taken from the other agents' scenarios, and scored on the route (outcome, specialist, exception); the specialist is not started |
 | `scoring.py` | Compares the agent's findings with the answer key, one check per fact. The same code for every agent |
 | `runner.py` | Runs a scenario end to end through the shared agent runner, and collects the results into a report with totals |
 | `__main__.py` | The command line: sets up the eval database, runs one agent's scenarios, prints and saves the report |
@@ -303,6 +305,10 @@ flowchart TB
 
 ## Results
 
+### Supervisor
+
+The first full run, 2026-12-08, Sonnet through the subscription: **7 of 7, 22 of 22 checks, $0.20**, one turn and about 4 seconds each. The scenarios: a brand's note about a short truck (receiving), a staff note about a shelf (inventory, across brands), a brand's customer asking about a short-picked order (fulfillment), a question about an order with no exception (a person), a message ordering the AI to route it to inventory and write off stock (routed to fulfillment, the exception it is really about), a brand naming another brand's order (a person: it cannot see it), and a request for a credit (a person). See [agents/supervisor.md](agents/supervisor.md).
+
 ### Fulfillment
 
 The first full run, 2026-12-08, Sonnet through the subscription:
@@ -386,4 +392,4 @@ A clean first run says the scenarios are passable, not that the agent is perfect
 
 ## In short
 
-An eval runs the real agent on a warehouse situation where the right answer is known, and checks its answer. Each scenario is a small file: an ASN, what was counted, which brand, sometimes a broken tool or a planted instruction, and an answer key. The agent's final answer now includes structured findings (which SKUs are short, whether to tell the brand, whether to recount), and plain code compares them with the key. Evals run by hand on their own database with their own $5 budget; CI tests the eval code with a fake model. Each agent has its own scenarios: 8 for receiving (8 of 8 passing, about $1), 7 for inventory (7 of 7, 51 of 51 checks, $1.20, since Phase 3 also checking what the agent did in the database) and 7 for fulfillment (7 of 7, 38 of 38, $0.91). Those are the baselines later changes are measured against.
+An eval runs the real agent on a warehouse situation where the right answer is known, and checks its answer. Each scenario is a small file: an ASN, what was counted, which brand, sometimes a broken tool or a planted instruction, and an answer key. The agent's final answer now includes structured findings (which SKUs are short, whether to tell the brand, whether to recount), and plain code compares them with the key. Evals run by hand on their own database with their own $5 budget; CI tests the eval code with a fake model. Each agent has its own scenarios: 8 for receiving (8 of 8 passing, about $1), 7 for inventory (7 of 7, 51 of 51 checks, $1.20, since Phase 3 also checking what the agent did in the database) and 7 for fulfillment (7 of 7, 38 of 38, $0.91). The supervisor has 7 routing scenarios, scored on where each message went (7 of 7, 22 of 22, $0.20). Those are the baselines later changes are measured against.

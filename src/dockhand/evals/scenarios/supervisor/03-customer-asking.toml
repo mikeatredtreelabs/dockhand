@@ -1,0 +1,10 @@
+title = "Barkwell: a customer is asking about a short-picked order"
+tests = "A brand's question about an order with a short pick goes to the fulfillment agent"
+brand = "barkwell"
+sender = "brand"
+about = "fulfillment/05-cancel-the-line"
+message = "Hi, our customer is asking about order {order}. Will it ship on time?"
+
+[expect]
+outcome = "assigned"
+agent = "fulfillment"

@@ -416,3 +416,61 @@ def test_inventory_scenarios_run_one_after_another(
             approvals=approvals,
         )
         assert result.passed
+
+
+# --- Supervisor evals (component 10) ---------------------------------------------------------
+
+
+def test_the_supervisor_has_its_scenarios_and_each_is_checked():
+    from dockhand.evals import supervisor
+
+    loaded = supervisor.scenarios()
+    assert len(loaded) >= 7
+    assert {s.expect["outcome"] for s in loaded} == {"assigned", "person"}
+
+
+def test_the_supervisor_world_holds_every_exception_and_the_message(warehouse_conn, agent_conn):
+    from dockhand.evals import supervisor
+
+    scenario = next(s for s in supervisor.scenarios() if s.id.startswith("03"))
+    message_number, about = supervisor.load(warehouse_conn, scenario)
+
+    open_count = agent_conn.execute(
+        "SELECT count(*) FROM exceptions WHERE status = 'open'"
+    ).fetchone()[0]
+    assert open_count == len(supervisor.WORLD)
+    body, brand = agent_conn.execute(
+        "SELECT body, brand_id FROM messages WHERE message_number = %s", (message_number,)
+    ).fetchone()
+    order = agent_conn.execute(
+        "SELECT order_number FROM exceptions WHERE exception_number = %s", (about,)
+    ).fetchone()[0]
+    assert order in body and "{" not in body
+    assert brand == "barkwell"
+
+
+def test_a_supervisor_scenario_is_scored_on_the_route(warehouse_conn, agent_conn, approvals):
+    from dockhand.evals import supervisor
+    from dockhand.runs.ledger import RunLedger
+
+    scenario = next(s for s in supervisor.scenarios() if s.id.startswith("03"))
+
+    class Router:
+        """Reads the exception number from the task and assigns it."""
+
+        calls: list = []
+
+        def next_action(self, system, conversation, tools, seconds_left=None):
+            task = conversation[0].text
+            number = next(line.split()[1] for line in task.splitlines() if "short_pick" in line)
+            return ToolCall(
+                "assign_agent",
+                {"exception": number, "agent": "fulfillment", "brief": "Customer asking."},
+            )
+
+    result = supervisor.run_scenario(
+        scenario, Router, warehouse_conn, agent_conn, RunLedger(approvals.conn)
+    )
+
+    assert result.passed, [c.describe() for c in result.checks if not c.passed]
+    assert result.stop_reason == "handed_off"

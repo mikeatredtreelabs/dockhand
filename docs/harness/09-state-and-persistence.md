@@ -122,6 +122,7 @@ ADJ-000003 took the shelf from 509 to 489, and the final answer said the adjustm
 - **Crash recovery by command, not automatic** (decision 0013). A person sees the stuck run and decides. Automatic restarts can come with hosting, when there is a background worker to run them.
 - **Never redo an interrupted action.** Doing it twice is worse than asking a person.
 - **Scope checked again on resume.** A checkpoint is trusted harness data, written only by the recorder user, but the 3PL and brand are still worked out from the exception record and must match, and an approval must match its run.
+- **The supervisor's routing runs have no checkpoint** (component 10). A routing run is one or two turns; after a crash, routing the message again is simpler, and only one route per message can ever be recorded.
 - **Without a checkpoint function, a held call is only described to the model**, as in Phase 3. Tests that don't use the database work as before.
 
 ## In short

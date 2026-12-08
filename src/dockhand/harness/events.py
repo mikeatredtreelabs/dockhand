@@ -41,6 +41,9 @@ EventKind = Literal[
     "run_paused",  # component 9: waiting for a person's decision
     "run_resumed",  # component 9: carried on after a decision or a crash
     "run_ended",
+    "message_routed",  # component 10: the harness sent the message to a person
+    "handed_off",  # component 10: the specialist's run that took the message
+    "handoff_refused",  # component 10: the chosen exception failed the second check
 ]
 
 # The most characters of a tool's result an event keeps (decision 0012). Enough for every

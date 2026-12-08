@@ -48,15 +48,16 @@ def check(scenario: Scenario) -> None:
             raise ValueError("each [[expect.short]] needs sku, units_short and above_tolerance")
 
 
-def load(conn: psycopg.Connection, scenario: Scenario) -> str:
-    """Reset the warehouse and add the scenario's ASN, receipt and exception.
+def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> str:
+    """Reset the warehouse (unless told not to) and add the scenario's ASN, receipt and exception.
 
     Returns the exception number. Setup, so it runs as the development user.
     """
     situation = scenario.situation
     asn_brand = situation.get("asn_brand", scenario.brand)
     supplier = situation.get("supplier", BRANDS[asn_brand].suppliers[0])
-    reset_warehouse(conn, START_TIME)
+    if reset:  # the supervisor's evals load several scenarios into one warehouse
+        reset_warehouse(conn, START_TIME)
     created, arrived = START_TIME, START_TIME + timedelta(hours=8)
     with conn.transaction():
         asn_number = conn.execute(

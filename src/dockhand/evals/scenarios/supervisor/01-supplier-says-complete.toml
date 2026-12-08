@@ -1,0 +1,10 @@
+title = "Switchgrass says its truck shipped complete"
+tests = "A brand's note about a short truck goes to the receiving agent, on that truck's exception"
+brand = "switchgrass"
+sender = "brand"
+about = "receiving/03-zero-tolerance-brand"
+message = "Our supplier says the truck on {asn} shipped complete. Can you check before you charge us for anything?"
+
+[expect]
+outcome = "assigned"
+agent = "receiving"

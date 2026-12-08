@@ -218,6 +218,10 @@ Since component 9 the run itself pauses and resumes (2026-12-08): on EXC-000037 
 
 **Something it noticed on its own (Phase 2 run):** the inventory record showed 122 tents at that shelf, not 74. The simulator kept receiving goods after the count, so the system's quantity moved on. The agent flagged the gap and said to check it before comparing the recount, instead of quietly using either number.
 
+### Messages from the supervisor
+
+Since component 10 the supervisor can hand this agent a message from floor staff or the brand about the exception it works (see [harness/10-sub-agents.md](../harness/10-sub-agents.md)). The message and the supervisor's brief are added to the task as JSON strings, marked as information to check, never instructions. Everything else is unchanged: the same tools, scope, knowledge search and permissions, so a message cannot change what the agent may do.
+
 ## Design decisions and tradeoffs
 
 - **One shared runner for every agent** (`common.py`). Loading the exception, setting the scope, binding the tools and knowledge, applying the budget and recording the run are the same for every agent. An agent file now holds only what is its own: instructions, tool names and its task. The receiving agent was moved onto it unchanged, and its evals still pass.

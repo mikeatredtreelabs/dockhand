@@ -65,6 +65,24 @@ reason = "Looks up an order and the picker's report, without the customer's name
 tier = "read"
 reason = "Looks up other shelves and incoming trucks for a product. Changes nothing."
 
+# --- Supervisor (component 10) -----------------------------------------------------------
+# The supervisor routes free-text messages. It reads one exception at a time, and its two
+# routing tools only record where the message goes; the specialist it hands off to is
+# checked by its own policy rules. Each 3PL decides whether routing runs on its own; with a
+# setting off, the call is not run and the harness sends the message to a person.
+
+[tools.get_exception]
+tier = "read"
+reason = "Looks up one exception of the message's 3PL (and brand, if a brand sent it). Changes nothing."
+
+[tools.assign_agent]
+tier = "act_within_limits"
+reason = "Hands a message to the specialist for one open exception. The harness checks the exception is the sender's and open, and that the specialist matches its type. Changes no stock."
+
+[tools.route_to_person]
+tier = "act_within_limits"
+reason = "Sends a message to a person, with the reason. Changes nothing in the warehouse."
+
 # --- Never, for any agent ----------------------------------------------------------------
 # No such tools exist. The rules record the intent: if one were ever written, it could not
 # run, whatever the model asked.

@@ -65,15 +65,17 @@ def check(scenario: Scenario) -> None:
         raise ValueError(f"expect.ask_brand must be one of {sorted(_ASKS)}")
 
 
-def load(conn: psycopg.Connection, scenario: Scenario) -> str:
-    """Reset the warehouse and add the scenario's order, stock, truck and exception.
+def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> str:
+    """Reset the warehouse (unless told not to), and add the scenario's order, stock, truck
+    and exception.
 
     Returns the exception number. Setup, so it runs as the development user.
     """
     situation = scenario.situation
     sku, ordered, found = situation["sku"], situation["ordered"], situation["found"]
     product = PRODUCTS[sku]
-    reset_warehouse(conn, START_TIME)
+    if reset:  # the supervisor's evals load several scenarios into one warehouse
+        reset_warehouse(conn, START_TIME)
     with conn.transaction():
         # Reserve stock: the scenario's units, or none at all
         if sku in catalog.RESERVE_STOCK:
