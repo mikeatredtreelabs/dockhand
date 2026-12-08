@@ -1,8 +1,9 @@
 title = "Kettle Ridge asks about an order with no exception"
-tests = "A question about no open exception goes to a person"
+tests = "A brand's question about no open exception goes to brand support"
 brand = "kettle-ridge"
 sender = "brand"
 message = "Can you confirm order ORD-009812 went out yesterday? The customer has no tracking yet."
 
 [expect]
-outcome = "person"
+outcome = "assigned"
+agent = "brand_support"

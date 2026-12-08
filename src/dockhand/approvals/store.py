@@ -224,9 +224,9 @@ def approve(
     The decision is recorded before the call runs, so a call never runs without a recorded
     approval, and a second approval of the same request is refused by the database. The
     call runs through the tool system (its input is checked again) with the original run's
-    3PL, brand and exception, and the tool's own checks run against the warehouse as it is
-    now, so an approval given hours later cannot apply a correction a newer count has
-    overtaken.
+    3PL, brand and exception (or message), and the tool's own checks run against the
+    warehouse as it is now, so an approval given hours later cannot apply a correction a
+    newer count has overtaken.
     """
     request = _pending(queue, approval_number)
     rule = policy.rules.get(request.tool)
@@ -234,12 +234,7 @@ def approve(
         # The policy changed since the call was held; it can no longer run at all
         raise ApprovalError(f"The policy no longer lets agents use '{request.tool}'.")
     queue.decide(approval_number, "approved", decided_by, note)
-    scope = RunScope(
-        request.threepl_id,
-        request.brand_id,
-        exception_number=request.subject,
-        approval_number=approval_number,
-    )
+    scope = request_scope(request)
     try:
         result = tool_for(request.tool, scope).run(request.tool_input)
     except Exception:
@@ -248,6 +243,25 @@ def approve(
         result = "The approved action failed with an internal error. Nothing was changed."
     queue.record_outcome(approval_number, result)
     return result
+
+
+def request_scope(request: ApprovalRequest) -> RunScope:
+    """The scope an approved call runs with: the original run's 3PL, brand and subject, and
+    the approval. A run works one exception, or (brand support) one brand's message; the
+    subject's number says which, since the two kinds of number never look alike."""
+    if request.subject.startswith("MSG-"):
+        return RunScope(
+            request.threepl_id,
+            request.brand_id,
+            message_number=request.subject,
+            approval_number=request.approval_number,
+        )
+    return RunScope(
+        request.threepl_id,
+        request.brand_id,
+        exception_number=request.subject,
+        approval_number=request.approval_number,
+    )
 
 
 def reject(queue: ApprovalQueue, approval_number: str, decided_by: str, note: str) -> None:

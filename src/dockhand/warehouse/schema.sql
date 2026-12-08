@@ -124,7 +124,8 @@ CREATE TABLE orders (
     status       TEXT NOT NULL CHECK (status IN ('open', 'held', 'shipped')),
     shipped_at   TIMESTAMPTZ,
     carrier         TEXT,  -- set when shipped: the parcel carrier
-    tracking_number TEXT   -- and its tracking number
+    tracking_number TEXT,  -- and its tracking number
+    delivered_at    TIMESTAMPTZ  -- set when the carrier reports it delivered
 );
 
 CREATE TABLE order_lines (
@@ -395,7 +396,7 @@ GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exce
 -- Orders column by column: every column except ship_to_name. Solving a short pick does not
 -- need the customer's name, so the agent's user cannot read it, whatever it is told.
 GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship_by, status,
-              shipped_at, carrier, tracking_number)
+              shipped_at, carrier, tracking_number, delivered_at)
     ON orders TO dockhand_agent;
 -- The agent can see what it and others did: adjustments made and recounts requested
 GRANT SELECT ON adjustments, recount_requests TO dockhand_agent;
@@ -441,3 +442,7 @@ GRANT SELECT (order_number, threepl_id, brand_id, status, shipped_at) ON orders
     TO dockhand_actor;
 GRANT INSERT ON credits TO dockhand_actor;
 GRANT USAGE ON SEQUENCE credit_number_seq TO dockhand_actor;
+-- The brand support agent's escalate and send_reply check that the message they act on is
+-- a brand's message, of the run's brand, before adding a row to Dockhand's own tables
+-- (messages/schema.sql)
+GRANT SELECT ON messages TO dockhand_actor;

@@ -145,14 +145,18 @@ def reset_warehouse(conn: psycopg.Connection, start_time: datetime) -> None:
     This deletes all warehouse data. It runs in one transaction, so it either fully
     succeeds or changes nothing.
 
-    It also deletes how messages were routed (component 10), if those tables exist: the
-    messages are gone, and their numbers start again at MSG-000001, so an old route would
-    otherwise claim a new message with the same number.
+    It also deletes Dockhand's records about messages (routes, hand-offs, escalations and
+    replies, messages/schema.sql), if those tables exist: the messages are gone, and their
+    numbers start again at MSG-000001, so an old record would otherwise claim a new message
+    with the same number.
     """
     with conn.transaction():
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
-        if conn.execute("SELECT to_regclass('dockhand.message_routes')").fetchone()[0]:
-            conn.execute("TRUNCATE dockhand.message_handoffs, dockhand.message_routes")
+        if conn.execute("SELECT to_regclass('dockhand.brand_replies')").fetchone()[0]:
+            conn.execute(
+                "TRUNCATE dockhand.brand_replies, dockhand.escalations, "
+                "dockhand.message_handoffs, dockhand.message_routes"
+            )
         _load_catalog(conn)
         conn.execute(
             "INSERT INTO simulator_clock (id, sim_time, steps) VALUES (1, %s, 0)",

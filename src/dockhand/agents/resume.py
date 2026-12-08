@@ -15,8 +15,9 @@ picks a run up again from its newest checkpoint, in one of two cases:
   action was running, the loop stops with a handoff instead of doing it again.
 
 The run's scope (3PL, brand, exception) is worked out again from the exception record, as
-when the run started, and must match the checkpoint. A resumed run keeps its id: one run,
-one trace.
+when the run started, and must match the checkpoint. For the brand support agent, which
+works a brand's message, it is worked out from the message record the same way. A resumed
+run keeps its id: one run, one trace.
 """
 
 from dataclasses import asdict
@@ -28,9 +29,9 @@ from dockhand.agents.common import (
     AgentDefinition,
     all_tools,
     build_permissions,
-    load_exception,
+    load_scope,
 )
-from dockhand.agents.registry import SPECIALISTS
+from dockhand.agents.registry import ALL_AGENTS
 from dockhand.approvals.store import ApprovalQueue, ApprovalRequest, approve, reject
 from dockhand.events.store import EventStore
 from dockhand.harness.budgets import Budget
@@ -45,7 +46,7 @@ from dockhand.runs.checkpoints import CheckpointStore, SavedRun
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
-AGENTS: dict[str, AgentDefinition] = SPECIALISTS
+AGENTS: dict[str, AgentDefinition] = ALL_AGENTS
 
 # A run whose newest checkpoint is "running" counts as crashed once that checkpoint is
 # older than the run's time limit plus this margin. Before that it may still be working.
@@ -232,11 +233,14 @@ def _carry_on(
     agent = AGENTS.get(saved.agent)
     if agent is None:
         raise ResumeError(f"Unknown agent {saved.agent!r}.")
-    # The scope comes from the exception record, as when the run started, and must match
-    record = load_exception(tools_conn, agent.exception_type, saved.subject)
-    if (record.threepl_id, record.brand_id) != (saved.threepl_id, saved.brand_id):
-        raise ResumeError(f"Run {saved.state.run_id} does not match its exception's owner.")
-    scope = RunScope(record.threepl_id, record.brand_id, record.exception_number)
+    # The scope comes from the exception (or message) record, as when the run started, and
+    # must match
+    try:
+        scope = load_scope(agent, tools_conn, saved.subject)
+    except LookupError as error:
+        raise ResumeError(f"Run {saved.state.run_id}: {error}") from error
+    if (scope.threepl_id, scope.brand_id) != (saved.threepl_id, saved.brand_id):
+        raise ResumeError(f"Run {saved.state.run_id} does not match its subject's owner.")
     tools = all_tools(tools_conn, actor_conn).bind(scope, agent.tool_names) if with_tools else []
 
     # The new part's first checkpoint is saved before anything else happens. A second
@@ -279,7 +283,7 @@ def _carry_on(
 
     approvals = ApprovalQueue(recorder)
     permissions = build_permissions(
-        load_policy(), agent, record, scope, tools_conn, approvals, events
+        load_policy(), agent, scope, saved.subject, tools_conn, approvals, events
     )
     result = run_agent(
         model,

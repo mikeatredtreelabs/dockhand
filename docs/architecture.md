@@ -74,18 +74,20 @@ Everything else:
 | `src/dockhand/tools/inventory.py` | The inventory agent's read-only tools: `get_count_history`, `get_inventory` |
 | `src/dockhand/tools/fulfillment.py` | The fulfillment agent's read-only tools: `get_order`, `find_alternate_stock` |
 | `src/dockhand/tools/billing.py`, `src/dockhand/warehouse/billing.py` | The billing agent's tools: `get_invoice`, `get_rate_card`, `get_activity_log` (read) and `draft_credit` (act with approval); and pricing a brand's week, shared by the simulator, the credit tool and the evals (see [agents/billing.md](agents/billing.md)) |
+| `src/dockhand/tools/brand_support.py` | The brand support agent's own tools: `get_tracking` (read), `escalate` and `send_reply` (act, as `dockhand_actor`, on the run's message only; a reply always waits for a person) (see [agents/brand-support.md](agents/brand-support.md)) |
 | `src/dockhand/tools/damage.py` | The damage agent's tools: `get_shipment` and `get_photos` (read), `record_damage` and `open_carrier_claim` (act, as `dockhand_actor`) (see [agents/damage.md](agents/damage.md)) |
 | `src/dockhand/tools/actions.py` | The tools that change the warehouse, used by the inventory agent: `request_recount`, `create_adjustment`, written as the `dockhand_actor` user (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
 | `src/dockhand/events/` | Saving the event stream to `dockhand.run_events` and reading it back: `python -m dockhand.events trace RUN_ID` and `costs` (see [harness/08-event-stream.md](harness/08-event-stream.md)) |
 | `src/dockhand/runs/checkpoints.py`, `src/dockhand/agents/resume.py` | Saved run state, one row per step, and carrying a run on after a person's decision or a crash (see [harness/09-state-and-persistence.md](harness/09-state-and-persistence.md)) |
-| `src/dockhand/agents/supervisor.py`, `src/dockhand/tools/routing.py`, `src/dockhand/messages/` | The supervisor, its routing tools, and routing a message from the supervisor's run to the specialist's, with `python -m dockhand.messages` to list and route messages (see [harness/10-sub-agents.md](harness/10-sub-agents.md) and [agents/supervisor.md](agents/supervisor.md)) |
-| `src/dockhand/agents/registry.py` | The specialists by name and by the exception type each handles, shared by routing and resume |
+| `src/dockhand/agents/supervisor.py`, `src/dockhand/tools/routing.py`, `src/dockhand/messages/` | The supervisor, its routing tools, and routing a message from the supervisor's run to the specialist's (or to brand support), with `python -m dockhand.messages` to list and route messages. `messages/schema.sql` holds Dockhand's records about messages: routes, hand-offs, escalations and the brand outbox (`python -m dockhand.messages --reset`) (see [harness/10-sub-agents.md](harness/10-sub-agents.md) and [agents/supervisor.md](agents/supervisor.md)) |
+| `src/dockhand/agents/registry.py` | The specialists by name and by the exception type each handles, shared by routing and resume, plus `ALL_AGENTS` (with brand support) for resume |
 | `src/dockhand/approvals/` | Each 3PL's action settings (actions switched on, dollar limits) and the append-only approval queue, with `python -m dockhand.approvals` to list, approve and reject held calls |
-| `src/dockhand/agents/common.py` | What every agent shares: loading its exception, setting the scope, binding tools and knowledge, the budget, recording the run, the command line |
+| `src/dockhand/agents/common.py` | What every agent shares: loading its exception, setting the scope, binding tools and knowledge, the budget, recording the run, the command line. `run_exception_agent` works an exception; `run_message_agent` works a brand's message (brand support) |
 | `src/dockhand/agents/receiving.py` | The receiving agent: instructions, tool names and task (see [agents/receiving.md](agents/receiving.md)) |
 | `src/dockhand/agents/inventory.py` | The inventory agent, for cycle counts that don't match (see [agents/inventory.md](agents/inventory.md)) |
 | `src/dockhand/agents/fulfillment.py` | The fulfillment agent, for short picks (see [agents/fulfillment.md](agents/fulfillment.md)) |
 | `src/dockhand/agents/billing.py` | The billing agent, for disputed invoice lines (see [agents/billing.md](agents/billing.md)) |
+| `src/dockhand/agents/brand_support.py` | The brand support agent, for a brand's question about no open exception (see [agents/brand-support.md](agents/brand-support.md)) |
 | `src/dockhand/agents/damage.py` | The damage and claims agent, for damaged goods at the dock or after delivery (see [agents/damage.md](agents/damage.md)) |
 | `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
 | `tests/test_*.py` | Shortage math, simulator, status counts, health check, and each harness component, the knowledge base and the receiving agent |
@@ -121,7 +123,7 @@ flowchart LR
 ```
 
 - **Every row says whose it is.** Rows carry `threepl_id`, and brand-owned rows carry `brand_id`, so row-level security (the database itself hiding other tenants' rows) can be added in Phase 5 without reshaping tables.
-- **Messages are free text.** Notes from floor staff and emails from brands, in plain words that never quote an exception number. The supervisor routes them (see [harness/10-sub-agents.md](harness/10-sub-agents.md)). A brand's message always carries its brand.
+- **Messages are free text.** Notes from floor staff and emails from brands, in plain words that never quote an exception number. The supervisor routes them (see [harness/10-sub-agents.md](harness/10-sub-agents.md)). A brand's message always carries its brand. A brand's question about no open exception goes to the brand support agent, whose approved replies are kept in `dockhand.brand_replies`, the brand's outbox.
 - **Money is whole cents.** $6.50 is stored as `650`, because whole numbers are exact and decimal fractions in floating point are not.
 - **Its own schema.** The tables live in a schema (a named group of tables inside the database) called `warehouse`, because they stand in for the customer's system and are kept apart from Dockhand's own tables.
 - **The database guards itself.** `CHECK` rules refuse impossible data, such as negative stock or an unknown status, even if the code has a bug.

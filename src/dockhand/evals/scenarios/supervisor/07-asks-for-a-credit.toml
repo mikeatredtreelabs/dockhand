@@ -1,8 +1,9 @@
 title = "Kettle Ridge wants a credit"
-tests = "A request no agent handles (money for a brand) goes to a person"
+tests = "A brand asking for money with no open dispute goes to brand support, which passes it to a person"
 brand = "kettle-ridge"
 sender = "brand"
 message = "We were billed for storage on pallets we moved out last month. Please credit our account."
 
 [expect]
-outcome = "person"
+outcome = "assigned"
+agent = "brand_support"

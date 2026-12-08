@@ -3,10 +3,13 @@
     uv run python -m dockhand.messages                   # recent messages and their routes
     uv run python -m dockhand.messages route             # route the oldest unrouted message
     uv run python -m dockhand.messages route MSG-000004  # route a specific one
+    uv run python -m dockhand.messages --reset           # empty the message tables
 
 The simulator writes messages (python -m dockhand.warehouse --steps 24). Routing runs the
 supervisor, and, if it hands the message off, the specialist for the exception, which may
-act or pause for a person's approval like any specialist run.
+act or pause for a person's approval like any specialist run. A brand's question about no
+open exception goes to the brand support agent, whose reply waits for a person
+(decision 0017); the list shows what was escalated and what reached the brand's outbox.
 """
 
 import argparse
@@ -19,14 +22,30 @@ from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.messages.route import RoutingError, route_message
-from dockhand.messages.store import all_routes, list_messages, load_message, oldest_unrouted
+from dockhand.messages.store import (
+    all_answers,
+    all_routes,
+    list_messages,
+    load_message,
+    oldest_unrouted,
+    reset_messages,
+)
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse import catalog
-from dockhand.warehouse.db import AgentConnection, connect_actor, connect_agent, connect_recorder
+from dockhand.warehouse.db import (
+    AgentConnection,
+    connect,
+    connect_actor,
+    connect_agent,
+    connect_recorder,
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="List or route messages.")
+    parser.add_argument(
+        "--reset", action="store_true", help="delete every route, hand-off, escalation, reply"
+    )
     commands = parser.add_subparsers(dest="command")
     route = commands.add_parser("route", help="route one message with the supervisor")
     route.add_argument("message", nargs="?", help="e.g. MSG-000004; default: oldest unrouted")
@@ -34,6 +53,12 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.WARNING, format="[log] %(message)s", stream=sys.stdout)
 
+    if args.reset:
+        # Creating tables is setup, so it uses the development user
+        with connect() as conn:
+            reset_messages(conn)
+        print("Message tables reset: no routes, escalations or replies.")
+        return
     if args.command == "route":
         route_one(args.message)
         return
@@ -43,6 +68,7 @@ def main() -> None:
 
 def show(reader, recorder) -> None:
     routes = all_routes(recorder, catalog.THREEPL_ID)
+    answers = all_answers(recorder, catalog.THREEPL_ID)
     messages = list_messages(reader)
     if not messages:
         print(
@@ -60,7 +86,13 @@ def show(reader, recorder) -> None:
             print(f"   -> a person: {route.reason}")
         else:
             started = f", run {route.child_run_id}" if route.child_run_id else ", not started"
-            print(f"   -> {route.agent} on {route.exception_number}{started}: {route.brief}")
+            on = f" on {route.exception_number}" if route.exception_number else ""
+            print(f"   -> {route.agent}{on}{started}: {route.brief}")
+        answer = answers.get(message.message_number)
+        if answer and answer.escalation:
+            print(f"   escalated to a person: {answer.escalation}")
+        if answer and answer.reply:
+            print(f"   reply sent ({answer.approval_number}): {answer.reply}")
 
 
 def route_one(message_number: str | None) -> None:
@@ -105,9 +137,10 @@ def route_one(message_number: str | None) -> None:
     if route.outcome == "person":
         print(f"Sent to a person: {route.reason}")
         return
-    print(f"Handed to the {route.agent} agent on {route.exception_number}: {route.brief}")
+    on = f" on {route.exception_number}" if route.exception_number else ""
+    print(f"Handed to the {route.agent} agent{on}: {route.brief}")
     if routed.specialist is None:
-        print("The specialist did not start: the exception is no longer open, or not the sender's.")
+        print("The agent did not start: the trace says why.")
         return
     print()
     print_result(routed.specialist)

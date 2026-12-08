@@ -18,6 +18,10 @@ describe one as a task. Everything else is here, written once:
    person pauses, and carries on after their decision (agents/resume.py).
 7. When the supervisor hands a message to the agent (component 10), add the message to the
    task, marked as information rather than instructions, and link the two runs.
+
+Most agents work one exception (`run_exception_agent`). The brand support agent works one
+brand's message instead (`run_message_agent`, decision 0017): the same steps, with the
+scope set from the message record.
 """
 
 import argparse
@@ -27,9 +31,11 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 import psycopg
 
+from dockhand.agents.supervisor import Message
 from dockhand.approvals.store import ApprovalQueue, load_settings
 from dockhand.events.store import EventStore
 from dockhand.harness.budgets import Budget
@@ -52,6 +58,7 @@ from dockhand.runs.checkpoints import CheckpointStore
 from dockhand.runs.ledger import RunLedger
 from dockhand.tools.actions import action_tools, adjustment_value
 from dockhand.tools.billing import billing_tools, credit_value
+from dockhand.tools.brand_support import brand_support_tools
 from dockhand.tools.damage import damage_tools, damage_value
 from dockhand.tools.fulfillment import fulfillment_tools
 from dockhand.tools.inventory import inventory_tools
@@ -110,13 +117,19 @@ class AgentDefinition:
     """Everything that makes one agent different from another."""
 
     name: str  # recorded in the ledger, for example "receiving"
-    exception_type: str  # the kind of exception it handles
+    # The kind of exception it handles. None for the brand support agent, which works one
+    # brand's message instead of an exception.
+    exception_type: str | None
     instructions: str
     tool_names: list[str]
-    describe_task: Callable[[ExceptionRecord], str]  # the exception as the run's task
+    # The exception (or, for brand support, the message) as the run's task
+    describe_task: Callable[[Any], str]
     # How many knowledge sections to retrieve. An agent whose rules span more sections
     # (the inventory agent needs the recount, approval and brand rules) needs more.
     knowledge_limit: int = DEFAULT_LIMIT
+    # What to search the knowledge base for, if not the task itself. Brand support searches
+    # with fixed words, so the brand's message never steers what is retrieved.
+    describe_query: Callable[[Any], str] | None = None
 
 
 def load_exception(
@@ -170,6 +183,7 @@ def all_tools(
         *action_tools(actor),
         *damage_tools(conn, actor),
         *billing_tools(conn, actor),
+        *brand_support_tools(conn, actor),
     ]
     for spec in specs:
         registry.register(spec)
@@ -217,16 +231,82 @@ def run_exception_agent(
         brand_id=record.brand_id,
         exception_number=record.exception_number,
     )
+    task = agent.describe_task(record)
+    if handoff:
+        task += handoff.describe()
+    # The knowledge search is for the exception itself, so a handed-off message cannot
+    # change what is retrieved
+    query = agent.describe_task(record)
+    return _run(
+        agent, scope, record.exception_number, task, query, model, tools_conn, knowledge,
+        token_budget, ledger, fault, actor_conn, approvals, handoff,
+    )  # fmt: skip
+
+
+def run_message_agent(
+    agent: AgentDefinition,
+    message: Message,
+    model: Model,
+    tools_conn: psycopg.Connection | AgentConnection,
+    knowledge: KnowledgeBase | None = None,
+    token_budget: int = DEFAULT_TOKEN_BUDGET,
+    ledger: RunLedger | None = None,
+    fault: tuple[str, Fault] | None = None,
+    actor_conn: psycopg.Connection | AgentConnection | None = None,
+    approvals: ApprovalQueue | None = None,
+    handoff: Handoff | None = None,
+) -> RunResult:
+    """Run an agent that works one brand's message (brand support), not an exception.
+
+    The same as run_exception_agent, except that the scope is the message's 3PL and brand
+    and the message itself, set from the message record. Only a brand's message can be
+    worked: a floor staff note has no brand, so there would be no brand to answer.
+    handoff: the supervisor's hand-off. The message is already the task, so only the two
+    runs' ids are taken from it.
+    """
+    if agent.exception_type is not None:
+        raise ValueError(f"The {agent.name} agent works exceptions, not messages")
+    if message.sender != "brand" or message.brand_id is None:
+        raise ValueError(f"{message.message_number} is not a brand's message")
+    scope = RunScope(
+        threepl_id=message.threepl_id,
+        brand_id=message.brand_id,
+        message_number=message.message_number,
+    )
+    task = agent.describe_task(message)
+    query = agent.describe_query(message) if agent.describe_query else task
+    return _run(
+        agent, scope, message.message_number, task, query, model, tools_conn, knowledge,
+        token_budget, ledger, fault, actor_conn, approvals, handoff,
+    )  # fmt: skip
+
+
+def _run(
+    agent: AgentDefinition,
+    scope: RunScope,
+    subject: str,
+    task: str,
+    query: str,
+    model: Model,
+    tools_conn: psycopg.Connection | AgentConnection,
+    knowledge: KnowledgeBase | None,
+    token_budget: int,
+    ledger: RunLedger | None,
+    fault: tuple[str, Fault] | None,
+    actor_conn: psycopg.Connection | AgentConnection | None,
+    approvals: ApprovalQueue | None,
+    handoff: Handoff | None,
+) -> RunResult:
+    """One run, on an exception or a message: `subject` is its number, recorded with the
+    run; `query` is what the knowledge base is searched for."""
     tools = all_tools(tools_conn, actor_conn).bind(scope, agent.tool_names)
     if fault:
         tools = inject_fault(tools, *fault)
 
-    # The knowledge search is locked to this run's scope, like the tools. It searches for
-    # the exception itself, so a handed-off message cannot change what is retrieved.
+    # The knowledge search is locked to this run's scope, like the tools
     retrieve = None
     if knowledge:
         search = knowledge.retriever(scope, agent.knowledge_limit)
-        query = agent.describe_task(record)
 
         def retrieve(_task: str) -> list:
             return search(query)
@@ -237,12 +317,9 @@ def run_exception_agent(
         token_budget=token_budget,
     )
     # The limits come from the 3PL's settings; the harness only enforces them
-    budget = ledger.budget_for(record.threepl_id) if ledger else Budget()
+    budget = ledger.budget_for(scope.threepl_id) if ledger else Budget()
 
     started_at = datetime.now(UTC)
-    task = agent.describe_task(record)
-    if handoff:
-        task += handoff.describe()
     policy = load_policy()
     model_name = str(getattr(model, "model", type(model).__name__))  # test fakes may have none
 
@@ -253,13 +330,13 @@ def run_exception_agent(
     if ledger:
         store = EventStore(ledger.conn)
         store.save_instructions(instructions_version, agent.name, agent.instructions)
-        events.sinks.append(store.sink(record.threepl_id, record.brand_id))
+        events.sinks.append(store.sink(scope.threepl_id, scope.brand_id))
     events.emit(
         "run_started",
         agent=agent.name,
-        subject=record.exception_number,
-        threepl_id=record.threepl_id,
-        brand_id=record.brand_id,
+        subject=subject,
+        threepl_id=scope.threepl_id,
+        brand_id=scope.brand_id,
         model=model_name,
         instructions_version=instructions_version,
         policy_version=policy.fingerprint,
@@ -274,11 +351,11 @@ def run_exception_agent(
         ),
     )
 
-    permissions = build_permissions(policy, agent, record, scope, tools_conn, approvals, events)
+    permissions = build_permissions(policy, agent, scope, subject, tools_conn, approvals, events)
     # Component 9: with a ledger, the run's state is saved after every step
     checkpoint = (
         CheckpointStore(ledger.conn).saver(
-            record.threepl_id, record.brand_id, agent.name, record.exception_number, model_name
+            scope.threepl_id, scope.brand_id, agent.name, subject, model_name
         )
         if ledger
         else None
@@ -297,21 +374,40 @@ def run_exception_agent(
     if ledger:
         ledger.record(
             result,
-            threepl_id=record.threepl_id,
-            brand_id=record.brand_id,
+            threepl_id=scope.threepl_id,
+            brand_id=scope.brand_id,
             agent=agent.name,
-            subject=record.exception_number,
+            subject=subject,
             model=model_name,
             started_at=started_at,
         )
     return result
 
 
+def load_scope(
+    agent: AgentDefinition, conn: psycopg.Connection | AgentConnection, subject: str
+) -> RunScope:
+    """Work out a run's scope again from its subject's record, as when the run started:
+    the exception, or for brand support the brand's message. Raises LookupError if there is
+    no such record (used when a saved run carries on, agents/resume.py)."""
+    if agent.exception_type is None:
+        row = conn.execute(
+            "SELECT threepl_id, brand_id FROM messages "
+            "WHERE message_number = %s AND sender = 'brand'",
+            (subject,),
+        ).fetchone()
+        if row is None:
+            raise LookupError(f"No brand message {subject} was found.")
+        return RunScope(row[0], row[1], message_number=subject)
+    record = load_exception(conn, agent.exception_type, subject)
+    return RunScope(record.threepl_id, record.brand_id, record.exception_number)
+
+
 def build_permissions(
     policy: Policy,
     agent: AgentDefinition,
-    record: ExceptionRecord,
     scope: RunScope,
+    subject: str,
     tools_conn: psycopg.Connection | AgentConnection,
     approvals: ApprovalQueue | None,
     events: EventStream,
@@ -323,7 +419,7 @@ def build_permissions(
     """
     return PermissionHook(
         policy,
-        load_settings(approvals.conn, record.threepl_id) if approvals else Settings(),
+        load_settings(approvals.conn, scope.threepl_id) if approvals else Settings(),
         measures={
             "create_adjustment": adjustment_value(tools_conn, scope),
             "record_damage": damage_value(tools_conn, scope),
@@ -331,9 +427,7 @@ def build_permissions(
             "draft_credit": credit_value(tools_conn, scope),
         },
         request_approval=(
-            approvals.requester(
-                record.threepl_id, record.brand_id, agent.name, record.exception_number, events
-            )
+            approvals.requester(scope.threepl_id, scope.brand_id, agent.name, subject, events)
             if approvals
             else None
         ),

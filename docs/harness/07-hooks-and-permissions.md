@@ -24,9 +24,9 @@ It was built in two steps ([decision 0010](../decisions/0010-permissions.md)). S
 
 | Tier | Rule | Today |
 |---|---|---|
-| `read` | Always allowed, within the run's 3PL and brand | The 7 lookup tools |
-| `act_within_limits` | Runs on its own if the 3PL has switched it on and its value is under the 3PL's limit; otherwise a person must approve it | `request_recount` (no dollar limit); `create_adjustment` (limit `auto_adjust_limit`: $200 for the demo 3PL); the supervisor's `assign_agent` and `route_to_person` (component 10); the damage agent's `record_damage` (limit `auto_adjust_limit`) |
-| `act_with_approval` | Never runs on its own; a person must approve it | The damage agent's `open_carrier_claim`: a claim asks an outside company for money in the 3PL's name (decision 0015); the billing agent's `draft_credit`: any credit is the 3PL's money (decision 0016) |
+| `read` | Always allowed, within the run's 3PL and brand | The lookup tools |
+| `act_within_limits` | Runs on its own if the 3PL has switched it on and its value is under the 3PL's limit; otherwise a person must approve it | `request_recount` (no dollar limit); `create_adjustment` (limit `auto_adjust_limit`: $200 for the demo 3PL); the supervisor's `assign_agent`, `assign_brand_support` and `route_to_person` (component 10); the damage agent's `record_damage` (limit `auto_adjust_limit`); the brand support agent's `escalate` (decision 0017) |
+| `act_with_approval` | Never runs on its own; a person must approve it | The damage agent's `open_carrier_claim`: a claim asks an outside company for money in the 3PL's name (decision 0015); the billing agent's `draft_credit`: any credit is the 3PL's money (decision 0016); the brand support agent's `send_reply`: anything said to a brand is said in the 3PL's name (decisions 0015 and 0017) |
 | `forbidden` | Never runs | `delete_records`, `change_permissions` (no such tools exist; the rules record the intent) |
 
 A tool **not in the policy** is treated as forbidden. A new tool cannot run until someone gives it a tier.
@@ -103,7 +103,7 @@ These two points, *before* and *after* each tool call, are the hooks. `after_too
 
 | Table | Holds | Demo 3PL |
 |---|---|---|
-| `dockhand.action_settings` | Which acting tools are switched on | `request_recount`, `create_adjustment`, `assign_agent` and `route_to_person` on |
+| `dockhand.action_settings` | Which acting tools are switched on | `request_recount`, `create_adjustment`, `record_damage`, `assign_agent`, `assign_brand_support`, `route_to_person` and `escalate` on |
 | `dockhand.action_limits` | Each named limit, in cents | `auto_adjust_limit` = 20,000 ($200) |
 
 A 3PL with no rows has everything off, so every acting tool goes to a person. Changing the limit is a row change, not a code change. The demo values are in `src/dockhand/approvals/demo.py` and loaded with `python -m dockhand.approvals --reset`.

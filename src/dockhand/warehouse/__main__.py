@@ -56,6 +56,7 @@ def _print_summary(summary: StepSummary) -> None:
         f"{len(summary.receipts_created)} received",
         f"{len(summary.orders_created)} orders",
         f"{len(summary.orders_shipped)} shipped",
+        f"{len(summary.orders_delivered)} delivered",
         f"{len(summary.counts_done)} counted",
     ]
     line = f"{summary.sim_time:%Y-%m-%d %H:%M}  " + ", ".join(parts)

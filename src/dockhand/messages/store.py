@@ -1,12 +1,15 @@
-"""Reading messages, the open exceptions they may be about, and how each was routed.
+"""Reading messages, the open exceptions they may be about, and what happened to each.
 
 Messages and exceptions live in the warehouse tables and are read as the read-only agent
 user. Routes and hand-offs live in the dockhand schema and are added by the recorder user
-(tools/routing.py writes a supervisor's route; messages/route.py writes the rest).
+(tools/routing.py writes a supervisor's route; messages/route.py writes the rest). The
+brand support agent's escalations and approved replies are added by its tools, as the
+acting user (tools/brand_support.py), and read back here by the recorder.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 import psycopg
 
@@ -14,6 +17,18 @@ from dockhand.agents.supervisor import Message, OpenException
 from dockhand.warehouse.db import AgentConnection
 
 Conn = psycopg.Connection | AgentConnection
+
+SCHEMA_FILE = Path(__file__).with_name("schema.sql")
+
+
+def reset_messages(conn: psycopg.Connection) -> None:
+    """Drop and recreate Dockhand's message tables: routes, hand-offs, escalations, replies.
+
+    Setup, so it runs as the development user. Needs the dockhand schema (the run ledger's
+    reset), and leaves the ledger and budgets alone.
+    """
+    with conn.transaction():
+        conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
 
 
 @dataclass(frozen=True)
@@ -139,3 +154,27 @@ def claim_handoff(recorder: psycopg.Connection, message_number: str, child_run_i
         (message_number, child_run_id),
     ).fetchone()
     return row is not None
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What the brand support agent did with a brand's message."""
+
+    escalation: str | None  # why it was handed to a person, if it was
+    reply: str | None  # the reply in the brand's outbox, once a person approved it
+    approval_number: str | None  # the approval the reply was sent under
+
+
+def all_answers(recorder: psycopg.Connection, threepl_id: str) -> dict[str, Answer]:
+    rows = recorder.execute(
+        """
+        SELECT m.message_number, e.reason, r.body, r.approval_number
+        FROM (SELECT message_number FROM dockhand.escalations WHERE threepl_id = %s
+              UNION
+              SELECT message_number FROM dockhand.brand_replies WHERE threepl_id = %s) m
+        LEFT JOIN dockhand.escalations e USING (message_number)
+        LEFT JOIN dockhand.brand_replies r USING (message_number)
+        """,
+        (threepl_id, threepl_id),
+    ).fetchall()
+    return {row[0]: Answer(*row[1:]) for row in rows}

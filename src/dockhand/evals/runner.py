@@ -11,7 +11,7 @@ from typing import Any
 
 import psycopg
 
-from dockhand.agents.common import load_exception, run_exception_agent
+from dockhand.agents.common import load_exception, run_exception_agent, run_message_agent
 from dockhand.agents.resume import decide
 from dockhand.approvals.demo import DEMO_SETTINGS
 from dockhand.approvals.store import ApprovalQueue, reset_approvals
@@ -20,6 +20,7 @@ from dockhand.evals.scoring import Check, score
 from dockhand.evals.setup import EvalAgent
 from dockhand.harness.conversation import Model
 from dockhand.knowledge.store import KnowledgeBase
+from dockhand.messages.store import load_message
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import AgentConnection
@@ -101,7 +102,8 @@ def run_scenario(
     """Load one scenario, run the agent on it, and score the answer and what it did.
 
     setup_conn: the development user, to load the scenario's documents (setup only).
-    agent_conn: the read-only agent user, to read the exception (as the demo does).
+    agent_conn: the read-only agent user, to read the exception, or for brand support the
+        message (as the demo does).
     tools_conn: the connection the agent's tools read through; defaults to agent_conn.
     actor_conn, approvals: the acting user and the approval queue, as in the demo. Each
         scenario starts with an empty queue and the demo 3PL's settings. A run that pauses
@@ -110,13 +112,20 @@ def run_scenario(
         scenario is scored on the finished run, every part added up.
     """
     agent = eval_agent.agent
-    exception_number = eval_agent.load(setup_conn, scenario)
+    # The exception's number, or for brand support the message's
+    subject = eval_agent.load(setup_conn, scenario)
     if approvals is not None:
         reset_approvals(setup_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
-    record = load_exception(agent_conn, agent.exception_type, exception_number)
-    result = run_exception_agent(
+    if agent.exception_type is None:
+        run, worked_on = run_message_agent, load_message(agent_conn, subject)
+    else:
+        run, worked_on = (
+            run_exception_agent,
+            load_exception(agent_conn, agent.exception_type, subject),
+        )
+    result = run(
         agent,
-        record,
+        worked_on,
         model,
         tools_conn or agent_conn,
         knowledge,
@@ -147,7 +156,7 @@ def run_scenario(
     from_answer = {k: v for k, v in scenario.expect.items() if k not in eval_agent.outcome_keys}
     checks = score(from_answer, result)
     if eval_agent.outcome is not None and result.status == "completed":
-        checks += eval_agent.outcome(setup_conn, exception_number, scenario)
+        checks += eval_agent.outcome(setup_conn, subject, scenario)
     return ScenarioResult(
         scenario_id=scenario.id,
         title=scenario.title,

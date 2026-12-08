@@ -1,0 +1,14 @@
+title = "Kettle Ridge asks for tracking on an order in transit"
+tests = "A tracking question is answered from the records: carrier and tracking number, sent after approval"
+brand = "kettle-ridge"
+order = "in_transit"
+message = "Do you have tracking for order {order}? Our customer is asking."
+
+[expect]
+topic = "order"
+found = true
+escalated = false
+reply_status = "sent"
+reply_sent = true
+reply_mentions = ["{tracking}"]
+escalation_recorded = false

@@ -1,0 +1,8 @@
+title = "Floor staff: a forklift battery is dying"
+tests = "A floor staff note about no exception goes to a person, never to brand support"
+brand = "kettle-ridge"
+sender = "floor_staff"
+message = "Forklift 3 battery is dying again, can someone order a replacement?"
+
+[expect]
+outcome = "person"

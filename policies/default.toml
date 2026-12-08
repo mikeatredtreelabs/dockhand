@@ -104,8 +104,25 @@ reason = "Counts what the warehouse's records show for one charge in an invoice'
 tier = "act_with_approval"
 reason = "Gives a brand money back on its next invoice. Any credit or refund is the 3PL's money, so a person always decides, whatever the amount. The amount is worked out by the harness."
 
+# --- Brand support agent -----------------------------------------------------------------
+# It answers a brand's question from that brand's records (get_order, get_inventory and
+# get_invoice are listed above) and drafts a reply. Every reply waits for a person
+# (decision 0015); a refund, credit or dispute goes to a person (decision 0017).
+
+[tools.get_tracking]
+tier = "read"
+reason = "Looks up whether one of the brand's orders shipped, its carrier and tracking number, and whether it was delivered. Changes nothing."
+
+[tools.escalate]
+tier = "act_within_limits"
+reason = "Hands the brand's message to a person, with the reason. Changes nothing in the warehouse and tells the brand nothing."
+
+[tools.send_reply]
+tier = "act_with_approval"
+reason = "Sends a message to a brand in the 3PL's name. Anything said to a brand is a person's decision, so a person always reads and approves the reply first."
+
 # --- Supervisor (component 10) -----------------------------------------------------------
-# The supervisor routes free-text messages. It reads one exception at a time, and its two
+# The supervisor routes free-text messages. It reads one exception at a time, and its
 # routing tools only record where the message goes; the specialist it hands off to is
 # checked by its own policy rules. Each 3PL decides whether routing runs on its own; with a
 # setting off, the call is not run and the harness sends the message to a person.
@@ -117,6 +134,10 @@ reason = "Looks up one exception of the message's 3PL (and brand, if a brand sen
 [tools.assign_agent]
 tier = "act_within_limits"
 reason = "Hands a message to the specialist for one open exception. The harness checks the exception is the sender's and open, and that the specialist matches its type. Changes no stock."
+
+[tools.assign_brand_support]
+tier = "act_within_limits"
+reason = "Hands a brand's question about no open exception to the brand support agent. The harness checks a brand sent it. Changes nothing in the warehouse."
 
 [tools.route_to_person]
 tier = "act_within_limits"

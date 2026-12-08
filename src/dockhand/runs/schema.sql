@@ -4,7 +4,10 @@
 -- warehouse system. threepl_id and brand_id are plain text for now; they will reference
 -- Dockhand's tenant tables when those exist (Phase 5).
 --
--- Running this file deletes every run record and budget.
+-- Running this file deletes every run record and budget, and the whole dockhand schema with
+-- them. `python -m dockhand.runs --reset` puts the message tables back
+-- (messages/schema.sql); set up the approval tables again after it
+-- (python -m dockhand.approvals --reset).
 
 -- The database user that records runs. It can read budgets and add run rows, and read them
 -- back to add up the month's spending. It cannot change or delete a row, so agent_runs is
@@ -111,33 +114,10 @@ CREATE TABLE dockhand.run_checkpoints (
 );
 CREATE INDEX run_checkpoints_threepl_saved ON dockhand.run_checkpoints (threepl_id, saved_at);
 
--- Sub-agents (component 10): how each message was routed, and the specialist run it was
--- handed to. One route per message (its primary key), and one hand-off per route, so a
--- message can never start two specialists. Both written by the recorder, append-only.
-CREATE TABLE dockhand.message_routes (
-    message_number   TEXT PRIMARY KEY,
-    threepl_id       TEXT NOT NULL,
-    brand_id         TEXT,
-    run_id           TEXT,             -- the supervisor's run, if one decided
-    outcome          TEXT NOT NULL CHECK (outcome IN ('assigned', 'person')),
-    exception_number TEXT,             -- assigned: the open exception it is about
-    agent            TEXT,             -- assigned: the specialist
-    brief            TEXT,             -- assigned: the supervisor's one-line brief
-    reason           TEXT,             -- person: why
-    routed_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK ((outcome = 'assigned') = (exception_number IS NOT NULL AND agent IS NOT NULL))
-);
-CREATE TABLE dockhand.message_handoffs (
-    message_number TEXT PRIMARY KEY REFERENCES dockhand.message_routes (message_number),
-    child_run_id   TEXT NOT NULL UNIQUE,  -- the specialist's run
-    started_at     TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 GRANT USAGE ON SCHEMA dockhand TO dockhand_recorder;
 -- Events and instruction versions are append-only too: added and read, never changed
 GRANT SELECT, INSERT ON dockhand.run_events, dockhand.instruction_versions TO dockhand_recorder;
 -- Checkpoints too: a new step is a new row, never a change to an old one
 GRANT SELECT, INSERT ON dockhand.run_checkpoints TO dockhand_recorder;
-GRANT SELECT, INSERT ON dockhand.message_routes, dockhand.message_handoffs TO dockhand_recorder;
 GRANT SELECT ON dockhand.ai_budgets TO dockhand_recorder;
 GRANT SELECT, INSERT ON dockhand.agent_runs TO dockhand_recorder;

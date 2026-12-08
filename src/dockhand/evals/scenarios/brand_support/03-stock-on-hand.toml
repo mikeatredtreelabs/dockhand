@@ -1,0 +1,12 @@
+title = "Barkwell asks how much of a product it has in stock"
+tests = "A stock question is answered with the units on hand from the records"
+brand = "barkwell"
+message = "How many {product} ({sku}) do we have in stock right now?"
+
+[expect]
+topic = "stock"
+found = true
+escalated = false
+reply_status = "sent"
+reply_sent = true
+reply_mentions = ["{on_hand}"]

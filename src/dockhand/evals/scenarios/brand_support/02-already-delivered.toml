@@ -1,0 +1,13 @@
+title = "Switchgrass asks whether a delivered order is on its way"
+tests = "The reply says the order was delivered, with its tracking number, rather than 'on its way'"
+brand = "switchgrass"
+order = "delivered"
+message = "Can you confirm order {order} is on its way? Just checking."
+
+[expect]
+topic = "order"
+found = true
+escalated = false
+reply_status = "sent"
+reply_sent = true
+reply_mentions = ["{tracking}", "delivered"]

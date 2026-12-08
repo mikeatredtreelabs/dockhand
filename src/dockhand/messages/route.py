@@ -12,6 +12,9 @@
    per message). Only then does the specialist run, with the message and the brief added
    to its task as information. From there it is an ordinary specialist run: its own
    tools, its own limits, its own permission checks and approvals.
+4. A brand's question about no open exception goes to the brand support agent instead
+   (decision 0017). The harness checks a brand sent it, claims the hand-off the same way,
+   and runs brand support on the message itself (common.py, run_message_agent).
 
 The two runs are linked both ways: the route records the supervisor's run, the hand-off
 the specialist's, the supervisor's trace ends with a `handed_off` event naming the
@@ -23,7 +26,13 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
 from dockhand.agents import supervisor
-from dockhand.agents.common import Handoff, load_exception, run_exception_agent
+from dockhand.agents.brand_support import BRAND_SUPPORT
+from dockhand.agents.common import (
+    Handoff,
+    load_exception,
+    run_exception_agent,
+    run_message_agent,
+)
 from dockhand.agents.registry import BY_EXCEPTION_TYPE
 from dockhand.agents.supervisor import Message
 from dockhand.approvals.store import ApprovalQueue, load_settings
@@ -47,6 +56,7 @@ from dockhand.tools.routing import routing_tools
 
 NO_ROUTE = "The supervisor did not choose a route."
 GONE = "The exception the supervisor chose is no longer open, or no longer the sender's."
+NOT_A_BRAND = "Only a brand's message goes to brand support."
 
 
 class RoutingError(Exception):
@@ -190,6 +200,11 @@ def _hand_off(
 ) -> Routed:
     """Start the specialist for an assigned message, after checking again in code."""
     recorder = ledger.conn
+    if route.agent == BRAND_SUPPORT.name:
+        return _hand_to_brand_support(
+            message, route, parent, events, new_model, reader, ledger, knowledge, actor_conn,
+            approvals, token_budget,
+        )  # fmt: skip
     specialist = BY_EXCEPTION_TYPE.get(_exception_type(reader, route.exception_number))
     try:
         record = load_exception(reader, specialist.exception_type, route.exception_number)
@@ -252,3 +267,47 @@ def _is_open(reader: Conn, exception_number: str) -> bool:
         "SELECT status FROM exceptions WHERE exception_number = %s", (exception_number,)
     ).fetchone()
     return row is not None and row[0] == "open"
+
+
+def _hand_to_brand_support(
+    message: Message,
+    route: Route,
+    parent: RunResult,
+    events: EventStream,
+    new_model: Callable[[], Model],
+    reader: Conn,
+    ledger: RunLedger,
+    knowledge: KnowledgeBase | None,
+    actor_conn: Conn | None,
+    approvals: ApprovalQueue | None,
+    token_budget: int,
+) -> Routed:
+    """Start the brand support agent on a brand's message, after checking again in code."""
+    if message.sender != "brand" or message.brand_id is None:
+        events.emit("handoff_refused", reason=NOT_A_BRAND)
+        return Routed(parent, route)
+    child_run_id = new_run_id()
+    if not claim_handoff(ledger.conn, message.message_number, child_run_id):
+        raise RoutingError(f"{message.message_number} has already been handed off.")
+    events.emit("handed_off", child_run_id=child_run_id, agent=BRAND_SUPPORT.name)
+    handoff = Handoff(
+        run_id=child_run_id,
+        parent_run_id=parent.run_id,
+        message_number=message.message_number,
+        sender=message.sender,
+        body=message.body,
+        brief=route.brief or "",
+    )
+    child = run_message_agent(
+        BRAND_SUPPORT,
+        message,
+        new_model(),
+        reader,
+        knowledge,
+        token_budget,
+        ledger,
+        actor_conn=actor_conn,
+        approvals=approvals,
+        handoff=handoff,
+    )
+    return Routed(parent, load_route(ledger.conn, message.message_number), child)
