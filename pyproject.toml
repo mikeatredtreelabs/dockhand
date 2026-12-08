@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
+    "fastembed>=0.9.1",
     "psycopg[binary]>=3.3.9",
     "uvicorn[standard]",
 ]

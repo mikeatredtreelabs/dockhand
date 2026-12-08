@@ -1,0 +1,21 @@
+# Barkwell Pet Provisions: handling rules
+
+## Receiving shortages
+
+Report every shortage to the brand, with the ASN number and the missing quantity by SKU.
+The expected quantity may be adjusted once the shortage has been reported.
+
+## Lots and expiry dates
+
+Record the lot number and expiry date of every case received. Reject any case with less
+than 6 months to expiry and report the rejection to the brand the same day.
+
+## Shipping order
+
+Pet food is shipped oldest expiry first. Never ship a case within 30 days of its expiry
+date.
+
+## Recalls
+
+If Barkwell announces a recall, every case of the affected lot numbers is placed on hold
+within two hours and none may ship until the brand releases it.

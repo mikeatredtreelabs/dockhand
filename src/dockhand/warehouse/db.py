@@ -26,8 +26,9 @@ SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 def connect(database_url: str | None = None) -> psycopg.Connection:
     """Open a connection. Uses DATABASE_URL from the environment if no URL is given."""
     url = database_url or os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
-    # search_path tells PostgreSQL to look for tables in the "warehouse" schema
-    return psycopg.connect(url, options="-c search_path=warehouse")
+    # search_path tells PostgreSQL to look for tables in the "warehouse" schema. "public"
+    # holds the pgvector extension's vector type and its distance operators.
+    return psycopg.connect(url, options="-c search_path=warehouse,public")
 
 
 def connect_agent(database_url: str | None = None) -> psycopg.Connection:
@@ -40,7 +41,7 @@ def connect_agent(database_url: str | None = None) -> psycopg.Connection:
     url = database_url or os.environ.get("AGENT_DATABASE_URL", DEFAULT_AGENT_DATABASE_URL)
     return psycopg.connect(
         url,
-        options="-c search_path=warehouse -c default_transaction_read_only=on",
+        options="-c search_path=warehouse,public -c default_transaction_read_only=on",
         autocommit=True,  # each read stands alone; nothing is left open between tool calls
     )
 

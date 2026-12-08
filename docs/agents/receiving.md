@@ -1,6 +1,6 @@
 # Receiving agent
 
-Code: [`src/dockhand/agents/receiving.py`](../../src/dockhand/agents/receiving.py) (the agent) and [`src/dockhand/tools/warehouse.py`](../../src/dockhand/tools/warehouse.py) (its tools). Tests: [`tests/test_receiving_agent.py`](../../tests/test_receiving_agent.py).
+Code: [`src/dockhand/agents/receiving.py`](../../src/dockhand/agents/receiving.py) (the agent) and [`src/dockhand/tools/warehouse.py`](../../src/dockhand/tools/warehouse.py) (its tools). Tests: [`tests/test_receiving_agent.py`](../../tests/test_receiving_agent.py). Since Phase 2 it also reads the knowledge base through the context manager ([component 4](../harness/04-context-manager.md)).
 
 ## What it does
 
@@ -12,8 +12,10 @@ Run it on an open exception from the simulator:
 
 ```bash
 uv run python -m dockhand.warehouse --reset --seed 42 --steps 72   # make some exceptions
+uv run python -m dockhand.knowledge --reset                        # load procedures and brand rules
 uv run python -m dockhand.agents.receiving                         # oldest open shortage
 uv run python -m dockhand.agents.receiving EXC-000002              # a specific one
+uv run python -m dockhand.agents.receiving --context-budget 1500   # a tiny budget, to see the context manager work
 ```
 
 ## How it works
@@ -22,10 +24,10 @@ An agent is the shared harness plus its own instructions and tools. Starting a r
 
 1. **Read the exception** (`load_exception`) through the read-only agent connection.
 2. **Set the run's scope from the exception record**: its 3PL and brand. The model never chooses it.
-3. **Bind the three tools** to that scope with the tool system (component 3).
-4. **Run the agent loop** (component 1) with the receiving instructions and a task naming the exception, ASN and receipt, using the Claude Code model client (component 2).
+3. **Bind the three tools** to that scope with the tool system (component 3), and bind a **knowledge base search** to the same scope.
+4. **Run the agent loop** (component 1) with the receiving instructions and a task naming the exception, ASN and receipt, using the Claude Code model client (component 2). The context manager (component 4) searches the knowledge base with the task once, and puts the closest five chunks (the warehouse's procedures and this brand's rules) into the instructions.
 
-The instructions tell the agent to get the ASN, the receipt and the brand's rules, and then to work out each short SKU's units, percentage and dollar value. It compares each percentage with the brand's tolerance and answers in a fixed shape: summary, findings, brand rule applied, proposed resolution.
+The instructions tell the agent to get the ASN, the receipt and the brand's rules, and then to work out each short SKU's units, percentage and dollar value. It compares each percentage with the brand's tolerance and answers in a fixed shape: summary, findings, rules applied (naming each rule's source), proposed resolution.
 
 ```mermaid
 sequenceDiagram
@@ -35,7 +37,8 @@ sequenceDiagram
     participant DB as Warehouse DB (read-only user)
     Cmd->>DB: load_exception: EXC-000002, switchgrass, ASN-000004
     Cmd->>H: investigate: scope = red-clay / switchgrass
-    H->>M: instructions, task, 3 tools
+    H->>DB: knowledge search: task text, scope's procedures and brand rules
+    H->>M: instructions + knowledge, task, 3 tools
     M-->>H: get_asn(ASN-000004)
     H->>DB: ASN lines, filtered by the run's scope
     H->>M: ...result
@@ -71,9 +74,22 @@ flowchart LR
     role -. "no permission" .-> no["inventory, orders, order_lines,<br/>clock; and no writes anywhere"]
 ```
 
-The user is created by `schema.sql` on every warehouse reset, with a password for local development only. Tests confirm it cannot write and cannot read `inventory`.
+The user is created by `schema.sql` on every warehouse reset, with a password for local development only. Tests confirm it cannot write and cannot read `inventory`. Since Phase 2 it can also read (only read) the two knowledge base tables, `knowledge.documents` and `knowledge.chunks`.
 
 ## Demo runs
+
+### With knowledge (Phase 2)
+
+Recorded on 2026-12-08, same warehouse and model, knowledge base loaded:
+
+| Exception | Knowledge retrieved | What changed |
+|---|---|---|
+| EXC-000001 (Kettle Ridge) | Kettle Ridge shortage rules; four sections of the receiving procedure | Same finding and outcome, now citing sources. It checked the procedure's recount rule and found no recount was needed (5% and $21.60 are under 10% and $250). 4 turns, 15 s |
+| EXC-000002 (Switchgrass), budget 1,500 tokens | Switchgrass shortage rules; four sections of the receiving procedure | **Proposes a second-person recount first**: the tent is 10.71% short and the total $378 is over $250, so the written procedure requires one. It also mentions that Switchgrass may ask to keep the ASN open for up to 14 days. 4 turns, 16 s |
+
+Neither rule existed for the Phase 1 agent: they are only in the knowledge base. The tiny budget on the second run also showed a context-manager bug, now fixed (see the component 4 doc).
+
+### Without knowledge (Phase 1)
 
 Recorded on 2026-12-07 against the simulator (`--reset --seed 42 --steps 72`), model Claude Sonnet on the subscription:
 
@@ -94,9 +110,10 @@ Each run reported about $0.12 as the API-equivalent cost, which was not billed b
 - **"Not found" for other brands' documents.** Saying "that belongs to another brand" would leak that it exists.
 - **A dedicated read-only user, built now.** Phase 1 is the first time new code reads the database for an agent, and the security rules forbid using the development user for that. Row-level security (the database filtering by tenant itself) is still planned. Until then, isolation rests on the scoped queries plus the narrow permissions.
 - **All SQL is constant text.** The scope filter is written out in each query rather than pasted in, so Ruff's S608 check passes without being silenced.
+- **Knowledge in the prompt, not a search tool.** The context manager fetches the rules once, up front, so they are always in front of the agent. The short `get_brand_rules` tool stays, because it returns the tolerance as a number.
 - **Instructions in code, with a fixed answer shape.** The proposal is predictable for a supervisor to read and, later, for evals to score. Moving instructions to versioned files arrives with the event stream (every run records its instructions version).
 - **Proposals only.** The agent has no tools that change anything. `adjust_expected_qty` and `notify_brand` arrive once permission tiers and approvals exist (Phase 3).
 
 ## In short
 
-The receiving agent takes one receiving-shortage exception, looks up what was promised, what arrived and what the brand's rules say, does the math per SKU, and proposes a resolution for a person to approve. It can only read, it can only see its own brand's documents, and it logs in as a database user that cannot write anything. This completes Phase 1: a working agent on a hand-built harness, investigating real exceptions from the simulated warehouse.
+The receiving agent takes one receiving-shortage exception, looks up what was promised, what arrived and what the brand's rules say, does the math per SKU, and proposes a resolution for a person to approve. Since Phase 2 it also follows the warehouse's written procedures and the brand's fuller rules, retrieved from the knowledge base for each run. It can only read, it can only see its own brand's documents and rules, and it logs in as a database user that cannot write anything.

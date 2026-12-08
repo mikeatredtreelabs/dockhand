@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from dockhand.harness.loop import Tool, ToolInputError
+from dockhand.harness.conversation import Tool, ToolInputError
 
 FieldType = Literal["string", "integer", "number", "boolean"]
 

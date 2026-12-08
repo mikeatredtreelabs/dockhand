@@ -136,3 +136,28 @@ def test_investigate_scopes_the_run_to_the_exceptions_brand(busy_warehouse, agen
     assert isinstance(tool_result, ToolResult) and not tool_result.is_error
     assert json.loads(tool_result.output)["brand_id"] == record.brand_id
     assert result.answer == "proposal"
+
+
+class RecordingModel:
+    """Gives a final answer at once and records the system prompt it was shown."""
+
+    def next_action(self, system, conversation, tools):
+        self.system = system
+        return FinalAnswer("proposal")
+
+
+def test_investigate_gives_the_agent_its_own_brands_rules(busy_warehouse, knowledge_base):
+    record = load_exception(knowledge_base.conn, None)
+    model = RecordingModel()
+
+    result = investigate(record, model, knowledge_base.conn, knowledge_base)
+
+    brand_name = next(b.name for b in catalog.BRANDS if b.id == record.brand_id)
+    assert result.knowledge, "the run should retrieve some knowledge"
+    assert model.system == result.system_prompt
+    assert "## Knowledge for this run" in model.system
+    sources = [snippet.source for snippet in result.knowledge]
+    # Only this brand's rules, plus procedures that apply to every brand
+    other_brands = [b.name for b in catalog.BRANDS if b.id != record.brand_id]
+    assert not any(source.startswith(name) for source in sources for name in other_brands)
+    assert any(source.startswith(brand_name) for source in sources)

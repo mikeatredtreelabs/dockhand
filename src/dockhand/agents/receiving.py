@@ -8,16 +8,19 @@ Starting a run:
 1. Read the exception from the warehouse system.
 2. Set the run's scope (3PL and brand) from the exception record itself. The model never
    chooses it.
-3. Bind the receiving tools to that scope and run the agent loop with the exception as the
-   task.
+3. Bind the receiving tools and the knowledge base search to that scope, and run the agent
+   loop with the exception as the task. The context manager puts the most relevant
+   procedures and brand rules into the agent's instructions.
 
-Run it from the command line on an open exception from the simulator:
+Run it from the command line on an open exception from the simulator (load the knowledge
+base first with `python -m dockhand.knowledge --reset`):
 
     uv run python -m dockhand.agents.receiving              # oldest open shortage
     uv run python -m dockhand.agents.receiving EXC-000003   # a specific one
+    uv run python -m dockhand.agents.receiving --context-budget 2500   # force trimming
 
-In Phase 1 the agent only proposes. It has no tools that change anything, so nothing in
-the warehouse is adjusted and no brand is contacted.
+The agent only proposes. It has no tools that change anything, so nothing in the warehouse
+is adjusted and no brand is contacted.
 """
 
 import argparse
@@ -27,9 +30,12 @@ from dataclasses import dataclass
 
 import psycopg
 
+from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
+from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.harness.tools import RunScope, ToolRegistry
+from dockhand.knowledge.store import KnowledgeBase
 from dockhand.tools.warehouse import warehouse_tools
 from dockhand.warehouse.db import connect_agent
 
@@ -43,7 +49,8 @@ the supplier's advance ship notice (ASN) promised, and propose how to resolve it
 How to investigate:
 1. Get the ASN to see what was promised for each SKU, and each SKU's unit cost.
 2. Get the receipt to see what was actually counted.
-3. Get the brand's rules: its shortage tolerance and handling rules.
+3. Get the brand's rules: its shortage tolerance and handling rules. The knowledge section
+   below adds the warehouse's written procedures and the brand's fuller rules.
 4. For each SKU that is short, work out the units short, the percentage short
    (units short / ASN quantity x 100), and the value short (units short x unit cost).
 5. Compare each SKU's percentage with the brand's tolerance. A shortage at or below the
@@ -56,10 +63,11 @@ do not match the exception, say so instead of guessing.
 Your final answer is a proposal for a warehouse supervisor, in this shape:
 - Summary: one sentence.
 - Findings: each short SKU with expected, received, units short, % short, and $ short.
-- Brand rule applied: the tolerance and the rule that decides the outcome.
-- Proposed resolution: the specific actions (for example: adjust the expected quantity in
-  the warehouse system; notify the brand with the ASN number and the missing quantity by
-  SKU; hold the adjustment until the brand confirms), in the order they should happen.
+- Rules applied: the tolerance and each rule that decides the outcome, naming its source.
+- Proposed resolution: the specific actions (for example: recount; adjust the expected
+  quantity in the warehouse system; notify the brand with the ASN number and the missing
+  quantity by SKU; hold the adjustment until the brand confirms), in the order they should
+  happen.
 
 You cannot take any action yourself. A person reviews your proposal.
 """
@@ -102,24 +110,47 @@ def load_exception(conn: psycopg.Connection, exception_number: str | None) -> Ex
     return ExceptionRecord(*row)
 
 
-def investigate(record: ExceptionRecord, model: Model, tools_conn: psycopg.Connection) -> RunResult:
-    """Run the receiving agent on one exception."""
+def investigate(
+    record: ExceptionRecord,
+    model: Model,
+    tools_conn: psycopg.Connection,
+    knowledge: KnowledgeBase | None = None,
+    token_budget: int = DEFAULT_TOKEN_BUDGET,
+) -> RunResult:
+    """Run the receiving agent on one exception.
+
+    knowledge: the knowledge base to search; None runs without retrieved knowledge.
+    token_budget: the most each turn's context should be, estimated in tokens.
+    """
     # The scope comes from the exception record, never from the model
     scope = RunScope(threepl_id=record.threepl_id, brand_id=record.brand_id)
     registry = ToolRegistry()
     for spec in warehouse_tools(tools_conn):
         registry.register(spec)
 
+    context = ContextManager(
+        # The knowledge search is locked to this run's scope, like the tools
+        retrieve=knowledge.retriever(scope) if knowledge else None,
+        summarize=model_summarizer(model),
+        token_budget=token_budget,
+    )
     task = (
         f"Investigate exception {record.exception_number}: a receiving shortage for brand "
         f"{record.brand_id} on ASN {record.asn_number} (receipt {record.receipt_number})."
     )
-    return run_agent(model, INSTRUCTIONS, task, registry.bind(scope, TOOL_NAMES))
+    tools = registry.bind(scope, TOOL_NAMES)
+    return run_agent(model, INSTRUCTIONS, task, tools, context=context)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the receiving agent on one exception.")
     parser.add_argument("exception", nargs="?", help="e.g. EXC-000003; default: oldest open")
+    parser.add_argument(
+        "--context-budget",
+        type=int,
+        default=DEFAULT_TOKEN_BUDGET,
+        help="most tokens per turn's context (estimated); set it low to see trimming",
+    )
     args = parser.parse_args()
     # The answer can contain symbols such as the multiplication sign; Windows terminals default
     # to an older encoding that cannot print them
@@ -129,13 +160,32 @@ def main() -> None:
     with connect_agent() as conn:
         record = load_exception(conn, args.exception)
         print(f"Investigating {record.exception_number} ({record.brand_id})...\n")
-        result = investigate(record, model, conn)
+        knowledge = KnowledgeBase(conn, FastEmbedEmbedder())
+        result = investigate(record, model, conn, knowledge, args.context_budget)
 
+    print("Knowledge retrieved:")
+    for snippet in result.knowledge:
+        print(f"   {snippet.source}")
+    if not result.knowledge:
+        print("   none (load it with: uv run python -m dockhand.knowledge --reset)")
+    print()
     for entry in result.conversation:
         if isinstance(entry, ToolCall):
             print(f"-> {entry.tool} {json.dumps(entry.input)}")
         elif isinstance(entry, ToolResult) and entry.is_error:
             print(f"   ! {entry.output}")
+
+    print("\nContext per turn (estimated tokens):")
+    for report in result.context_reports:
+        line = f"   turn {report.turn}: {report.full_tokens:,} full, {report.sent_tokens:,} sent"
+        if report.results_trimmed:
+            line += f", {report.results_trimmed} old results trimmed"
+        if report.summarized:
+            line += ", earlier turns summarized"
+        if report.over_budget:
+            line += ", over budget"
+        print(line)
+
     print(f"\nStatus: {result.status} after {result.turns} turns\n")
     print(result.answer or "No answer: the run stopped before the agent finished.")
     seconds = sum(call.duration_ms for call in model.calls) / 1000

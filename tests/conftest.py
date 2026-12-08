@@ -9,12 +9,17 @@ If PostgreSQL is not running, database tests are skipped locally (start it with
 silently skipped.
 """
 
+import hashlib
+import math
 import os
+import re
 from datetime import UTC, datetime
 
 import psycopg
 import pytest
 
+from dockhand.knowledge.demo import demo_documents
+from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
 from dockhand.warehouse.db import connect, connect_agent, reset_warehouse
 
 ADMIN_URL = os.environ.get(
@@ -64,3 +69,43 @@ def agent_conn(warehouse_conn):
     """A read-only agent connection to the same freshly reset test warehouse."""
     with connect_agent(TEST_AGENT_DATABASE_URL) as conn:
         yield conn
+
+
+class WordEmbedder:
+    """A fake embedding model for tests: no download, same answer every time.
+
+    Each word is hashed to one of 384 positions, so texts that share words get similar
+    vectors. That is enough to test storing, ranking and scope filtering; how well the real
+    model understands meaning is checked by hand (docs/harness/04-context-manager.md).
+    """
+
+    name = "test-word-hash"
+    dimensions = 384
+
+    def _vector(self, text: str) -> list[float]:
+        vector = [0.0] * self.dimensions
+        for word in re.findall(r"[a-z0-9]+", text.lower()):
+            position = int(hashlib.sha256(word.encode()).hexdigest(), 16) % self.dimensions
+            vector[position] += 1.0
+        length = math.sqrt(sum(value * value for value in vector)) or 1.0
+        return [value / length for value in vector]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
+
+@pytest.fixture
+def embedder() -> WordEmbedder:
+    return WordEmbedder()
+
+
+@pytest.fixture
+def knowledge_base(warehouse_conn, agent_conn, embedder):
+    """The demo knowledge base, loaded with the fake embedder, searched as the agent user."""
+    reset_knowledge(warehouse_conn)
+    for document in demo_documents():
+        add_document(warehouse_conn, document, embedder)
+    return KnowledgeBase(agent_conn, embedder)

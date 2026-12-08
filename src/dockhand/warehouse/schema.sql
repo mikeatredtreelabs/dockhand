@@ -12,7 +12,7 @@
 
 DROP SCHEMA IF EXISTS warehouse CASCADE;
 CREATE SCHEMA warehouse;
-SET search_path TO warehouse;
+SET search_path TO warehouse, public;
 
 -- The 3PL: the warehouse company. One tenant in Dockhand terms.
 CREATE TABLE threepls (

@@ -1,6 +1,6 @@
 # 1. Agent loop
 
-Code: [`src/dockhand/harness/loop.py`](../../src/dockhand/harness/loop.py). Tests: [`tests/test_agent_loop.py`](../../tests/test_agent_loop.py).
+Code: [`src/dockhand/harness/loop.py`](../../src/dockhand/harness/loop.py), with the conversation types in [`conversation.py`](../../src/dockhand/harness/conversation.py). Tests: [`tests/test_agent_loop.py`](../../tests/test_agent_loop.py).
 
 ## What it does
 
@@ -10,10 +10,10 @@ In Dockhand every exception becomes a run of this loop. For a receiving shortage
 
 ## How it works
 
-`run_agent(model, system, task, tools, max_turns)`:
+`run_agent(model, system, task, tools, max_turns, context)`:
 
-1. Start the conversation with the task, for example "Investigate EXC-000003".
-2. Send the model the agent's instructions (`system`), **the whole conversation so far**, and the list of tools.
+1. Start the conversation with the task, for example "Investigate EXC-000003". Ask the context manager (component 4) for the system prompt: the agent's instructions plus knowledge retrieved for this task.
+2. Send the model the system prompt, **the conversation so far** (a copy the context manager may trim to fit a budget), and the list of tools.
 3. The model replies with one action:
    - `FinalAnswer`: the run is done. Return the answer.
    - `ToolCall`: a request to run a tool with some input.
@@ -24,7 +24,7 @@ In Dockhand every exception becomes a run of this loop. For a receiving shortage
 ```mermaid
 flowchart TD
     start(["run_agent: task arrives"]) --> conv["Conversation = the task"]
-    conv --> ask["Ask the model for the next action<br/>sending instructions + whole conversation + tool list"]
+    conv --> ask["Ask the model for the next action<br/>sending system prompt + conversation + tool list"]
     ask --> what{"What did it reply?"}
     what -- "FinalAnswer" --> done(["Return: completed, with the answer"])
     what -- "ToolCall" --> known{"Is there a tool<br/>with that name?"}
@@ -39,7 +39,7 @@ flowchart TD
 
 ### The conversation grows every turn
 
-The model has no memory between calls, so the loop resends everything each time. That is why a long run costs more per turn than a short one: each call carries the whole history.
+The model has no memory between calls, so the loop resends the conversation each time. That is why a long run costs more per turn than a short one: each call carries the history. The context manager (component 4) keeps that copy under a budget; the loop's own conversation is always complete, because it is the run's record.
 
 ```mermaid
 sequenceDiagram
@@ -59,13 +59,14 @@ sequenceDiagram
 | Name | What it is |
 |---|---|
 | `UserMessage` | The task the run started with |
+| `Summary` | A short account of earlier turns, only in the copy the context manager sends when a conversation is too long |
 | `ToolCall` | The model asking for a tool. Only a request until the loop acts on it |
 | `ToolResult` | What the tool returned, or why it could not run (`is_error`) |
 | `FinalAnswer` | The model saying it is done |
 | `Tool` | A name, description and input schema the model sees, and the function the loop runs. Built by the tool system (component 3) |
 | `ToolInputError` | Raised by a tool to refuse the model's input; the loop sends the reason back as an error result |
 | `Model` | Anything with `next_action(system, conversation, tools)` that returns a `ToolCall` or `FinalAnswer` |
-| `RunResult` | How the run ended (`completed` or `max_turns`), the answer, the number of turns, and the full conversation |
+| `RunResult` | How the run ended (`completed` or `max_turns`), the answer, the number of turns, the full conversation, the system prompt used, the knowledge retrieved and the context manager's per-turn reports |
 
 ## Design decisions and tradeoffs
 
@@ -73,6 +74,7 @@ sequenceDiagram
 - **The loop does not know which model it talks to.** It depends only on the `Model` interface. The Claude Code client (component 2, decision 0003), a future API-key client and the tests' scripted fake all plug in the same way. Without this, the tests would need a real model and CI would cost money.
 - **The conversation is Dockhand's own types, not one provider's message format.** Each model client translates it into what its provider expects. This keeps the loop neutral between providers.
 - **The model suggests, the loop decides.** A `ToolCall` is data. Nothing runs unless the loop finds a matching tool. Later components check each call before it runs: input validation (3) and permission tiers (7).
+- **The conversation types live in `conversation.py`.** They started in `loop.py` and moved in Phase 2, because the context manager needs them too and the loop uses the context manager. `loop.py` re-exports them, so imports from it keep working.
 - **One action per turn.** Each reply is either one tool request or a final answer. Some APIs allow several tool calls at once, which is faster but harder to follow and to govern. One at a time is enough for exception work.
 - **A simple turn cap now.** `max_turns` (default 10) stops a confused model from looping forever. Component 5 replaces it with turn, token and dollar budgets.
 - **Known gaps, filled by later components.** A refused input (`ToolInputError`) goes back to the model, but any other exception from a tool currently stops the run (component 6 feeds failures back to the model). Nothing is recorded yet beyond the returned conversation (component 8). Runs cannot pause and resume (component 9).

@@ -65,11 +65,12 @@ Everything else:
 | File | What it does |
 |---|---|
 | `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
-| `src/dockhand/harness/` | The agent harness. Phase 1 has started it with the agent loop (`loop.py`, see [harness/01-agent-loop.md](harness/01-agent-loop.md)) |
+| `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py` (with `conversation.py` and `embeddings.py`). See [harness/](harness/README.md) |
+| `src/dockhand/knowledge/` | The knowledge base: the 3PL's procedures and brand rules as embedded chunks in their own `knowledge` schema, the demo documents, and the loader (see [harness/04-context-manager.md](harness/04-context-manager.md)) |
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |
 | `src/dockhand/agents/receiving.py` | The receiving agent: instructions, and a command that runs it on an open exception (see [agents/receiving.md](agents/receiving.md)) |
 | `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
-| `tests/test_*.py` | Shortage math, simulator behaviour, status counts, health check |
+| `tests/test_*.py` | Shortage math, simulator, status counts, health check, and each harness component, the knowledge base and the receiving agent |
 | `pyproject.toml` | Dependencies and the Ruff rule list, including the security rules |
 | `docker-compose.yml` | Starts PostgreSQL for local development (see [Docker](#docker-what-it-is-and-what-we-use-it-for)) |
 | `.github/workflows/ci.yml` | The checks every pull request must pass |

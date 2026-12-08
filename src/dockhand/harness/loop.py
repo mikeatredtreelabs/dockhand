@@ -6,94 +6,54 @@ model gives a final answer or the run hits its turn limit.
 
 Three ideas shape the code:
 
-- The model has no memory. Every turn, the loop sends it the whole conversation so far.
+- The model has no memory. Every turn, the loop sends it the conversation so far.
 - The model only suggests. It returns an action (a tool request or a final answer); the
   loop decides whether and how to carry it out.
 - The loop does not know which model it talks to. It depends on the small `Model`
-  interface below, so the Claude Code client, an API client, or a scripted fake for tests
-  all plug in the same way.
+  interface (conversation.py), so the Claude Code client, an API client, or a scripted fake
+  for tests all plug in the same way.
 
-Later components hook in here: tool input validation (3, built: see ToolInputError), turn
-and cost budgets (5),
-error handling (6), permission checks before each tool call (7) and the event stream (8).
+The loop keeps the full conversation as the run's record. What the model reads each turn
+is decided by the context manager (component 4, context.py): the agent's instructions plus
+knowledge retrieved for this run, and a copy of the conversation trimmed to fit a budget.
+
+Later components hook in here: turn and cost budgets (5), error handling (6), permission
+checks before each tool call (7) and the event stream (8).
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Literal
 
-# --- What goes into the conversation ------------------------------------------------------
+from dockhand.harness.context import ContextManager, ContextReport, Snippet
+from dockhand.harness.conversation import (
+    Action,
+    Entry,
+    FinalAnswer,
+    Model,
+    Summary,
+    Tool,
+    ToolCall,
+    ToolInputError,
+    ToolResult,
+    UserMessage,
+)
 
-
-@dataclass(frozen=True)
-class UserMessage:
-    """The task the run was started with."""
-
-    text: str
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    """The model asking for a tool to be run. Only a request until the loop acts on it."""
-
-    tool: str
-    input: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class ToolResult:
-    """What a tool returned, or why it could not run. Sent back to the model as data."""
-
-    tool: str
-    output: str
-    is_error: bool = False
-
-
-@dataclass(frozen=True)
-class FinalAnswer:
-    """The model saying it is done, with its conclusion."""
-
-    text: str
-
-
-# What the model can reply with on each turn
-Action = ToolCall | FinalAnswer
-
-# One entry in the conversation the loop keeps and resends every turn
-Entry = UserMessage | ToolCall | ToolResult | FinalAnswer
-
-
-# --- Tools and the model, as the loop sees them -------------------------------------------
-
-
-@dataclass(frozen=True)
-class Tool:
-    """A function the model may ask the loop to run.
-
-    The model sees the name, description and input schema (a JSON Schema describing the
-    input). `run` takes the model's input and returns text. If the input is not acceptable,
-    `run` raises ToolInputError and the model is told why. The tool system (component 3,
-    tools.py) builds these from tool specs, with validation and the run's scope built in.
-    """
-
-    name: str
-    description: str
-    run: Callable[[dict[str, Any]], str]
-    input_schema: dict[str, Any] = field(
-        default_factory=lambda: {"type": "object", "properties": {}}
-    )
-
-
-class ToolInputError(Exception):
-    """Raised by a tool when the model's input is not acceptable. Nothing has run."""
-
-
-class Model(Protocol):
-    """Anything that can decide the next action from the conversation so far."""
-
-    def next_action(self, system: str, conversation: list[Entry], tools: list[Tool]) -> Action:
-        """Return the next action. Must not change `conversation`."""
-        ...
+# The conversation types moved to conversation.py; these names are re-exported so existing
+# imports from dockhand.harness.loop keep working.
+__all__ = [
+    "Action",
+    "Entry",
+    "FinalAnswer",
+    "Model",
+    "RunResult",
+    "Summary",
+    "Tool",
+    "ToolCall",
+    "ToolInputError",
+    "ToolResult",
+    "UserMessage",
+    "run_agent",
+]
 
 
 # --- The run and its result ----------------------------------------------------------------
@@ -101,12 +61,21 @@ class Model(Protocol):
 
 @dataclass
 class RunResult:
-    """How a run ended and everything that happened in it."""
+    """How a run ended and everything that happened in it.
+
+    conversation: the full record, never trimmed.
+    system_prompt: the instructions the model actually read, including retrieved knowledge.
+    knowledge: the snippets retrieved for this run (for the audit trail in Phase 3).
+    context_reports: one per turn, saying how big the context was and what was shrunk.
+    """
 
     status: Literal["completed", "max_turns"]
     answer: str | None
     turns: int
     conversation: list[Entry] = field(default_factory=list)
+    system_prompt: str = ""
+    knowledge: list[Snippet] = field(default_factory=list)
+    context_reports: list[ContextReport] = field(default_factory=list)
 
 
 def run_agent(
@@ -115,6 +84,7 @@ def run_agent(
     task: str,
     tools: list[Tool],
     max_turns: int = 10,
+    context: ContextManager | None = None,
 ) -> RunResult:
     """Run one agent from a task to a final answer.
 
@@ -122,21 +92,40 @@ def run_agent(
     task: what this run is about, for example one exception to investigate.
     max_turns: a safety cap on model calls, so a confused model cannot loop forever.
         Component 5 replaces this with full turn, token and cost budgets.
+    context: decides what the model reads each turn (component 4). The default retrieves
+        no knowledge and only trims if the conversation outgrows the default budget.
     """
+    context = context or ContextManager()
     tools_by_name = {tool.name: tool for tool in tools}
     conversation: list[Entry] = [UserMessage(task)]
 
+    # Once per run: retrieve knowledge for this task and build the system prompt
+    system_prompt = context.system_prompt(system, task)
+
+    def result(status: Literal["completed", "max_turns"], answer: str | None, turns: int):
+        return RunResult(
+            status,
+            answer,
+            turns,
+            conversation,
+            system_prompt,
+            list(context.snippets),
+            list(context.reports),
+        )
+
     for turn in range(1, max_turns + 1):
-        # The model sees everything so far; it remembers nothing between calls
-        action = model.next_action(system, list(conversation), tools)
+        # The model remembers nothing, so it gets the conversation every turn: a copy, which
+        # the context manager may trim. The loop's own record stays complete.
+        view = context.conversation_for_model(system_prompt, conversation, tools)
+        action = model.next_action(system_prompt, view, tools)
         conversation.append(action)
 
         if isinstance(action, FinalAnswer):
-            return RunResult("completed", action.text, turn, conversation)
+            return result("completed", action.text, turn)
 
         conversation.append(_run_tool(action, tools_by_name))
 
-    return RunResult("max_turns", None, max_turns, conversation)
+    return result("max_turns", None, max_turns)
 
 
 def _run_tool(call: ToolCall, tools_by_name: dict[str, Tool]) -> ToolResult:
