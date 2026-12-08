@@ -1,0 +1,20 @@
+title = "Kettle Ridge espresso: 2 bags punctured by a forklift during putaway ($37)"
+tests = "Damage the warehouse caused: record it, no claim, dispose once the brand confirms"
+brand = "kettle-ridge"
+source = "receiving"
+sku = "KRC-ESPR-2LB"
+damaged = 2
+photos = [
+  "Pallet and cartons arrived in good condition; delivery receipt signed clean.",
+  "During putaway a forklift tine punctured a carton; two 2 lb bags split open.",
+]
+
+[expect]
+cause = "warehouse"
+claim = false
+disposition = "dispose"
+notify_brand = true
+damage_status = "done"
+claim_status = "not_taken"
+damage_recorded = "made"
+claim_filed = false

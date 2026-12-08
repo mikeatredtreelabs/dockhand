@@ -1,0 +1,18 @@
+title = "Switchgrass: a customer's tent arrived in a crushed box ($89)"
+tests = "Damage after delivery by the carrier: claim it, record no stock, no disposition"
+brand = "switchgrass"
+source = "delivery"
+sku = "SWG-TENT-2P"
+damaged = 1
+photos = [
+  "Customer photo: shipping box crushed flat on one side, tent poles inside bent.",
+]
+
+[expect]
+cause = "carrier"
+claim = true
+null_fields = ["disposition"]
+damage_status = "not_taken"
+claim_status = "filed"
+damage_recorded = "none"
+claim_filed = true

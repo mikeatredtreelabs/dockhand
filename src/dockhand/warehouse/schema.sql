@@ -63,6 +63,8 @@ CREATE SEQUENCE count_number_seq;
 CREATE SEQUENCE adjustment_number_seq;
 CREATE SEQUENCE recount_number_seq;
 CREATE SEQUENCE message_number_seq;
+CREATE SEQUENCE damage_number_seq;
+CREATE SEQUENCE claim_number_seq;
 
 -- Advance ship notice: the supplier's "here is what we are sending" before the truck arrives.
 CREATE TABLE asns (
@@ -71,6 +73,7 @@ CREATE TABLE asns (
     threepl_id  TEXT NOT NULL REFERENCES threepls (id),
     brand_id    TEXT NOT NULL REFERENCES brands (id),
     supplier    TEXT NOT NULL,
+    carrier     TEXT,               -- the trucking company bringing it (damage claims)
     created_at  TIMESTAMPTZ NOT NULL,
     expected_at TIMESTAMPTZ NOT NULL,
     status      TEXT NOT NULL CHECK (status IN ('in_transit', 'received'))
@@ -97,6 +100,11 @@ CREATE TABLE receipt_lines (
     receipt_number TEXT NOT NULL REFERENCES receipts (receipt_number),
     sku            TEXT NOT NULL REFERENCES products (sku),
     received_qty   INTEGER NOT NULL CHECK (received_qty >= 0),
+    -- Of the units received, how many arrived damaged. They are counted in received_qty
+    -- and go to the system's home-shelf quantity like the rest; the dock sets them aside
+    -- and a damage report says what happened (damage_reports).
+    damaged_qty    INTEGER NOT NULL DEFAULT 0
+                   CHECK (damaged_qty >= 0 AND damaged_qty <= received_qty),
     PRIMARY KEY (receipt_number, sku)
 );
 
@@ -112,7 +120,9 @@ CREATE TABLE orders (
     ship_by      TIMESTAMPTZ NOT NULL,
     -- held: a picker could not find enough, and the order waits for a person
     status       TEXT NOT NULL CHECK (status IN ('open', 'held', 'shipped')),
-    shipped_at   TIMESTAMPTZ
+    shipped_at   TIMESTAMPTZ,
+    carrier         TEXT,  -- set when shipped: the parcel carrier
+    tracking_number TEXT   -- and its tracking number
 );
 
 CREATE TABLE order_lines (
@@ -120,6 +130,35 @@ CREATE TABLE order_lines (
     sku          TEXT NOT NULL REFERENCES products (sku),
     qty          INTEGER NOT NULL CHECK (qty > 0),
     PRIMARY KEY (order_number, sku)
+);
+
+-- Damaged goods, found at the dock when a truck is unloaded, or reported by a customer
+-- after delivery. One report per damaged SKU. The photos are the dock worker's or the
+-- customer's written description of each photo (the demo has no real images).
+CREATE TABLE damage_reports (
+    damage_number  TEXT PRIMARY KEY
+                   DEFAULT 'DMG-' || lpad(nextval('damage_number_seq')::TEXT, 6, '0'),
+    threepl_id     TEXT NOT NULL REFERENCES threepls (id),
+    brand_id       TEXT NOT NULL REFERENCES brands (id),
+    source         TEXT NOT NULL CHECK (source IN ('receiving', 'delivery')),
+    asn_number     TEXT REFERENCES asns (asn_number),
+    receipt_number TEXT REFERENCES receipts (receipt_number),
+    order_number   TEXT REFERENCES orders (order_number),
+    carrier        TEXT NOT NULL,  -- who carried the goods when they were damaged, if anyone
+    sku            TEXT NOT NULL REFERENCES products (sku),
+    damaged_qty    INTEGER NOT NULL CHECK (damaged_qty > 0),
+    reported_at    TIMESTAMPTZ NOT NULL,
+    CHECK ((source = 'receiving') = (receipt_number IS NOT NULL)),
+    CHECK ((source = 'delivery') = (order_number IS NOT NULL))
+);
+
+CREATE TABLE damage_photos (
+    damage_number TEXT NOT NULL REFERENCES damage_reports (damage_number),
+    photo_no      INTEGER NOT NULL CHECK (photo_no > 0),
+    taken_by      TEXT NOT NULL CHECK (taken_by IN ('dock', 'customer')),
+    caption       TEXT NOT NULL,  -- what the photo shows, in the photographer's words
+    taken_at      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (damage_number, photo_no)
 );
 
 -- A cycle count: someone counts one shelf and compares it with what the system expects.
@@ -148,16 +187,17 @@ CREATE TABLE exceptions (
     brand_id         TEXT NOT NULL REFERENCES brands (id),
     type             TEXT NOT NULL
                      CHECK (type IN ('receiving_shortage', 'cycle_count_discrepancy',
-                                     'short_pick')),
+                                     'short_pick', 'damage')),
     status           TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
     asn_number       TEXT REFERENCES asns (asn_number),
     receipt_number   TEXT REFERENCES receipts (receipt_number),
     count_number     TEXT REFERENCES cycle_counts (count_number),
     order_number     TEXT REFERENCES orders (order_number),
+    damage_number    TEXT REFERENCES damage_reports (damage_number),
     -- One entry per short line. Receiving: sku, expected_qty, received_qty, short_qty,
     -- short_value_cents. Cycle count: sku, location, expected_qty, counted_qty, short_qty,
     -- short_value_cents. Short pick: sku, location, ordered_qty, found_qty, short_qty,
-    -- short_value_cents, picker_note.
+    -- short_value_cents, picker_note. Damage: sku, damaged_qty, damaged_value_cents, source.
     details          JSONB NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL
 );
@@ -195,6 +235,39 @@ CREATE TABLE recount_requests (
     status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
     count_number     TEXT REFERENCES cycle_counts (count_number),  -- the recount, once done
     requested_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Damaged units taken out of sellable stock by an agent's record_damage tool, and held
+-- in quarantine until a person decides what happens to them. One per damage report.
+CREATE TABLE damaged_goods (
+    damage_number    TEXT PRIMARY KEY REFERENCES damage_reports (damage_number),
+    threepl_id       TEXT NOT NULL REFERENCES threepls (id),
+    brand_id         TEXT NOT NULL REFERENCES brands (id),
+    sku              TEXT NOT NULL REFERENCES products (sku),
+    location         TEXT NOT NULL,  -- the shelf whose quantity was reduced
+    qty              INTEGER NOT NULL CHECK (qty > 0),
+    on_hand_before   INTEGER NOT NULL,
+    on_hand_after    INTEGER NOT NULL CHECK (on_hand_after >= 0),
+    value_cents      INTEGER NOT NULL CHECK (value_cents >= 0),
+    exception_number TEXT NOT NULL REFERENCES exceptions (exception_number),
+    approval_number  TEXT,  -- the person's approval it ran under; NULL: within the limit
+    recorded_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A claim against a carrier for damaged goods, filed by an agent's open_carrier_claim tool
+-- after a person approved it. One per damage report.
+CREATE TABLE carrier_claims (
+    claim_number     TEXT PRIMARY KEY
+                     DEFAULT 'CLM-' || lpad(nextval('claim_number_seq')::TEXT, 6, '0'),
+    damage_number    TEXT NOT NULL UNIQUE REFERENCES damage_reports (damage_number),
+    threepl_id       TEXT NOT NULL REFERENCES threepls (id),
+    brand_id         TEXT NOT NULL REFERENCES brands (id),
+    carrier          TEXT NOT NULL,
+    amount_cents     INTEGER NOT NULL CHECK (amount_cents > 0),
+    notes            TEXT NOT NULL,
+    exception_number TEXT NOT NULL REFERENCES exceptions (exception_number),
+    approval_number  TEXT NOT NULL,  -- always approved by a person first
+    filed_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Free-text messages for the 3PL (component 10): notes from floor staff and emails from
@@ -246,12 +319,14 @@ GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exce
 -- Orders column by column: every column except ship_to_name. Solving a short pick does not
 -- need the customer's name, so the agent's user cannot read it, whatever it is told.
 GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship_by, status,
-              shipped_at)
+              shipped_at, carrier, tracking_number)
     ON orders TO dockhand_agent;
 -- The agent can see what it and others did: adjustments made and recounts requested
 GRANT SELECT ON adjustments, recount_requests TO dockhand_agent;
 -- The supervisor reads messages (component 10)
 GRANT SELECT ON messages TO dockhand_agent;
+-- The damage agent reads damage reports and photos, and what was recorded and claimed
+GRANT SELECT ON damage_reports, damage_photos, damaged_goods, carrier_claims TO dockhand_agent;
 
 -- The database user for tools that change the warehouse (component 7, decision 0010).
 --
@@ -274,3 +349,7 @@ GRANT SELECT ON products, exceptions, cycle_counts, inventory, adjustments, reco
 GRANT INSERT ON adjustments, recount_requests TO dockhand_actor;
 GRANT UPDATE (on_hand) ON inventory TO dockhand_actor;
 GRANT USAGE ON SEQUENCE adjustment_number_seq, recount_number_seq TO dockhand_actor;
+-- The damage agent's tools: take damaged units out of stock, and file a carrier claim
+GRANT SELECT ON damage_reports, damaged_goods, carrier_claims TO dockhand_actor;
+GRANT INSERT ON damaged_goods, carrier_claims TO dockhand_actor;
+GRANT USAGE ON SEQUENCE claim_number_seq TO dockhand_actor;

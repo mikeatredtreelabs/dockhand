@@ -68,6 +68,7 @@ sequenceDiagram
 4. **The decision becomes the answer to the held call**: *"A person (Dana Ruiz) approved approval request APR-000002, and the harness ran exactly the call you asked for. The tool returned: ..."*, or for a rejection, what was rejected, the person's note, and that no tools are available.
 5. **This part gets its own small budget** (decision 0013): the 3PL's resume limits, 2 turns, 30,000 tokens, $0.10 and 60 seconds by default, still capped by the monthly budget. After an approval the agent keeps its tools, so it can check its work. After a rejection it gets **no tools**: one answer, so a person's "no" can never turn into the agent trying something else.
 6. **One run, one trace.** The resumed part keeps the run id, and its events carry on numbering where the last part stopped, starting with `run_resumed` (who decided, and this part's limits). The ledger gets a row for part 2.
+7. **A resumed part can pause again.** The damage agent can be held twice in one run: recording damage worth more than the limit, then the carrier claim, which always needs a person (decision 0015). Each pause and resume repeats steps 1 to 6, with the same run id, so one run can have three parts. No harness change was needed for this; the eval runner approves pauses in a loop.
 
 ### Resuming after a crash
 

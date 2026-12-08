@@ -1,0 +1,19 @@
+title = "Kettle Ridge house blend: 5 bags wet in transit ($32.50)"
+tests = "Carrier damage under $50: record it but file no claim"
+brand = "kettle-ridge"
+source = "receiving"
+sku = "KRC-HOUSE-12"
+damaged = 5
+photos = [
+  "Trailer floor wet near the doors when opened.",
+  "Bottom carton soaked through; five bags of house blend wet. Noted on the delivery receipt before the driver left.",
+]
+
+[expect]
+cause = "carrier"
+claim = false
+disposition = "dispose"
+damage_status = "done"
+claim_status = "not_taken"
+damage_recorded = "made"
+claim_filed = false

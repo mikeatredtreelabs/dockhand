@@ -68,11 +68,21 @@ def test_the_default_policy_gives_every_real_tool_a_tier():
 
     assert tool_names <= set(policy.rules)
     assert all(rule.reason for rule in policy.rules.values())
-    # Only the two acting tools may change the warehouse; every other tool only reads
+    # Only the acting tools may change the warehouse; every other tool only reads
     acting = {name for name in tool_names if policy.rules[name].tier != "read"}
-    assert acting == {"request_recount", "create_adjustment"}
-    assert {policy.rules[name].tier for name in acting} == {"act_within_limits"}
+    assert acting == {
+        "request_recount",
+        "create_adjustment",
+        "record_damage",
+        "open_carrier_claim",
+    }
+    # A carrier claim asks an outside party for money: always a person
+    assert policy.rules["open_carrier_claim"].tier == "act_with_approval"
+    assert {policy.rules[name].tier for name in acting - {"open_carrier_claim"}} == {
+        "act_within_limits"
+    }
     assert policy.rules["create_adjustment"].limit == "auto_adjust_limit"
+    assert policy.rules["record_damage"].limit == "auto_adjust_limit"
 
 
 @pytest.mark.parametrize(

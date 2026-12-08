@@ -125,7 +125,10 @@ def run_scenario(
         approvals=approvals,
     )
     parts = [result]
-    if result.status == "paused" and approvals is not None and actor_conn is not None:
+    # A run can pause more than once (the damage agent: a held record, then a claim)
+    while result.status == "paused" and approvals is not None and actor_conn is not None:
+        if len(parts) > 3:
+            break  # never loop forever on a run that keeps pausing
         _, resumed = decide(
             approvals,
             result.approval_number,
@@ -136,9 +139,10 @@ def run_scenario(
             tools_conn or agent_conn,
             actor_conn,
         )
-        if resumed is not None:
-            result = resumed
-            parts.append(resumed)
+        if resumed is None:
+            break
+        result = resumed
+        parts.append(resumed)
     from_answer = {k: v for k, v in scenario.expect.items() if k not in eval_agent.outcome_keys}
     checks = score(from_answer, result)
     if eval_agent.outcome is not None and result.status == "completed":

@@ -14,7 +14,7 @@ DEMO_FOLDER = Path(__file__).with_name("demo")
 # (file, brand or None for a 3PL procedure)
 DEMO_FILES = (
     ("receiving-shortages.md", None),
-    ("receiving-damage.md", None),
+    ("damaged-goods.md", None),
     ("cycle-counts.md", None),
     ("order-exceptions.md", None),
     ("brand-communication.md", None),

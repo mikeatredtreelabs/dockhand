@@ -276,6 +276,7 @@ def test_the_demo_settings_are_read_back(approvals):
     assert settings.enabled_actions == {
         "request_recount",
         "create_adjustment",
+        "record_damage",
         "assign_agent",
         "route_to_person",
     }

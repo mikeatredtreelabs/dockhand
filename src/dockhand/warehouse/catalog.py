@@ -40,7 +40,8 @@ BRANDS = (
             "without notifying the brand. Larger shortages must be reported to the brand "
             "within one business day. Store all coffee away from strong-smelling goods. "
             "If an order cannot be filled in full, ask the brand to approve shipping what is "
-            "available now and the rest later."
+            "available now and the rest later. Damaged goods are disposed of once the brand "
+            "confirms by email."
         ),
         suppliers=("Blue Mesa Green Coffee Importers", "Harlow Packaging Supply"),
     ),
@@ -53,7 +54,8 @@ BRANDS = (
             "the missing quantity by SKU. Do not adjust expected quantities until the "
             "brand confirms. Tents and sleeping bags must be stored off the floor. "
             "Report any inventory write-off over $100 to the brand. Never split an order: "
-            "hold it until it can ship complete."
+            "hold it until it can ship complete. Never dispose of damaged goods: hold them "
+            "for the brand."
         ),
         suppliers=("Northfork Textile Works", "Cairn Ridge Manufacturing"),
     ),
@@ -66,7 +68,8 @@ BRANDS = (
             "of every case received. Reject any case with less than 6 months to expiry. "
             "Pet food is shipped oldest expiry first. Report every inventory write-off to "
             "the brand. If an order cannot be filled in full, ask the brand to approve "
-            "cancelling the short line so the rest ships on time."
+            "cancelling the short line so the rest ships on time. Damaged pet food is destroyed "
+            "once the brand confirms in writing."
         ),
         suppliers=("Meadowline Pet Foods", "Copperleaf Co-Packers"),
     ),
@@ -102,6 +105,11 @@ RESERVE_STOCK = {
     "BWP-KIB-CHK-15": ("R-03-01", 16),
     "BWP-TREAT-JRK": ("R-03-02", 48),
 }
+
+# Invented carriers. Trucks bring ASNs in; parcel carriers take orders out. A carrier that
+# damages goods in transit is liable, which is what a carrier claim recovers.
+FREIGHT_CARRIERS = ("Piedmont Freight Lines", "Red Hills Trucking")
+PARCEL_CARRIERS = (("Blue Ridge Parcel", "BRP"), ("Coastal Express", "CEX"))
 
 # Invented ship-to customers for orders: (name, city)
 CUSTOMERS = (

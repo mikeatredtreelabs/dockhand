@@ -17,6 +17,11 @@ be stored with general goods.
 Returned tents are unpacked and inspected for tears and missing poles before restocking.
 Anything with damage is held for the brand to decide.
 
+## Damaged goods
+
+Never dispose of damaged Switchgrass goods. Hold every damaged unit in quarantine for the
+brand to collect or inspect: tents and stoves can often be repaired and sold as seconds.
+
 ## Seasonal peaks
 
 From March to May, receiving for Switchgrass is prioritised so stock reaches the shelves
