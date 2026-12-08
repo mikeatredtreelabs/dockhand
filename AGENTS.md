@@ -165,13 +165,14 @@ Recorded in `docs/decisions/0001-stack.md`, with the reasons.
 | Model provider | Anthropic Claude first, behind a provider-neutral model client; a second provider later to prove it |
 | Database | PostgreSQL (row-level security for tenancy, pgvector for retrieval), run locally with Docker Compose |
 | Database access | `psycopg` with plain SQL, no ORM; warehouse tables in their own `warehouse` schema (decision 0002) |
+| Model access (development) | Headless Claude Code (`claude -p`) on the owner's subscription, model Claude Sonnet; tests use a scripted fake model; the public demo will need an API key (decision 0003) |
 | Tools | Ruff for linting and formatting, pytest for tests, GitHub Actions for CI |
 | Where the work happens | Mostly in T3 Code, a GUI that runs coding agents such as Codex and Claude Code |
 
 ## Open decisions (ask me before choosing)
 
 - Hosting platform
-- Which Claude models handle routine vs. complex work (check current model names and prices at the time; do not rely on remembered ones)
+- Which Claude models handle routine vs. complex work beyond Phase 1's Sonnet (check current model names and prices at the time; do not rely on remembered ones)
 - Any library beyond the ones listed in "Decisions made"
 - Which real warehouse system to integrate first
 
@@ -207,9 +208,11 @@ Security is a first-class requirement. The full model, with its layers and their
 
 ## Next task
 
-Phase 0 is done: repository structure, docs conventions, the FastAPI health endpoint, Docker Compose for PostgreSQL, CI with branch protection, the simulated warehouse system (`docs/product/warehouse-simulator.md`, decision 0002), the security model (`docs/security.md`), and the spec-to-pull-request workflow (`docs/software-factory.md`).
+Phase 0 is done (see `docs/architecture.md`). Phase 1 is in progress.
 
-Next: start Phase 1 with component 1, the agent loop. Explain it, build it, and write `docs/harness/01-agent-loop.md`.
+- Component 1, the agent loop: built (`src/dockhand/harness/loop.py`, `docs/harness/01-agent-loop.md`).
+- Next: component 2, the model client. A `Model` implementation that calls headless Claude Code on the owner's subscription (decision 0003). Explain it, build it, and write `docs/harness/02-model-client.md`.
+- Then component 3, the tool system, and the receiving agent with `get_asn`, `get_receipt` and `get_brand_rules`.
 
 ## Working with the software factory
 

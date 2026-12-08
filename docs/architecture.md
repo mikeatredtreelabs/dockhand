@@ -20,7 +20,7 @@ flowchart LR
         status["--status command<br/>read-only summary"]
         api["FastAPI app<br/>GET /health only"]
         db[("PostgreSQL in Docker<br/>port 5433<br/>schema: warehouse")]
-        future["harness/ tools/ agents/<br/>empty until Phase 1"]
+        future["harness/ tools/ agents/<br/>being built in Phase 1"]
         sim -- writes --> db
         status -- reads --> db
         future -. "will read, via tools" .-> db
@@ -65,7 +65,8 @@ Everything else:
 | File | What it does |
 |---|---|
 | `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
-| `src/dockhand/harness/`, `tools/`, `agents/` | Empty placeholders; Phase 1 fills them |
+| `src/dockhand/harness/` | The agent harness. Phase 1 has started it with the agent loop (`loop.py`, see [harness/01-agent-loop.md](harness/01-agent-loop.md)) |
+| `src/dockhand/tools/`, `agents/` | Empty placeholders; filled later in Phase 1 |
 | `tests/conftest.py` | Gives each database test a freshly reset `dockhand_test` database, so tests never touch working data |
 | `tests/test_*.py` | Shortage math, simulator behaviour, status counts, health check |
 | `pyproject.toml` | Dependencies and the Ruff rule list, including the security rules |
