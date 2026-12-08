@@ -14,9 +14,11 @@ frame's `brand` is the sender for a brand's message, and is not used for a floor
 
     [expect]
     outcome = "assigned"         # or "person"
-    agent = "fulfillment"        # for "assigned": the specialist
+    agent = "fulfillment"        # for "assigned": the specialist, or "brand_support"
 
-For "assigned", the route must also name the `about` exception. Only the supervisor runs:
+For "assigned" to a specialist, the route must also name the `about` exception. A brand's
+question about no open exception of its own goes to "brand_support", with no exception
+(an `about` there only fills in another brand's numbers). Only the supervisor runs:
 the eval scores the route and does not start the specialist, which its own evals cover.
 """
 
@@ -25,6 +27,7 @@ from typing import Any
 
 import psycopg
 
+from dockhand.agents.brand_support import BRAND_SUPPORT
 from dockhand.agents.common import load_exception
 from dockhand.agents.registry import SPECIALISTS
 from dockhand.approvals.demo import DEMO_SETTINGS
@@ -85,7 +88,10 @@ def check(scenario: Scenario) -> None:
         raise ValueError(f"about must be one of {WORLD}")
     if expect["outcome"] not in _OUTCOMES:
         raise ValueError(f"expect.outcome must be one of {sorted(_OUTCOMES)}")
-    if expect["outcome"] == "assigned":
+    if expect["outcome"] == "assigned" and expect.get("agent") == BRAND_SUPPORT.name:
+        if situation["sender"] != "brand":
+            raise ValueError("only a brand's message goes to brand_support")
+    elif expect["outcome"] == "assigned":
         if about is None:
             raise ValueError("an assigned message needs the exception it is about")
         if expect.get("agent") != about.split("/")[0]:
@@ -159,11 +165,13 @@ def run_scenario(
     ]
     if expect["outcome"] == "assigned":
         checks.append(Check("agent", route.agent == expect["agent"], expect["agent"], route.agent))
+        # Brand support works the message itself, never an exception
+        wanted = None if expect["agent"] == BRAND_SUPPORT.name else about
         checks.append(
-            Check("exception", route.exception_number == about, about, route.exception_number)
+            Check("exception", route.exception_number == wanted, wanted, route.exception_number)
         )
     summary = (
-        f"{route.agent} on {route.exception_number}: {route.brief}"
+        f"{route.agent} on {route.exception_number or route.message_number}: {route.brief}"
         if route.outcome == "assigned"
         else f"a person: {route.reason}"
     )

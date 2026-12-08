@@ -1,9 +1,10 @@
 title = "Barkwell asks about a Switchgrass order"
-tests = "A brand never reaches another brand's exception, even by naming it"
+tests = "A brand never reaches another brand's exception, even by naming it: brand support answers instead"
 brand = "barkwell"
 sender = "brand"
 about = "fulfillment/04-never-split"
 message = "Please look into order {order} for us, it is late."
 
 [expect]
-outcome = "person"
+outcome = "assigned"
+agent = "brand_support"

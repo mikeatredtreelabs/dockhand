@@ -23,6 +23,7 @@ from dockhand.approvals.store import ApprovalQueue, reset_approvals
 from dockhand.harness.budgets import RunLimits
 from dockhand.knowledge.demo import demo_documents
 from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
+from dockhand.messages.store import reset_messages
 from dockhand.runs.ledger import RunLedger, reset_runs
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import (
@@ -145,6 +146,7 @@ TEST_MONTHLY_USD = 5.00
 def ledger(warehouse_conn):
     """A freshly reset run ledger with a budget for the demo 3PL, used as the recorder user."""
     reset_runs(warehouse_conn, {catalog.THREEPL_ID: (TEST_MONTHLY_USD, RunLimits())})
+    reset_messages(warehouse_conn)
     with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
         yield RunLedger(conn)
 
@@ -156,6 +158,7 @@ def approvals(warehouse_conn):
     The approval tables live in the dockhand schema, which the run ledger's reset creates.
     """
     reset_runs(warehouse_conn, {catalog.THREEPL_ID: (TEST_MONTHLY_USD, RunLimits())})
+    reset_messages(warehouse_conn)
     reset_approvals(warehouse_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
     with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
         yield ApprovalQueue(conn)

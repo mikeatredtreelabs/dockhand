@@ -8,9 +8,11 @@ brand) and decides where it goes:
   brand sent it.
 - `assign_agent` hands the message to the specialist for one open exception, with a short
   brief. The harness then starts that specialist's run (messages/route.py).
+- `assign_brand_support` hands a brand's question about no open exception to the brand
+  support agent, which answers it (decision 0017).
 - `route_to_person` sends the message to a person, with the reason.
 
-Both routing tools end the supervisor's run when they work (`ends_run`): routing is the
+The routing tools end the supervisor's run when they work (`ends_run`): routing is the
 supervisor's whole job, so there is nothing left for it to do. Before recording anything,
 `assign_agent` checks in code, whatever the model asked:
 
@@ -18,6 +20,8 @@ supervisor's whole job, so there is nothing left for it to do. Before recording 
   if a brand sent it (a brand can never steer work onto another brand's exception);
 - the specialist is the one for the exception's type (the inventory agent only ever works
   count exceptions);
+- (`assign_brand_support`) a brand sent the message: a floor staff note has no brand to
+  answer;
 - the message has not been routed already. The route's primary key is the message number,
   so a second route for the same message fails in the database.
 
@@ -30,6 +34,7 @@ from typing import Any
 
 import psycopg
 
+from dockhand.agents.brand_support import BRAND_SUPPORT
 from dockhand.agents.registry import BY_EXCEPTION_TYPE, SPECIALISTS
 from dockhand.harness.conversation import ToolInputError
 from dockhand.harness.tools import Field, RunScope, ToolSpec
@@ -56,6 +61,12 @@ BRIEF = Field(
     "brief",
     "string",
     "One or two sentences for the specialist: what the message adds to the exception",
+    max_length=300,
+)
+QUESTION = Field(
+    "brief",
+    "string",
+    "One sentence for the brand support agent: what the brand is asking about",
     max_length=300,
 )
 REASON = Field(
@@ -127,6 +138,26 @@ def routing_tools(reader: Conn, recorder: psycopg.Connection | None, run_id: str
             "status": "handed off; the specialist's run starts next",
         }
 
+    def assign_brand_support(scope: RunScope, tool_input: dict[str, Any]) -> Any:
+        if scope.brand_id is None:
+            raise ToolInputError(
+                "Only a brand's message goes to brand support; this one is from floor staff."
+            )
+        recorded = _record_route(
+            recorder,
+            scope,
+            run_id,
+            "assigned",
+            brand_id=scope.brand_id,
+            agent=BRAND_SUPPORT.name,
+            brief=tool_input["brief"],
+        )
+        return {
+            "routed": recorded,
+            "agent": BRAND_SUPPORT.name,
+            "status": "handed off; the brand support agent's run starts next",
+        }
+
     def route_to_person(scope: RunScope, tool_input: dict[str, Any]) -> Any:
         recorded = _record_route(
             recorder, scope, run_id, "person", brand_id=scope.brand_id, reason=tool_input["reason"]
@@ -150,6 +181,15 @@ def routing_tools(reader: Conn, recorder: psycopg.Connection | None, run_id: str
             "your run; the specialist's run starts next.",
             [EXCEPTION_NUMBER, AGENT, BRIEF],
             temporary_failures(reader, assign_agent),
+            ends_run=True,
+        ),
+        ToolSpec(
+            "assign_brand_support",
+            "Hand a brand's question that is about no open exception (an order, stock, an "
+            "invoice, a refund) to the brand support agent, which answers the brand. Ends "
+            "your run.",
+            [QUESTION],
+            assign_brand_support,
             ends_run=True,
         ),
         ToolSpec(

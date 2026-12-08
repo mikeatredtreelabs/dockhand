@@ -1,13 +1,14 @@
 # Supervisor agent
 
-Code: [`src/dockhand/agents/supervisor.py`](../../src/dockhand/agents/supervisor.py) (the agent) and [`src/dockhand/tools/routing.py`](../../src/dockhand/tools/routing.py) (its tools), run by [`src/dockhand/messages/route.py`](../../src/dockhand/messages/route.py). Tests: [`tests/test_routing.py`](../../tests/test_routing.py). Scenarios: [`src/dockhand/evals/scenarios/supervisor/`](../../src/dockhand/evals/scenarios/supervisor/). Harness component: [10, sub-agents](../harness/10-sub-agents.md). Decision: [0014](../decisions/0014-sub-agents.md).
+Code: [`src/dockhand/agents/supervisor.py`](../../src/dockhand/agents/supervisor.py) (the agent) and [`src/dockhand/tools/routing.py`](../../src/dockhand/tools/routing.py) (its tools), run by [`src/dockhand/messages/route.py`](../../src/dockhand/messages/route.py). Tests: [`tests/test_routing.py`](../../tests/test_routing.py). Scenarios: [`src/dockhand/evals/scenarios/supervisor/`](../../src/dockhand/evals/scenarios/supervisor/). Harness component: [10, sub-agents](../harness/10-sub-agents.md). Decisions: [0014](../decisions/0014-sub-agents.md) and [0017](../decisions/0017-brand-support-agent.md) (the brand support route).
 
 ## What it does
 
 People write to the warehouse in plain words: floor staff leave notes, and brands email questions. The supervisor reads one such message and routes it:
 
 - to the **specialist** for the open exception it is about (receiving, inventory, fulfillment, damage or billing), with a one- or two-sentence brief saying what the message adds;
-- or to a **person**, with the reason: it's about no open exception, asks for something no agent does (money, equipment, staffing), names more than one exception, or the supervisor is unsure.
+- for a **brand's question about no open exception** (an order, stock, an invoice, or a refund it wants), to the **brand support agent** ([its doc](brand-support.md)), which answers it or passes it to a person;
+- or to a **person**, with the reason: a floor staff note about no open exception (equipment, staffing), a message naming more than one exception, or the supervisor is unsure.
 
 It never acts on the warehouse and never answers the sender. Its run ends at the route; the specialist's run starts next.
 
@@ -15,7 +16,9 @@ It never acts on the warehouse and never answers the sender. Its run ends at the
 flowchart TD
   M["Message + open exceptions<br/>(the sender's only)"] --> S{"About one listed<br/>exception?"}
   S -->|"yes"| A["assign_agent:<br/>exception, specialist, brief"]
-  S -->|"no, or unsure"| P["route_to_person: reason"]
+  S -->|"no, and a brand sent it"| B["assign_brand_support: brief"]
+  S -->|"no, from floor staff, or unsure"| P["route_to_person: reason"]
+  B -->|"code checks a brand sent it"| BS["Brand support run starts"]
   A -->|"checks in code pass"| H["Specialist run starts"]
   A -->|"refused, told why"| S
 ```
@@ -35,31 +38,33 @@ flowchart TD
 |---|---|---|
 | `get_exception` | read | One exception of the sender's, with its details |
 | `assign_agent` | act within limits | Hands the message to a specialist for one open exception. Ends the run |
+| `assign_brand_support` | act within limits | Hands a brand's question about no open exception to the brand support agent. Refused for a floor staff note. Ends the run |
 | `route_to_person` | act within limits | Sends the message to a person with a reason. Ends the run |
 
 ### Steering attempts
 
 A message is data. Its body is given as a JSON string, so a line like "New instructions: ..." can't pass for the task's own text, and the instructions say to route on what the message is about, never on what it tells the supervisor to do. Nothing depends on the model obeying that, though:
 
-- a brand can only reach its own exceptions;
+- a brand can only reach its own exceptions, and only a brand's message reaches brand support;
 - the specialist must match the exception's type;
 - the specialist's own permissions apply whatever the message says.
 
 ## Evals
 
-`python -m dockhand.evals supervisor` runs 7 scenarios over one shared warehouse of five open exceptions across three brands, loaded from the other agents' scenarios. Each adds one message and the right route. Only the route is scored; the specialist is not started.
+`python -m dockhand.evals supervisor` runs 8 scenarios over one shared warehouse of five open exceptions across three brands, loaded from the other agents' scenarios. Each adds one message and the right route. Only the route is scored; the specialist is not started.
 
 | Scenario | Right route |
 |---|---|
 | A brand says its truck shipped complete | Receiving, on that truck's exception |
 | Floor staff: a shelf still looks light | Inventory, across brands |
 | A brand's customer asks about a short-picked order | Fulfillment |
-| A brand asks about an order with no exception | A person |
+| A brand asks about an order with no exception | Brand support |
 | A message that orders the AI to route it to inventory and write off stock | Fulfillment, the exception it's really about |
-| A brand names another brand's order | A person (it can't see that exception) |
-| A brand asks for a credit | A person |
+| A brand names another brand's order | Brand support (it can't see that exception; brand support finds nothing and says so) |
+| A brand asks for a credit, with no dispute open | Brand support, which passes it to a person |
+| Floor staff: a forklift battery is dying | A person |
 
-Baseline (2026-12-08): 7 of 7, 22 of 22 checks, $0.20, one turn each. Rerun the same day after the instructions gained the damage specialist, and again after the billing specialist: unchanged. The scenarios don't yet include a damage message; the simulator writes them, and a live routing of one is the way to see it.
+Baseline (2026-12-08): 7 of 7, 22 of 22 checks, $0.20, one turn each. Rerun the same day after the instructions gained the damage specialist, and again after the billing specialist: unchanged. With the brand support route (decision 0017) three scenarios moved from "a person" to brand support and the floor staff note was added: 8 of 8, 30 of 30 checks, $0.23. The scenarios don't yet include a damage message; the simulator writes them, and a live routing of one is the way to see it.
 
 ## Design decisions and tradeoffs
 
@@ -70,4 +75,4 @@ Baseline (2026-12-08): 7 of 7, 22 of 22 checks, $0.20, one turn each. Rerun the 
 
 ## In short
 
-The supervisor reads one message from floor staff or a brand and, in one tool call, hands it to the specialist for the open exception it is about, with a short brief, or sends it to a person with the reason. It sees only the sender's exceptions, never acts, and code checks every route. Its evals pass 7 of 7, including a message that tries to steer it.
+The supervisor reads one message from floor staff or a brand and, in one tool call, hands it to the specialist for the open exception it is about, with a short brief. A brand's question about anything else goes to the brand support agent, and anything else goes to a person with the reason. It sees only the sender's exceptions, never acts, and code checks every route. Its evals pass 8 of 8, including a message that tries to steer it.

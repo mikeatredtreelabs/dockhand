@@ -6,14 +6,17 @@ simulated time forward one hour and does what a warehouse does in that hour:
 1. Unload trucks that are due: count what arrived, record a receipt, put the goods on the
    shelf, and raise an exception if fewer units arrived than the ASN promised.
 2. Ship open orders that have enough stock on their home shelves. Sometimes the picker
-   finds a shelf short: the order is held and a short pick exception is raised.
+   finds a shelf short: the order is held and a short pick exception is raised. Parcels
+   shipped two days ago are delivered: the carrier reports it (Phase 4).
 3. Maybe receive a new ASN from a supplier (a truck on its way).
 4. Receive some new customer orders.
 5. Maybe count one shelf (a cycle count), and raise an exception if it does not match.
 6. Carry out recounts the inventory agent requested (Phase 3).
 7. Maybe receive a free-text message: a note from floor staff or an email from a brand
-   (Phase 4). Some are about an open exception, some ask about an order that is fine, some
-   are for a person. The supervisor agent sorts them (component 10).
+   (Phase 4). Some are about an open exception, some are a brand's question about no
+   exception (an order, stock, an invoice, or a refund it wants), some are for a person.
+   The supervisor agent sorts them (component 10), and the brand support agent answers a
+   brand's question.
 8. Maybe a customer reports that a delivered order arrived damaged (Phase 4). Damage at
    the dock is found in step 1, when about 5% of trucks bring some damaged units. Either
    way a damage report with photo notes and a damage exception are raised for the damage
@@ -58,6 +61,7 @@ class StepSummary:
     exceptions_created: list[str] = field(default_factory=list)
     orders_created: list[str] = field(default_factory=list)
     orders_shipped: list[str] = field(default_factory=list)
+    orders_delivered: list[str] = field(default_factory=list)
     counts_done: list[str] = field(default_factory=list)
     recounts_done: list[str] = field(default_factory=list)
     messages_received: list[str] = field(default_factory=list)
@@ -149,6 +153,7 @@ class WarehouseSimulator:
             self._maybe_close_the_week(now, summary)
             self._receive_due_trucks(now, summary)
             self._ship_open_orders(now, summary)
+            self._deliver_parcels(now, summary)
             self._maybe_create_asn(now, summary)
             self._create_orders(now, summary)
             self._maybe_count_a_shelf(now, summary)
@@ -296,6 +301,19 @@ class WarehouseSimulator:
                 (now, carrier, tracking, order_number),
             )
             summary.orders_shipped.append(order_number)
+
+    def _deliver_parcels(self, now: datetime, summary: StepSummary) -> None:
+        """The carrier reports parcels delivered, catalog.PARCEL_DELIVERY_TIME after they
+        shipped. No random numbers, so it never shifts the other events."""
+        rows = self.conn.execute(
+            """
+            UPDATE orders SET delivered_at = shipped_at + %s
+            WHERE status = 'shipped' AND delivered_at IS NULL AND shipped_at + %s <= %s
+            RETURNING order_number
+            """,
+            (catalog.PARCEL_DELIVERY_TIME, catalog.PARCEL_DELIVERY_TIME, now),
+        ).fetchall()
+        summary.orders_delivered.extend(sorted(number for (number,) in rows))
 
     def _short_pick(
         self, order_number: str, lines: list, now: datetime, summary: StepSummary
@@ -514,8 +532,9 @@ class WarehouseSimulator:
         """Maybe receive one free-text message, as people would write it.
 
         Half are about an open exception, worded the way people talk: a shelf, an order or
-        a truck, never an exception number. A quarter are a brand asking about an order
-        that has no problem, and a quarter are floor staff notes no agent can act on.
+        a truck, never an exception number. A quarter are a brand's question about no
+        exception (for the brand support agent), and a quarter are floor staff notes no
+        agent can act on.
         """
         rng = self.message_rng
         if rng.random() >= self.message_rate:
@@ -525,7 +544,7 @@ class WarehouseSimulator:
         if kind < 0.5:
             message = self._message_about_an_exception(rng)
         elif kind < 0.75:
-            message = self._question_about_an_order(rng)
+            message = self._brand_question(rng)
         if message is None:
             message = ("floor_staff", None, rng.choice(STAFF_NOTES))
         sender, brand_id, body = message
@@ -586,6 +605,33 @@ class WarehouseSimulator:
         body = f"The truck on {asn_number} came in short on {what}. Paperwork didn't match."
         return "floor_staff", None, body
 
+    def _brand_question(self, rng: random.Random) -> tuple | None:
+        """A brand asks about something with no exception: where an order is (a third),
+        how much stock it has (a quarter), what an invoice line is for (a quarter), or it
+        wants money back on an invoice, which only a person can decide."""
+        kind = rng.random()
+        if kind < 0.35:
+            return self._question_about_an_order(rng)
+        if kind < 0.6:
+            product = rng.choice(catalog.PRODUCTS)
+            body = f"How many {product.description} ({product.sku}) do we have in stock right now?"
+            return "brand", product.brand_id, body
+        invoices = self.conn.execute(
+            "SELECT invoice_number, brand_id FROM invoices ORDER BY invoice_number DESC LIMIT 6"
+        ).fetchall()
+        if not invoices:
+            return self._question_about_an_order(rng)
+        invoice_number, brand_id = rng.choice(invoices)
+        charge = CHARGE_LABELS[rng.choice(billing.CHARGE_TYPES)]
+        if kind < 0.85:
+            body = f"What does the {charge} charge on invoice {invoice_number} cover?"
+        else:
+            body = (
+                f"We want a refund of the {charge} charge on invoice {invoice_number}. "
+                "We don't think we should pay it."
+            )
+        return "brand", brand_id, body
+
     def _question_about_an_order(self, rng: random.Random) -> tuple | None:
         rows = self.conn.execute(
             """
@@ -598,7 +644,10 @@ class WarehouseSimulator:
         if not rows:
             return None
         order_number, brand_id = rng.choice(rows)
-        body = f"Can you confirm order {order_number} is on its way? Just checking."
+        if rng.random() < 0.5:
+            body = f"Can you confirm order {order_number} is on its way? Just checking."
+        else:
+            body = f"Do you have tracking for order {order_number}? Our customer is asking."
         return "brand", brand_id, body
 
     # 8. Damage ----------------------------------------------------------------------
@@ -890,6 +939,13 @@ STAFF_NOTES = (
     "Can we get an extra person on second shift tomorrow? Big outbound day.",
 )
 DESCRIPTIONS = {product.sku: product.description for product in catalog.PRODUCTS}
+# How a brand names each invoice charge
+CHARGE_LABELS = {
+    "receiving": "receiving",
+    "storage": "storage",
+    "orders": "order",
+    "extra_units": "extra unit",
+}
 
 
 def next_location(location: str) -> str:

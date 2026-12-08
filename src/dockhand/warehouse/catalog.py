@@ -5,6 +5,7 @@ so an agent has to look the rules up instead of guessing.
 """
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,8 @@ RESERVE_STOCK = {
 # damages goods in transit is liable, which is what a carrier claim recovers.
 FREIGHT_CARRIERS = ("Piedmont Freight Lines", "Red Hills Trucking")
 PARCEL_CARRIERS = (("Blue Ridge Parcel", "BRP"), ("Coastal Express", "CEX"))
+# How long a parcel takes from the dock to the customer, for both parcel carriers
+PARCEL_DELIVERY_TIME = timedelta(days=2)
 
 # Invented ship-to customers for orders: (name, city)
 CUSTOMERS = (

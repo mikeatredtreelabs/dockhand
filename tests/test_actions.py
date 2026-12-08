@@ -278,7 +278,9 @@ def test_the_demo_settings_are_read_back(approvals):
         "create_adjustment",
         "record_damage",
         "assign_agent",
+        "assign_brand_support",
         "route_to_person",
+        "escalate",
     }
     assert settings.limits_cents == {"auto_adjust_limit": 20_000}
     assert load_settings(approvals.conn, "another-3pl").enabled_actions == frozenset()

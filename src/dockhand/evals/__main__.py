@@ -34,6 +34,7 @@ from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.knowledge.demo import demo_documents
 from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
+from dockhand.messages.store import reset_messages
 from dockhand.runs.ledger import RunLedger, reset_runs
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import (
@@ -158,6 +159,8 @@ def _set_up_database(reset_budget: bool) -> None:
         has_ledger = conn.execute("SELECT to_regclass('dockhand.agent_runs')").fetchone()[0]
         if reset_budget or has_ledger is None:
             reset_runs(conn, {catalog.THREEPL_ID: (EVAL_MONTHLY_USD, RunLimits())})
+        # Message records are thrown away with the warehouse; the ledger above is kept
+        reset_messages(conn)
         conn.commit()
 
 
