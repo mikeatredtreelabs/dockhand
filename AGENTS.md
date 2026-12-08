@@ -230,7 +230,7 @@ Phase 2 is under way.
 
 Phase 2 is done.
 
-Open issue: a stalled model call ran 569 seconds past the 120-second run time limit during an eval (`docs/evals.md`, Results). The likely cause, not yet confirmed, is that on Windows `subprocess.run` with a timeout kills `claude` but then waits for its child processes. Ask the owner before fixing.
+Fixed after Phase 2: a stalled model call once ran 569 seconds against the 120-second run limit, because `claude` starts child programs (a shell and a console window) that kept the call's output open after the timeout ended `claude` itself. A timeout now ends the whole process tree (`run_command` in `src/dockhand/harness/model_client.py`, `docs/harness/02-model-client.md`).
 
 Next: Phase 3, starting with component 7 (hooks and permissions, driven by a policy file; see the component note above). Explain the plan and ask before building.
 
