@@ -166,6 +166,7 @@ Recorded in `docs/decisions/0001-stack.md`, with the reasons.
 | Database | PostgreSQL (row-level security for tenancy, pgvector for retrieval), run locally with Docker Compose |
 | Database access | `psycopg` with plain SQL, no ORM; warehouse tables in their own `warehouse` schema (decision 0002) |
 | Model access (development) | Headless Claude Code (`claude -p`) on the owner's subscription, model Claude Sonnet; tests use a scripted fake model; the public demo will need an API key (decision 0003) |
+| Embeddings (retrieval) | `fastembed` running `BAAI/bge-small-en-v1.5` locally (384 numbers per vector), stored in pgvector; tests use a fake embedder (decision 0004) |
 | Tools | Ruff for linting and formatting, pytest for tests, GitHub Actions for CI |
 | Where the work happens | Mostly in T3 Code, a GUI that runs coding agents such as Codex and Claude Code |
 
@@ -213,7 +214,11 @@ Phases 0 and 1 are done.
 - Phase 0: see `docs/architecture.md`.
 - Phase 1: components 1 to 3 are built (`docs/harness/01` to `03`), and the receiving agent investigates real shortages from the simulator and proposes resolutions (`docs/agents/receiving.md`). Agent tools log in as the read-only `dockhand_agent` database user.
 
-Next: Phase 2, starting with component 4, the context manager. Explain it, build it, and write `docs/harness/04-context-manager.md`. Retrieval (RAG) over procedures and brand rules needs pgvector and an embedding model; which embedding model to use is an open decision for the owner.
+Phase 2 is under way.
+
+- Component 4, the context manager, is built (`docs/harness/04-context-manager.md`): retrieval over the knowledge base (`src/dockhand/knowledge/`, loaded with `python -m dockhand.knowledge --reset`), filtered by 3PL and brand in SQL, and trimming and summarizing to a token budget. The receiving agent uses it.
+
+Next: component 5, stop conditions and budgets (token, dollar and time limits per run, building on the context manager's per-turn reports and the model client's recorded usage). Explain it, build it, and write `docs/harness/05-stop-conditions-and-budgets.md`.
 
 ## Working with the software factory
 

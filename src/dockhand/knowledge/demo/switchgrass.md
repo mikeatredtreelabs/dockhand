@@ -1,0 +1,23 @@
+# Switchgrass Outdoor: handling rules
+
+## Receiving shortages
+
+Report every shortage to the brand, however small, with the ASN number and the missing
+quantity by SKU. Do not adjust expected quantities until the brand confirms in writing.
+Switchgrass often chases the missing units with its supplier, so it may ask the warehouse
+to keep the ASN open for up to 14 days.
+
+## Storage
+
+Tents and sleeping bags must be stored off the floor. Camp stoves contain no fuel and may
+be stored with general goods.
+
+## Returns and inspection
+
+Returned tents are unpacked and inspected for tears and missing poles before restocking.
+Anything with damage is held for the brand to decide.
+
+## Seasonal peaks
+
+From March to May, receiving for Switchgrass is prioritised so stock reaches the shelves
+before the camping season.

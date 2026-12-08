@@ -27,10 +27,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from dockhand.harness.loop import (
+from dockhand.harness.conversation import (
     Action,
     Entry,
     FinalAnswer,
+    Summary,
     Tool,
     ToolCall,
     ToolResult,
@@ -179,7 +180,7 @@ def system_prompt(agent_instructions: str, tools: list[Tool]) -> str:
 
 
 def render_conversation(conversation: list[Entry]) -> str:
-    """Write the conversation as text. The model sees all of it on every call."""
+    """Write the conversation as text: the copy the context manager chose for this turn."""
     parts = []
     for entry in conversation:
         match entry:
@@ -192,6 +193,9 @@ def render_conversation(conversation: list[Entry]) -> str:
                 parts.append(f"{label} from {tool}:\n<result>\n{output}\n</result>")
             case FinalAnswer(text=text):
                 parts.append(f"YOU ANSWERED: {text}")
+            case Summary(text=text):
+                # Written by the context manager when a long conversation had to be shrunk
+                parts.append(f"SUMMARY OF YOUR EARLIER WORK (earlier turns, shortened):\n{text}")
     parts.append("Reply with your next action.")
     return "\n\n".join(parts)
 

@@ -6,7 +6,7 @@ A 3PL's warehouse system handles routine orders and inventory, but the exception
 
 The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
 
-> **Status:** Phase 0 (foundation) is done: repository, docs, CI with branch protection, the simulated warehouse, the security model and a spec-to-pull-request workflow. Phase 1, the agent harness, comes next. All data is invented.
+> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is under way: the context manager, with retrieval over procedures and brand rules, is built. All data is invented.
 
 ## How it fits together
 
@@ -49,6 +49,13 @@ uv run python -m dockhand.warehouse --reset --seed 42 --steps 24
 uv run python -m dockhand.warehouse --status    # per-brand summary of open work, runs nothing
 ```
 
+Load the knowledge base and run the receiving agent on a shortage (uses Claude Code signed in with a Claude subscription; see [docs/agents/receiving.md](docs/agents/receiving.md)):
+
+```bash
+uv run python -m dockhand.knowledge --reset
+uv run python -m dockhand.agents.receiving
+```
+
 ```bash
 uv run uvicorn dockhand.api.main:app --reload
 ```
@@ -62,6 +69,7 @@ Then open http://localhost:8000/health.
 | `src/dockhand/harness/` | The agent harness, one component at a time |
 | `src/dockhand/agents/` | The eight agents: instructions, tools and permissions on the shared harness |
 | `src/dockhand/tools/` | Warehouse functions the agents call as tools |
+| `src/dockhand/knowledge/` | The knowledge base: procedures and brand rules, searched by meaning |
 | `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
 | `src/dockhand/api/` | The FastAPI backend |
 | `web/` | The Next.js frontend (Phase 5) |

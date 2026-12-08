@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from dockhand.harness import model_client
-from dockhand.harness.loop import FinalAnswer, Tool, ToolCall, ToolResult, UserMessage
+from dockhand.harness.loop import FinalAnswer, Summary, Tool, ToolCall, ToolResult, UserMessage
 from dockhand.harness.model_client import (
     ClaudeCodeModel,
     ModelError,
@@ -136,3 +136,9 @@ def test_conversation_is_rendered_with_results_fenced_as_data():
     assert "TOOL RESULT from get_asn:\n<result>\n120 expected\n</result>" in text
     assert "TOOL ERROR from get_receipt" in text
     assert text.endswith("Reply with your next action.")
+
+
+def test_a_summary_from_the_context_manager_is_labelled_as_one():
+    text = render_conversation([UserMessage("Investigate EXC-000003"), Summary("Looked up ASN.")])
+
+    assert "SUMMARY OF YOUR EARLIER WORK (earlier turns, shortened):\nLooked up ASN." in text
