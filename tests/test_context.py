@@ -28,7 +28,11 @@ class ScriptedModel:
         self.systems: list[str] = []
         self.seen: list[list[Entry]] = []
 
-    def next_action(self, system: str, conversation: list[Entry], tools: list[Tool]) -> Action:
+    calls: list = []  # a fake uses nothing, so budgets see zero tokens and dollars
+
+    def next_action(
+        self, system: str, conversation: list[Entry], tools: list[Tool], seconds_left=None
+    ) -> Action:
         self.systems.append(system)
         self.seen.append(list(conversation))
         return self.actions.pop(0)

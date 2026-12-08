@@ -6,7 +6,7 @@ A 3PL's warehouse system handles routine orders and inventory, but the exception
 
 The agents run on an **agent harness built from scratch in Python**, with no agent framework, so that every part of it (the loop, tools, context, budgets, permissions, audit trail, saved runs and sub-agents) is visible and explainable.
 
-> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is under way: the context manager, with retrieval over procedures and brand rules, is built. All data is invented.
+> **Status:** Phases 0 and 1 are done: the simulated warehouse, and a working receiving agent on the hand-built harness (agent loop, model client, tool system). Phase 2 is under way: the context manager (retrieval over procedures and brand rules) and run budgets (turn, token, dollar and time limits, and a monthly AI budget per 3PL) are built. All data is invented.
 
 ## How it fits together
 
@@ -53,7 +53,9 @@ Load the knowledge base and run the receiving agent on a shortage (uses Claude C
 
 ```bash
 uv run python -m dockhand.knowledge --reset
+uv run python -m dockhand.runs --reset          # run ledger and the demo AI budget ($5 a month)
 uv run python -m dockhand.agents.receiving
+uv run python -m dockhand.runs                  # this month's AI spending and recent runs
 ```
 
 ```bash
@@ -69,6 +71,7 @@ Then open http://localhost:8000/health.
 | `src/dockhand/harness/` | The agent harness, one component at a time |
 | `src/dockhand/agents/` | The eight agents: instructions, tools and permissions on the shared harness |
 | `src/dockhand/tools/` | Warehouse functions the agents call as tools |
+| `src/dockhand/runs/` | Each 3PL's AI budget and the ledger of every agent run's cost |
 | `src/dockhand/knowledge/` | The knowledge base: procedures and brand rules, searched by meaning |
 | `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
 | `src/dockhand/api/` | The FastAPI backend |

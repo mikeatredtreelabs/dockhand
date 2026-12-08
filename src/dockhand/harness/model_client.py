@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,6 +32,9 @@ from dockhand.harness.conversation import (
     Action,
     Entry,
     FinalAnswer,
+    HarnessNote,
+    ModelCall,
+    OutOfTime,
     Summary,
     Tool,
     ToolCall,
@@ -74,19 +78,6 @@ class ModelError(Exception):
     """The model could not be called, or its reply could not be used."""
 
 
-@dataclass(frozen=True)
-class ModelCall:
-    """What one call used. Feeds cost tracking (component 5) and the event stream (8)."""
-
-    input_tokens: int
-    output_tokens: int
-    cache_read_tokens: int
-    cache_write_tokens: int
-    # What the call would have cost on an API key. On the subscription nothing is billed.
-    api_equivalent_cost_usd: float
-    duration_ms: int
-
-
 # Runs a command and returns the finished process. Tests pass a fake one.
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -101,15 +92,31 @@ class ClaudeCodeModel:
     runner: Runner = subprocess.run
     calls: list[ModelCall] = field(default_factory=list)
 
-    def next_action(self, system: str, conversation: list[Entry], tools: list[Tool]) -> Action:
+    def next_action(
+        self,
+        system: str,
+        conversation: list[Entry],
+        tools: list[Tool],
+        seconds_left: float | None = None,
+    ) -> Action:
         command = self._command(system_prompt(system, tools))
         prompt = render_conversation(conversation)
+        # The run's deadline (component 5): each attempt gets only the time the run has left
+        deadline = None if seconds_left is None else time.monotonic() + seconds_left
 
         last_error: ModelError | None = None
         for _ in range(self.max_attempts):
+            timeout = self.timeout_seconds
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise OutOfTime("The run's time ran out before the model replied.")
+                timeout = min(timeout, remaining)
             try:
-                output = self._run(command, prompt)
+                output = self._run(command, prompt, timeout)
             except ModelError as error:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise OutOfTime("The run's time ran out before the model replied.") from error
                 # Process failures and timeouts are often temporary, so try again
                 last_error = error
                 continue
@@ -139,7 +146,7 @@ class ClaudeCodeModel:
             "--no-session-persistence",
         ]
 
-    def _run(self, command: list[str], prompt: str) -> dict[str, Any]:
+    def _run(self, command: list[str], prompt: str, timeout: float) -> dict[str, Any]:
         env = {k: v for k, v in os.environ.items() if k not in API_KEY_VARIABLES}
         # An empty folder, so the repository's CLAUDE.md and settings stay out of the call
         with tempfile.TemporaryDirectory(prefix="dockhand-model-") as empty_folder:
@@ -154,10 +161,10 @@ class ClaudeCodeModel:
                     encoding="utf-8",
                     cwd=empty_folder,
                     env=env,
-                    timeout=self.timeout_seconds,
+                    timeout=timeout,
                 )
             except subprocess.TimeoutExpired as error:
-                raise ModelError(f"No reply within {self.timeout_seconds} seconds") from error
+                raise ModelError(f"No reply within {timeout:.0f} seconds") from error
 
         if finished.returncode != 0:
             raise ModelError(f"claude exited with {finished.returncode}: {finished.stderr[:500]}")
@@ -193,6 +200,8 @@ def render_conversation(conversation: list[Entry]) -> str:
                 parts.append(f"{label} from {tool}:\n<result>\n{output}\n</result>")
             case FinalAnswer(text=text):
                 parts.append(f"YOU ANSWERED: {text}")
+            case HarnessNote(text=text):
+                parts.append(f"NOTE FROM THE HARNESS:\n{text}")
             case Summary(text=text):
                 # Written by the context manager when a long conversation had to be shrunk
                 parts.append(f"SUMMARY OF YOUR EARLIER WORK (earlier turns, shortened):\n{text}")

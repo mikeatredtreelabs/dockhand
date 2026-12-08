@@ -218,7 +218,9 @@ Phase 2 is under way.
 
 - Component 4, the context manager, is built (`docs/harness/04-context-manager.md`): retrieval over the knowledge base (`src/dockhand/knowledge/`, loaded with `python -m dockhand.knowledge --reset`), filtered by 3PL and brand in SQL, and trimming and summarizing to a token budget. The receiving agent uses it.
 
-Next: component 5, stop conditions and budgets (token, dollar and time limits per run, building on the context manager's per-turn reports and the model client's recorded usage). Explain it, build it, and write `docs/harness/05-stop-conditions-and-budgets.md`.
+- Component 5, stop conditions and budgets, is built (`docs/harness/05-stop-conditions-and-budgets.md`): turn, token, dollar and time limits per run, a no-tools last turn near a limit, a harness-written handoff when a limit is reached, and a monthly AI budget per 3PL backed by the `dockhand.agent_runs` ledger (`src/dockhand/runs/`, set up with `python -m dockhand.runs --reset`). Demo limits are in decision 0005; the owner wants them kept low.
+
+Next: component 6, error handling (feed tool failures back to the model, retry transient errors, handle malformed model replies). Explain it, build it, and write `docs/harness/06-error-handling.md`.
 
 ## Working with the software factory
 

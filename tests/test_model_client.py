@@ -3,10 +3,12 @@ so no real model is called."""
 
 import json
 import subprocess
+import time
 
 import pytest
 
 from dockhand.harness import model_client
+from dockhand.harness.conversation import HarnessNote, OutOfTime
 from dockhand.harness.loop import FinalAnswer, Summary, Tool, ToolCall, ToolResult, UserMessage
 from dockhand.harness.model_client import (
     ClaudeCodeModel,
@@ -142,3 +144,34 @@ def test_a_summary_from_the_context_manager_is_labelled_as_one():
     text = render_conversation([UserMessage("Investigate EXC-000003"), Summary("Looked up ASN.")])
 
     assert "SUMMARY OF YOUR EARLIER WORK (earlier turns, shortened):\nLooked up ASN." in text
+
+
+def test_each_attempt_gets_only_the_time_the_run_has_left():
+    runner = FakeRunner((0, claude_output({"action": "final_answer", "answer": "done"})))
+
+    ClaudeCodeModel(runner=runner).next_action("s", [UserMessage("t")], [], seconds_left=30)
+
+    assert runner.calls[0][1]["timeout"] <= 30
+
+
+def test_running_out_of_the_runs_time_is_not_retried():
+    attempts = []
+
+    def slow_runner(command, **kwargs):
+        # Plays a claude process that is still running when its timeout expires
+        attempts.append(kwargs["timeout"])
+        time.sleep(kwargs["timeout"])
+        raise subprocess.TimeoutExpired("claude", kwargs["timeout"])
+
+    with pytest.raises(OutOfTime):
+        ClaudeCodeModel(runner=slow_runner).next_action(
+            "s", [UserMessage("t")], [], seconds_left=0.05
+        )
+
+    assert len(attempts) == 1
+
+
+def test_a_harness_note_is_labelled_as_one():
+    text = render_conversation([UserMessage("t"), HarnessNote("Budget nearly used.")])
+
+    assert "NOTE FROM THE HARNESS:\nBudget nearly used." in text

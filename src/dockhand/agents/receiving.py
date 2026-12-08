@@ -27,17 +27,20 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import psycopg
 
+from dockhand.harness.budgets import Budget
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
 from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import KnowledgeBase
+from dockhand.runs.ledger import RunLedger
 from dockhand.tools.warehouse import warehouse_tools
-from dockhand.warehouse.db import connect_agent
+from dockhand.warehouse.db import connect_agent, connect_recorder
 
 INSTRUCTIONS = """\
 You are the receiving agent for Red Clay Fulfillment, a third-party logistics warehouse
@@ -116,11 +119,15 @@ def investigate(
     tools_conn: psycopg.Connection,
     knowledge: KnowledgeBase | None = None,
     token_budget: int = DEFAULT_TOKEN_BUDGET,
+    ledger: RunLedger | None = None,
 ) -> RunResult:
     """Run the receiving agent on one exception.
 
     knowledge: the knowledge base to search; None runs without retrieved knowledge.
     token_budget: the most each turn's context should be, estimated in tokens.
+    ledger: the run ledger. With it, the run gets the 3PL's own limits and what is left of
+        its monthly budget, and is recorded when it ends. Without it (tests), the default
+        limits apply and nothing is recorded.
     """
     # The scope comes from the exception record, never from the model
     scope = RunScope(threepl_id=record.threepl_id, brand_id=record.brand_id)
@@ -139,7 +146,23 @@ def investigate(
         f"{record.brand_id} on ASN {record.asn_number} (receipt {record.receipt_number})."
     )
     tools = registry.bind(scope, TOOL_NAMES)
-    return run_agent(model, INSTRUCTIONS, task, tools, context=context)
+    # The limits come from the 3PL's settings; the harness only enforces them
+    budget = ledger.budget_for(record.threepl_id) if ledger else Budget()
+
+    started_at = datetime.now(UTC)
+    result = run_agent(model, INSTRUCTIONS, task, tools, context=context, budget=budget)
+    if ledger:
+        ledger.record(
+            result,
+            threepl_id=record.threepl_id,
+            brand_id=record.brand_id,
+            agent="receiving",
+            subject=record.exception_number,
+            # Model clients name their model (ClaudeCodeModel.model); test fakes may not
+            model=str(getattr(model, "model", type(model).__name__)),
+            started_at=started_at,
+        )
+    return result
 
 
 def main() -> None:
@@ -157,11 +180,14 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
 
     model = ClaudeCodeModel()
-    with connect_agent() as conn:
+    with connect_agent() as conn, connect_recorder() as recorder_conn:
+        ledger = RunLedger(recorder_conn)
         record = load_exception(conn, args.exception)
-        print(f"Investigating {record.exception_number} ({record.brand_id})...\n")
+        month = ledger.monthly(record.threepl_id)
+        print(f"Investigating {record.exception_number} ({record.brand_id})...")
+        print(f"Monthly AI budget: ${month.remaining_usd:.2f} of ${month.monthly_usd:.2f} left\n")
         knowledge = KnowledgeBase(conn, FastEmbedEmbedder())
-        result = investigate(record, model, conn, knowledge, args.context_budget)
+        result = investigate(record, model, conn, knowledge, args.context_budget, ledger)
 
     print("Knowledge retrieved:")
     for snippet in result.knowledge:
@@ -186,11 +212,14 @@ def main() -> None:
             line += ", over budget"
         print(line)
 
-    print(f"\nStatus: {result.status} after {result.turns} turns\n")
-    print(result.answer or "No answer: the run stopped before the agent finished.")
-    seconds = sum(call.duration_ms for call in model.calls) / 1000
-    cost = sum(call.api_equivalent_cost_usd for call in model.calls)
-    print(f"\nModel time {seconds:.0f}s; API-equivalent cost ${cost:.2f} (not billed)")
+    print(f"\nStatus: {result.status} ({result.stop_reason}) after {result.turns} turns\n")
+    if result.stop_reason == "wound_down":
+        print("Answered on a last turn forced by the budget: may be incomplete.\n")
+    print(result.answer or result.handoff)
+    print(
+        f"\nUsed: {result.tokens:,} tokens, {result.seconds:.0f} s, "
+        f"${result.cost_usd:.2f} API-equivalent (not billed)"
+    )
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ Run it on an open exception from the simulator:
 ```bash
 uv run python -m dockhand.warehouse --reset --seed 42 --steps 72   # make some exceptions
 uv run python -m dockhand.knowledge --reset                        # load procedures and brand rules
+uv run python -m dockhand.runs --reset                             # run ledger and the demo AI budget
 uv run python -m dockhand.agents.receiving                         # oldest open shortage
 uv run python -m dockhand.agents.receiving EXC-000002              # a specific one
 uv run python -m dockhand.agents.receiving --context-budget 1500   # a tiny budget, to see the context manager work
@@ -25,7 +26,8 @@ An agent is the shared harness plus its own instructions and tools. Starting a r
 1. **Read the exception** (`load_exception`) through the read-only agent connection.
 2. **Set the run's scope from the exception record**: its 3PL and brand. The model never chooses it.
 3. **Bind the three tools** to that scope with the tool system (component 3), and bind a **knowledge base search** to the same scope.
-4. **Run the agent loop** (component 1) with the receiving instructions and a task naming the exception, ASN and receipt, using the Claude Code model client (component 2). The context manager (component 4) searches the knowledge base with the task once, and puts the closest five chunks (the warehouse's procedures and this brand's rules) into the instructions.
+4. **Give the run its budget** (component 5): the 3PL's per-run limits, capped by what is left of its monthly budget, from the run ledger.
+5. **Run the agent loop** (component 1) with the receiving instructions and a task naming the exception, ASN and receipt, using the Claude Code model client (component 2). The context manager (component 4) searches the knowledge base with the task once, and puts the closest five chunks (the warehouse's procedures and this brand's rules) into the instructions.
 
 The instructions tell the agent to get the ASN, the receipt and the brand's rules, and then to work out each short SKU's units, percentage and dollar value. It compares each percentage with the brand's tolerance and answers in a fixed shape: summary, findings, rules applied (naming each rule's source), proposed resolution.
 
@@ -51,6 +53,8 @@ sequenceDiagram
     M-->>H: final answer: the proposal
     H-->>Cmd: proposal for a supervisor
 ```
+
+When the run ends, one row with its cost, tokens, turns and stop reason is added to the ledger (`dockhand.agent_runs`). A run that hits a limit stops with a handoff summary for a person instead of a proposal; see [component 5](../harness/05-stop-conditions-and-budgets.md) for the limits and demo runs.
 
 ### The tools
 

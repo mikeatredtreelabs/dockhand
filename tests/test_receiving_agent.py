@@ -117,7 +117,9 @@ class ScriptedModel:
         self.actions = list(actions)
         self.tool_names: list[str] = []
 
-    def next_action(self, system, conversation, tools):
+    calls: list = []  # a fake uses nothing, so budgets see zero tokens and dollars
+
+    def next_action(self, system, conversation, tools, seconds_left=None):
         self.tool_names = [tool.name for tool in tools]
         return self.actions.pop(0)
 
@@ -141,7 +143,9 @@ def test_investigate_scopes_the_run_to_the_exceptions_brand(busy_warehouse, agen
 class RecordingModel:
     """Gives a final answer at once and records the system prompt it was shown."""
 
-    def next_action(self, system, conversation, tools):
+    calls: list = []  # a fake uses nothing, so budgets see zero tokens and dollars
+
+    def next_action(self, system, conversation, tools, seconds_left=None):
         self.system = system
         return FinalAnswer("proposal")
 

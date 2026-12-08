@@ -20,6 +20,11 @@ DEFAULT_AGENT_DATABASE_URL = (
     "postgresql://dockhand_agent:dockhand_agent@localhost:5433/dockhand"  # local only
 )
 
+# The user that records agent runs: add and read run rows only (created in runs/schema.sql)
+DEFAULT_RECORDER_DATABASE_URL = (
+    "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand"  # local only
+)
+
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 
@@ -44,6 +49,16 @@ def connect_agent(database_url: str | None = None) -> psycopg.Connection:
         options="-c search_path=warehouse,public -c default_transaction_read_only=on",
         autocommit=True,  # each read stands alone; nothing is left open between tool calls
     )
+
+
+def connect_recorder(database_url: str | None = None) -> psycopg.Connection:
+    """Open a connection for recording agent runs, as the dockhand_recorder user.
+
+    Uses RECORDER_DATABASE_URL from the environment if no URL is given. That user can read
+    budgets and add run rows, nothing else.
+    """
+    url = database_url or os.environ.get("RECORDER_DATABASE_URL", DEFAULT_RECORDER_DATABASE_URL)
+    return psycopg.connect(url, autocommit=True)  # each run's row is saved on its own
 
 
 def reset_warehouse(conn: psycopg.Connection, start_time: datetime) -> None:

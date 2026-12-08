@@ -120,7 +120,9 @@ class ScriptedModel:
     def __init__(self, actions):
         self.actions = list(actions)
 
-    def next_action(self, system, conversation, tools):
+    calls: list = []  # a fake uses nothing, so budgets see zero tokens and dollars
+
+    def next_action(self, system, conversation, tools, seconds_left=None):
         return self.actions.pop(0)
 
 
