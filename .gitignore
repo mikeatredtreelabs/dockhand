@@ -24,3 +24,6 @@ node_modules/
 
 # Owner's private notes: a separate private repository, never committed here
 private/
+
+# Eval reports (python -m dockhand.evals): local results, not committed
+eval-results/

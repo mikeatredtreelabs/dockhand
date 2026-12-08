@@ -40,9 +40,16 @@ class ToolResult:
 
 @dataclass(frozen=True)
 class FinalAnswer:
-    """The model saying it is done, with its conclusion."""
+    """The model saying it is done, with its conclusion.
+
+    text: the conclusion, written for a person.
+    findings: optional structured facts behind the conclusion, in a shape the agent's
+        instructions describe (for the receiving agent: which SKUs are short, whether the
+        brand must be told). Code can check them, which is how evals score an answer.
+    """
 
     text: str
+    findings: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

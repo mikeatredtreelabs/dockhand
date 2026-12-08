@@ -1,0 +1,176 @@
+"""Run the evals for an agent with the real model.
+
+    uv run python -m dockhand.evals receiving              # every scenario, once
+    uv run python -m dockhand.evals receiving --only 03    # scenarios whose id starts 03
+    uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
+
+Evals use their own database, dockhand_eval, created on first use, so they never touch the
+demo warehouse. It holds its own copy of the knowledge base and its own run ledger, with a
+$5 monthly AI budget (decision 0007), so evals never use the demo's budget. Each scenario
+costs about $0.12 API-equivalent (not billed on the subscription).
+
+The report is printed and saved as JSON in eval-results/ (not committed).
+"""
+
+import argparse
+import json
+import logging
+import os
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import psycopg
+
+from dockhand.evals.fixtures import START_TIME
+from dockhand.evals.runner import EvalReport, ScenarioResult, run_eval, run_scenario
+from dockhand.evals.scenarios import load_scenarios
+from dockhand.harness.budgets import RunLimits
+from dockhand.harness.embeddings import FastEmbedEmbedder
+from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.knowledge.demo import demo_documents
+from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
+from dockhand.runs.ledger import RunLedger, reset_runs
+from dockhand.warehouse import catalog
+from dockhand.warehouse.db import (
+    DEFAULT_DATABASE_URL,
+    AgentConnection,
+    connect,
+    connect_agent,
+    connect_recorder,
+    reset_warehouse,
+)
+
+# The eval database and its users. Local development values, like the demo's (.env.example)
+EVAL_DATABASE_URL = os.environ.get(
+    "EVAL_DATABASE_URL", "postgresql://dockhand:dockhand@localhost:5433/dockhand_eval"
+)
+EVAL_AGENT_DATABASE_URL = os.environ.get(
+    "EVAL_AGENT_DATABASE_URL",
+    "postgresql://dockhand_agent:dockhand_agent@localhost:5433/dockhand_eval",
+)
+EVAL_RECORDER_DATABASE_URL = os.environ.get(
+    "EVAL_RECORDER_DATABASE_URL",
+    "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand_eval",
+)
+
+# The eval budget (decision 0007): separate from the demo's, kept low like it
+EVAL_MONTHLY_USD = 5.00
+
+RESULTS_DIR = Path("eval-results")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run an agent's evals with the real model.")
+    parser.add_argument("agent", choices=["receiving"], help="which agent's scenarios to run")
+    parser.add_argument("--only", help="run only scenarios whose id starts with this")
+    parser.add_argument("--repeat", type=int, default=1, help="runs per scenario (default 1)")
+    parser.add_argument(
+        "--reset-budget", action="store_true", help="delete the eval run ledger and start over"
+    )
+    args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    # Retries and tool failures (component 6) are logged; show them in order, marked
+    logging.basicConfig(level=logging.WARNING, format="      [log] %(message)s", stream=sys.stdout)
+
+    scenarios = load_scenarios(args.agent)
+    if args.only:
+        scenarios = [s for s in scenarios if s.id.startswith(args.only)]
+        if not scenarios:
+            parser.error(f"no scenario id starts with {args.only!r}")
+
+    model_name = ClaudeCodeModel().model
+    print(f"Setting up the eval database for {len(scenarios)} scenario(s)...")
+    _set_up_database(args.reset_budget)
+
+    with (
+        connect(EVAL_DATABASE_URL) as setup_conn,
+        connect_agent(EVAL_AGENT_DATABASE_URL) as agent_conn,
+        AgentConnection(lambda: connect_agent(EVAL_AGENT_DATABASE_URL)) as tools_conn,
+        connect_recorder(EVAL_RECORDER_DATABASE_URL) as recorder_conn,
+    ):
+        ledger = RunLedger(recorder_conn)
+        month = ledger.monthly(catalog.THREEPL_ID)
+        print(f"Eval AI budget: ${month.remaining_usd:.2f} of ${month.monthly_usd:.2f} left\n")
+        knowledge = KnowledgeBase(agent_conn, FastEmbedEmbedder())
+
+        def run_one(scenario):
+            # A fresh model client per scenario, so each run's calls are its own
+            return run_scenario(
+                scenario,
+                ClaudeCodeModel(),
+                setup_conn,
+                agent_conn,
+                tools_conn,
+                knowledge,
+                ledger,
+            )
+
+        report = run_eval(
+            args.agent, scenarios, run_one, model_name, args.repeat, on_result=_print_result
+        )
+
+    _print_totals(report)
+    path = _save(report)
+    print(f"Saved: {path}")
+
+
+def _set_up_database(reset_budget: bool) -> None:
+    """Create dockhand_eval if needed, then load the warehouse, knowledge and ledger.
+
+    Setup creates tables and loads data, so it uses the development user.
+    """
+    admin_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        exists = admin.execute(
+            "SELECT 1 FROM pg_database WHERE datname = 'dockhand_eval'"
+        ).fetchone()
+        if not exists:
+            # CREATE DATABASE cannot take parameters; the name is a fixed constant
+            admin.execute("CREATE DATABASE dockhand_eval")
+
+    with connect(EVAL_DATABASE_URL) as conn:
+        reset_warehouse(conn, START_TIME)  # also creates the read-only agent user if needed
+        reset_knowledge(conn)
+        embedder = FastEmbedEmbedder()
+        for document in demo_documents():
+            add_document(conn, document, embedder)
+        has_ledger = conn.execute("SELECT to_regclass('dockhand.agent_runs')").fetchone()[0]
+        if reset_budget or has_ledger is None:
+            reset_runs(conn, {catalog.THREEPL_ID: (EVAL_MONTHLY_USD, RunLimits())})
+        conn.commit()
+
+
+def _print_result(result: ScenarioResult) -> None:
+    verdict = "PASS" if result.passed else "FAIL"
+    print(
+        f"  {result.scenario_id:<28} {verdict}  {result.turns} turns  "
+        f"${result.cost_usd:.2f}  {result.seconds:.0f} s"
+    )
+    for check in result.checks:
+        if not check.passed:
+            print(f"      x {check.describe()}")
+    if result.status != "completed":
+        print(f"      stopped: {result.stop_reason}")
+
+
+def _print_totals(report: EvalReport) -> None:
+    runs = len(report.results)
+    print(
+        f"\n{report.passed} of {runs} passed   "
+        f"checks {report.checks_passed}/{report.checks_total}   "
+        f"${report.cost_usd:.2f}   avg {report.average('turns'):.1f} turns   "
+        f"avg {report.average('seconds'):.0f} s   ({report.model})"
+    )
+
+
+def _save(report: EvalReport) -> Path:
+    RESULTS_DIR.mkdir(exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    path = RESULTS_DIR / f"{report.agent}-{stamp}.json"
+    path.write_text(json.dumps(report.to_dict(), indent=2, default=str), encoding="utf-8")
+    return path
+
+
+if __name__ == "__main__":
+    main()

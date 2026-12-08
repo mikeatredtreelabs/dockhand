@@ -222,7 +222,9 @@ Phase 2 is under way.
 
 - Component 6, error handling, is built (`docs/harness/06-error-handling.md`): temporary tool failures are retried with growing pauses (the warehouse tools mark them, and reconnect after a lost connection; every agent query has a 5-second time limit), other failures go back to the model as fixed error messages that never include the raw error, an unusable model reply gets one repair turn, and three tool errors in a row or an unreachable model stop the run with a handoff, so every run is recorded. Numbers in decision 0006. Demo: `--fault get_receipt:flaky` or `:down` on the receiving agent.
 
-Next: the rest of Phase 2: the first eval scenarios, then the inventory and fulfillment agents. Explain the eval approach and ask before building it.
+- The first evals are built (`docs/evals.md`, decision 0007): 8 receiving scenarios in `src/dockhand/evals/scenarios/receiving/` (TOML: a situation plus an answer key), run with `python -m dockhand.evals receiving` on their own `dockhand_eval` database with its own $5 monthly budget. The agent's final answer carries structured `findings`, compared with the answer key by plain code. Baseline: 8 of 8, 48 of 48 checks, $0.99. Run the evals after changing instructions, knowledge, the model or the harness. CI tests the eval code with a fake model only.
+
+Next: the rest of Phase 2: the inventory and fulfillment agents, each with its findings shape and its own eval scenarios. Explain the plan and ask before building.
 
 ## Working with the software factory
 

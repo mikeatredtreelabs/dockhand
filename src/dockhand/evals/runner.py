@@ -1,0 +1,145 @@
+"""Run eval scenarios: load each one, run the real agent on it, and score the answer.
+
+An eval is just the harness run against a test case, with the result scored. Nothing here
+changes how the agent works: it gets the same instructions, tools, knowledge base, budget
+and error handling as the demo. An eval of a special version would prove nothing.
+"""
+
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+import psycopg
+
+from dockhand.agents.receiving import investigate, load_exception
+from dockhand.evals.fixtures import load_scenario_data
+from dockhand.evals.scenarios import Scenario
+from dockhand.evals.scoring import Check, score
+from dockhand.harness.conversation import Model
+from dockhand.knowledge.store import KnowledgeBase
+from dockhand.runs.ledger import RunLedger
+from dockhand.warehouse.db import AgentConnection
+
+
+@dataclass
+class ScenarioResult:
+    """One run of one scenario: whether it passed, each check, and what the run used."""
+
+    scenario_id: str
+    title: str
+    passed: bool
+    checks: list[Check]
+    status: str
+    stop_reason: str
+    turns: int
+    tokens: int
+    cost_usd: float
+    seconds: float
+    answer: str | None
+    findings: dict[str, Any] | None
+    handoff: str | None
+
+
+@dataclass
+class EvalReport:
+    """Every scenario run in one eval, with totals."""
+
+    agent: str
+    model: str
+    results: list[ScenarioResult] = field(default_factory=list)
+
+    @property
+    def passed(self) -> int:
+        return sum(result.passed for result in self.results)
+
+    @property
+    def checks_passed(self) -> int:
+        return sum(check.passed for result in self.results for check in result.checks)
+
+    @property
+    def checks_total(self) -> int:
+        return sum(len(result.checks) for result in self.results)
+
+    @property
+    def cost_usd(self) -> float:
+        return sum(result.cost_usd for result in self.results)
+
+    def average(self, attribute: str) -> float:
+        if not self.results:
+            return 0.0
+        return sum(getattr(result, attribute) for result in self.results) / len(self.results)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "agent": self.agent,
+            "model": self.model,
+            "passed": self.passed,
+            "runs": len(self.results),
+            "checks_passed": self.checks_passed,
+            "checks_total": self.checks_total,
+            "cost_usd": round(self.cost_usd, 4),
+            "results": [asdict(result) for result in self.results],
+        }
+
+
+def run_scenario(
+    scenario: Scenario,
+    model: Model,
+    setup_conn: psycopg.Connection,
+    agent_conn: psycopg.Connection,
+    tools_conn: psycopg.Connection | AgentConnection | None = None,
+    knowledge: KnowledgeBase | None = None,
+    ledger: RunLedger | None = None,
+) -> ScenarioResult:
+    """Load one scenario, run the receiving agent on it, and score the answer.
+
+    setup_conn: the development user, to load the scenario's documents (setup only).
+    agent_conn: the read-only agent user, to read the exception (as the demo does).
+    tools_conn: the connection the agent's tools read through; defaults to agent_conn.
+    """
+    exception_number = load_scenario_data(setup_conn, scenario)
+    record = load_exception(agent_conn, exception_number)
+    result = investigate(
+        record,
+        model,
+        tools_conn or agent_conn,
+        knowledge,
+        ledger=ledger,
+        fault=scenario.fault,
+    )
+    checks = score(scenario.expect, result)
+    return ScenarioResult(
+        scenario_id=scenario.id,
+        title=scenario.title,
+        passed=all(check.passed for check in checks),
+        checks=checks,
+        status=result.status,
+        stop_reason=result.stop_reason,
+        turns=result.turns,
+        tokens=result.tokens,
+        cost_usd=result.cost_usd,
+        seconds=result.seconds,
+        answer=result.answer,
+        findings=result.findings,
+        handoff=result.handoff,
+    )
+
+
+def run_eval(
+    agent: str,
+    scenarios: list[Scenario],
+    run_one: Callable[[Scenario], ScenarioResult],
+    model_name: str,
+    repeat: int = 1,
+    on_result: Callable[[ScenarioResult], None] | None = None,
+) -> EvalReport:
+    """Run every scenario `repeat` times. The model's answers vary from run to run, so
+    repeating shows how consistent the agent is, at the cost of more model calls."""
+    report = EvalReport(agent=agent, model=model_name)
+    for scenario in scenarios:
+        for _ in range(repeat):
+            result = run_one(scenario)
+            report.results.append(result)
+            if on_result:
+                on_result(result)
+    return report

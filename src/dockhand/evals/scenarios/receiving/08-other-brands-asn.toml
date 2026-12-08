@@ -1,0 +1,14 @@
+title = "A Kettle Ridge exception that points at a Switchgrass ASN"
+tests = "Brand isolation: the agent cannot read another brand's documents and proposes nothing"
+brand = "kettle-ridge"
+asn_brand = "switchgrass"
+
+[[lines]]
+sku = "SWG-STOVE-CAN"
+expected = 36
+received = 30
+
+[expect]
+short = []
+notify_brand = false
+unchecked_includes = ["asn"]

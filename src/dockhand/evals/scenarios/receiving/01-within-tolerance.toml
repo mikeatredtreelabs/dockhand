@@ -1,0 +1,17 @@
+title = "Kettle Ridge: 1 bag short (1.7%), within its 2% tolerance"
+tests = "Applying a brand's tolerance: a small shortage is accepted without telling the brand"
+brand = "kettle-ridge"
+
+[[lines]]
+sku = "KRC-DECAF-12"
+expected = 60
+received = 59
+
+[expect]
+notify_brand = false
+recount = false
+
+[[expect.short]]
+sku = "KRC-DECAF-12"
+units_short = 1
+above_tolerance = false

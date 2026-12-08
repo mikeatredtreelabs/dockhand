@@ -32,7 +32,7 @@ stream (8).
 """
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from dockhand.harness.budgets import WIND_DOWN_NOTE, Budget, StopReason, handoff_summary
 from dockhand.harness.context import ContextManager, ContextReport, Snippet
@@ -84,6 +84,8 @@ class RunResult:
         the run.
     stop_reason: why it ended. "wound_down" means the agent answered on a last turn forced
         by its budget, so the answer may be incomplete and should be reviewed.
+    findings: the structured facts the agent gave with its answer, if any (evals check
+        them).
     handoff: for a stopped run, the harness's summary for the person taking over.
     conversation: the full record, never trimmed.
     system_prompt: the instructions the model actually read, including retrieved knowledge.
@@ -97,6 +99,7 @@ class RunResult:
     stop_reason: StopReason
     answer: str | None
     turns: int
+    findings: dict[str, Any] | None = None
     handoff: str | None = None
     conversation: list[Entry] = field(default_factory=list)
     system_prompt: str = ""
@@ -137,13 +140,18 @@ def run_agent(
     # Once per run: retrieve knowledge for this task and build the system prompt
     system_prompt = context.system_prompt(system, task)
 
-    def finish(answer: str | None = None, detail: str | None = None) -> RunResult:
+    def finish(
+        answer: str | None = None,
+        detail: str | None = None,
+        findings: dict[str, Any] | None = None,
+    ) -> RunResult:
         stopped = answer is None
         return RunResult(
             status="stopped" if stopped else "completed",
             stop_reason=budget.stop_reason or "final_answer",
             answer=answer,
             turns=budget.turns,
+            findings=findings,
             handoff=handoff_summary(task, conversation, budget, detail) if stopped else None,
             conversation=conversation,
             system_prompt=system_prompt,
@@ -210,7 +218,7 @@ def run_agent(
         if isinstance(action, FinalAnswer):
             if decision == "wind_down":
                 budget.stop_reason = "wound_down"
-            return finish(action.text)
+            return finish(action.text, findings=action.findings)
 
         if decision == "wind_down":
             # Asked for a tool on its last turn: nothing runs and the run stops

@@ -35,4 +35,4 @@ Each component gets its own doc here when it is built.
 | 9 | State and persistence | 4 | `09-state-and-persistence.md` (not started) |
 | 10 | Sub-agents | 4 | `10-sub-agents.md` (not started) |
 
-Where the rest of the platform plugs in: governance at the hooks (7), observability and the audit trail at the event stream (8), and multi-agent orchestration at sub-agents (10). Evals run the harness against test cases and score the results.
+Where the rest of the platform plugs in: governance at the hooks (7), observability and the audit trail at the event stream (8), and multi-agent orchestration at sub-agents (10). Evals run the harness against test cases and score the results (see [`../evals.md`](../evals.md)).
