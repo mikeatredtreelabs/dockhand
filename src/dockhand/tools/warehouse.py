@@ -37,11 +37,11 @@ ASN_NUMBER = Field(
 # written out in each query, not pasted in, so all SQL stays constant text.
 
 
-def _scope_params(scope: RunScope) -> tuple[str, str | None, str | None]:
+def scope_params(scope: RunScope) -> tuple[str, str | None, str | None]:
     return (scope.threepl_id, scope.brand_id, scope.brand_id)
 
 
-def _temporary_failures(conn: psycopg.Connection | AgentConnection, handler: Handler) -> Handler:
+def temporary_failures(conn: psycopg.Connection | AgentConnection, handler: Handler) -> Handler:
     """Report database failures that may pass as TemporaryToolError, so the harness retries.
 
     psycopg raises OperationalError for a lost connection or a cancelled query (the
@@ -77,7 +77,7 @@ def warehouse_tools(conn: psycopg.Connection | AgentConnection) -> list[ToolSpec
             WHERE asn_number = %s
               AND threepl_id = %s AND (%s::text IS NULL OR brand_id = %s)
             """,
-            (tool_input["asn_number"], *_scope_params(scope)),
+            (tool_input["asn_number"], *scope_params(scope)),
         ).fetchone()
         if header is None:
             return f"No ASN {tool_input['asn_number']} was found for this brand."
@@ -111,7 +111,7 @@ def warehouse_tools(conn: psycopg.Connection | AgentConnection) -> list[ToolSpec
             WHERE asn_number = %s
               AND threepl_id = %s AND (%s::text IS NULL OR brand_id = %s)
             """,
-            (tool_input["asn_number"], *_scope_params(scope)),
+            (tool_input["asn_number"], *scope_params(scope)),
         ).fetchone()
         if header is None:
             return f"No receipt was found for ASN {tool_input['asn_number']} for this brand."
@@ -148,19 +148,19 @@ def warehouse_tools(conn: psycopg.Connection | AgentConnection) -> list[ToolSpec
             "Get an ASN (advance ship notice): what the supplier said it shipped, by SKU, "
             "with each SKU's unit cost in cents.",
             [ASN_NUMBER],
-            _temporary_failures(conn, get_asn),
+            temporary_failures(conn, get_asn),
         ),
         ToolSpec(
             "get_receipt",
             "Get the receipt for an ASN: what the warehouse actually counted, by SKU.",
             [ASN_NUMBER],
-            _temporary_failures(conn, get_receipt),
+            temporary_failures(conn, get_receipt),
         ),
         ToolSpec(
             "get_brand_rules",
             "Get this run's brand: its shortage tolerance (percent of the ASN quantity "
             "accepted without telling the brand) and its handling rules.",
             [],
-            _temporary_failures(conn, get_brand_rules),
+            temporary_failures(conn, get_brand_rules),
         ),
     ]

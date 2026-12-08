@@ -8,10 +8,12 @@ simulated time forward one hour and does what a warehouse does in that hour:
 2. Ship open orders that have enough stock.
 3. Maybe receive a new ASN from a supplier (a truck on its way).
 4. Receive some new customer orders.
+5. Maybe count one shelf (a cycle count), and raise an exception if it does not match.
 
-Randomness comes from one random.Random seeded at the start, and every query that feeds a
+Randomness comes from a random.Random seeded at the start, and every query that feeds a
 decision has an ORDER BY, so the same seed from a fresh reset always produces the same data.
-That makes tests and, later, evals repeatable.
+That makes tests and demo runs repeatable. Cycle counts have their own generator, so adding
+them did not change the receiving and order history a seed produces.
 """
 
 import random
@@ -26,6 +28,7 @@ from dockhand.warehouse.matching import find_shortages
 
 STEP = timedelta(hours=1)
 UNIT_COSTS = {product.sku: product.unit_cost_cents for product in catalog.PRODUCTS}
+CASE_QTY = {product.sku: product.case_qty for product in catalog.PRODUCTS}
 
 
 @dataclass
@@ -38,6 +41,7 @@ class StepSummary:
     exceptions_created: list[str] = field(default_factory=list)
     orders_created: list[str] = field(default_factory=list)
     orders_shipped: list[str] = field(default_factory=list)
+    counts_done: list[str] = field(default_factory=list)
 
 
 class WarehouseSimulator:
@@ -48,11 +52,17 @@ class WarehouseSimulator:
         shortage_rate: float = 0.3,
         new_asn_rate: float = 0.4,
         max_orders_per_step: int = 3,
+        count_rate: float = 0.3,
+        count_mismatch_rate: float = 0.15,
     ):
         """
         shortage_rate: chance that an arriving truck is short on at least one line.
         new_asn_rate: chance that a new ASN arrives in a given hour.
         max_orders_per_step: each hour brings between 0 and this many new orders.
+        count_rate: chance that one shelf is counted in a given hour.
+        count_mismatch_rate: chance that a count does not match the system. With the
+            defaults, about one mismatch per simulated day. A third of mismatches are a
+            whole case put away on the neighbouring shelf.
         """
         self.conn = conn
         # Not for security: a seeded generator is what makes runs repeatable
@@ -60,6 +70,11 @@ class WarehouseSimulator:
         self.shortage_rate = shortage_rate
         self.new_asn_rate = new_asn_rate
         self.max_orders_per_step = max_orders_per_step
+        # A separate generator for counts (seed + 1), so counts never shift the other events.
+        # Not for security, like the one above.
+        self.count_rng = random.Random(None if seed is None else seed + 1)  # noqa: S311
+        self.count_rate = count_rate
+        self.count_mismatch_rate = count_mismatch_rate
 
     def run(self, steps: int) -> list[StepSummary]:
         return [self.step() for _ in range(steps)]
@@ -73,6 +88,7 @@ class WarehouseSimulator:
             self._ship_open_orders(now, summary)
             self._maybe_create_asn(now, summary)
             self._create_orders(now, summary)
+            self._maybe_count_a_shelf(now, summary)
             self.conn.execute(
                 "UPDATE simulator_clock SET sim_time = %s, steps = steps + 1 WHERE id = 1",
                 (now + STEP,),
@@ -254,6 +270,86 @@ class WarehouseSimulator:
                     (order_number, product.sku, self.rng.randint(1, 3)),
                 )
             summary.orders_created.append(order_number)
+
+    # 5. Cycle counts ------------------------------------------------------------------
+
+    def _maybe_count_a_shelf(self, now: datetime, summary: StepSummary) -> None:
+        """Sometimes count one shelf, and raise an exception if it does not match.
+
+        The system's on-hand quantity is not changed: correcting the record is what the
+        inventory agent proposes and a person does.
+        """
+        rng = self.count_rng
+        if rng.random() >= self.count_rate:
+            return
+        shelves = self.conn.execute(
+            "SELECT sku, location, brand_id, on_hand FROM inventory ORDER BY sku, location"
+        ).fetchall()
+        sku, location, brand_id, expected = rng.choice(shelves)
+        counted, misplaced = expected, 0
+        if expected > 0 and rng.random() < self.count_mismatch_rate:
+            if rng.random() < 1 / 3:
+                # A whole case was put away on the neighbouring shelf
+                misplaced = min(expected, CASE_QTY[sku])
+                counted = expected - misplaced
+            else:
+                missing = max(1, round(expected * rng.uniform(0.005, 0.10)))
+                counted = expected - min(missing, expected)
+
+        count_number = self._record_count(sku, location, brand_id, expected, counted, "", now)
+        summary.counts_done.append(count_number)
+        if misplaced:
+            # The neighbouring shelf is counted too, and the case turns up there
+            neighbour = next_location(location)
+            note = f"Found {misplaced} x {sku}, not on record at this shelf."
+            extra = self._record_count(sku, neighbour, brand_id, 0, misplaced, note, now)
+            summary.counts_done.append(extra)
+        if counted < expected:
+            short = expected - counted
+            details = {
+                "sku": sku,
+                "location": location,
+                "expected_qty": expected,
+                "counted_qty": counted,
+                "short_qty": short,
+                "short_value_cents": short * UNIT_COSTS[sku],
+            }
+            exception_number = self.conn.execute(
+                """
+                INSERT INTO exceptions (threepl_id, brand_id, type, status, count_number,
+                                        details, created_at)
+                VALUES (%s, %s, 'cycle_count_discrepancy', 'open', %s, %s, %s)
+                RETURNING exception_number
+                """,
+                (catalog.THREEPL_ID, brand_id, count_number, Jsonb([details]), now),
+            ).fetchone()[0]
+            summary.exceptions_created.append(exception_number)
+
+    def _record_count(
+        self,
+        sku: str,
+        location: str,
+        brand_id: str,
+        expected: int,
+        counted: int,
+        note: str,
+        now: datetime,
+    ) -> str:
+        return self.conn.execute(
+            """
+            INSERT INTO cycle_counts (threepl_id, brand_id, sku, location, expected_qty,
+                                      counted_qty, note, counted_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING count_number
+            """,
+            (catalog.THREEPL_ID, brand_id, sku, location, expected, counted, note, now),
+        ).fetchone()[0]
+
+
+def next_location(location: str) -> str:
+    """The shelf next to this one: A-01-02 becomes A-01-03."""
+    aisle, bay, shelf = location.split("-")
+    return f"{aisle}-{bay}-{int(shelf) + 1:02d}"
 
 
 def _products_of(brand_id: str) -> list[catalog.Product]:

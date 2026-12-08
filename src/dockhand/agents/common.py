@@ -1,0 +1,255 @@
+"""What every exception agent shares: loading the exception, starting a run, the command line.
+
+An agent is the shared harness plus three things of its own: instructions, a set of tools,
+and (from Phase 3) permissions. So each agent module only defines an `AgentDefinition`:
+its instructions, the names of its tools, the kind of exception it handles, and how to
+describe one as a task. Everything else is here, written once:
+
+1. Read the exception from the warehouse system.
+2. Set the run's scope (3PL and brand) from the exception record itself. The model never
+   chooses it.
+3. Bind the agent's tools and the knowledge base search to that scope, get the 3PL's
+   limits and what is left of its monthly budget, and run the agent loop.
+4. Record the run in the ledger.
+"""
+
+import argparse
+import json
+import logging
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import psycopg
+
+from dockhand.harness.budgets import Budget
+from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
+from dockhand.harness.embeddings import FastEmbedEmbedder
+from dockhand.harness.faults import FAULTS, Fault, inject_fault
+from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
+from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.tools import RunScope, ToolRegistry
+from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
+from dockhand.runs.ledger import RunLedger
+from dockhand.tools.inventory import inventory_tools
+from dockhand.tools.warehouse import warehouse_tools
+from dockhand.warehouse.db import AgentConnection, connect_agent, connect_recorder
+
+
+@dataclass(frozen=True)
+class ExceptionRecord:
+    """One exception from the warehouse system: what it is about and whose it is."""
+
+    exception_number: str
+    type: str
+    threepl_id: str
+    brand_id: str
+    asn_number: str | None
+    receipt_number: str | None
+    count_number: str | None
+    details: list[dict]  # what the warehouse system recorded, one entry per short line
+
+
+@dataclass(frozen=True)
+class AgentDefinition:
+    """Everything that makes one agent different from another."""
+
+    name: str  # recorded in the ledger, for example "receiving"
+    exception_type: str  # the kind of exception it handles
+    instructions: str
+    tool_names: list[str]
+    describe_task: Callable[[ExceptionRecord], str]  # the exception as the run's task
+    # How many knowledge sections to retrieve. An agent whose rules span more sections
+    # (the inventory agent needs the recount, approval and brand rules) needs more.
+    knowledge_limit: int = DEFAULT_LIMIT
+
+
+def load_exception(
+    conn: psycopg.Connection, exception_type: str, exception_number: str | None = None
+) -> ExceptionRecord:
+    """Read one exception of the given type, or the oldest open one if no number is given."""
+    if exception_number is None:
+        row = conn.execute(
+            """
+            SELECT exception_number, type, threepl_id, brand_id, asn_number, receipt_number,
+                   count_number, details
+            FROM exceptions
+            WHERE type = %s AND status = 'open'
+            ORDER BY created_at, exception_number
+            LIMIT 1
+            """,
+            (exception_type,),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT exception_number, type, threepl_id, brand_id, asn_number, receipt_number,
+                   count_number, details
+            FROM exceptions
+            WHERE exception_number = %s AND type = %s
+            """,
+            (exception_number, exception_type),
+        ).fetchone()
+    if row is None:
+        raise LookupError(f"No matching {exception_type.replace('_', ' ')} exception was found.")
+    return ExceptionRecord(*row)
+
+
+def all_tools(conn: psycopg.Connection | AgentConnection) -> ToolRegistry:
+    """Every warehouse tool. Each agent binds only the ones it is given."""
+    registry = ToolRegistry()
+    for spec in [*warehouse_tools(conn), *inventory_tools(conn)]:
+        registry.register(spec)
+    return registry
+
+
+def run_exception_agent(
+    agent: AgentDefinition,
+    record: ExceptionRecord,
+    model: Model,
+    tools_conn: psycopg.Connection | AgentConnection,
+    knowledge: KnowledgeBase | None = None,
+    token_budget: int = DEFAULT_TOKEN_BUDGET,
+    ledger: RunLedger | None = None,
+    fault: tuple[str, Fault] | None = None,
+) -> RunResult:
+    """Run one agent on one exception.
+
+    knowledge: the knowledge base to search; None runs without retrieved knowledge.
+    token_budget: the most each turn's context should be, estimated in tokens.
+    ledger: the run ledger. With it, the run gets the 3PL's own limits and what is left of
+        its monthly budget, and is recorded when it ends. Without it (tests), the default
+        limits apply and nothing is recorded.
+    fault: for the demo and tests only, a tool to make fail on purpose, for example
+        ("get_receipt", "down"), to show error handling (component 6).
+    """
+    if record.type != agent.exception_type:
+        raise ValueError(f"The {agent.name} agent does not handle {record.type} exceptions")
+    # The scope comes from the exception record, never from the model
+    scope = RunScope(threepl_id=record.threepl_id, brand_id=record.brand_id)
+    tools = all_tools(tools_conn).bind(scope, agent.tool_names)
+    if fault:
+        tools = inject_fault(tools, *fault)
+
+    context = ContextManager(
+        # The knowledge search is locked to this run's scope, like the tools
+        retrieve=knowledge.retriever(scope, agent.knowledge_limit) if knowledge else None,
+        summarize=model_summarizer(model),
+        token_budget=token_budget,
+    )
+    # The limits come from the 3PL's settings; the harness only enforces them
+    budget = ledger.budget_for(record.threepl_id) if ledger else Budget()
+
+    started_at = datetime.now(UTC)
+    task = agent.describe_task(record)
+    result = run_agent(model, agent.instructions, task, tools, context=context, budget=budget)
+    if ledger:
+        ledger.record(
+            result,
+            threepl_id=record.threepl_id,
+            brand_id=record.brand_id,
+            agent=agent.name,
+            subject=record.exception_number,
+            # Model clients name their model (ClaudeCodeModel.model); test fakes may not
+            model=str(getattr(model, "model", type(model).__name__)),
+            started_at=started_at,
+        )
+    return result
+
+
+# --- The command line --------------------------------------------------------------------
+
+
+def run_cli(agent: AgentDefinition) -> None:
+    """Run an agent on one exception from the simulator and print what it did."""
+    parser = argparse.ArgumentParser(description=f"Run the {agent.name} agent on one exception.")
+    parser.add_argument("exception", nargs="?", help="e.g. EXC-000003; default: oldest open")
+    parser.add_argument(
+        "--context-budget",
+        type=int,
+        default=DEFAULT_TOKEN_BUDGET,
+        help="most tokens per turn's context (estimated); set it low to see trimming",
+    )
+    parser.add_argument(
+        "--fault",
+        metavar="TOOL:KIND",
+        help=f"demo only: make a tool fail on purpose; KIND is one of {', '.join(FAULTS)}",
+    )
+    args = parser.parse_args()
+    fault = _parse_fault(parser, agent, args.fault)
+    # The answer can contain symbols such as the multiplication sign; Windows terminals default
+    # to an older encoding that cannot print them
+    sys.stdout.reconfigure(encoding="utf-8")
+    # Retries and tool failures are logged (component 6); show them, marked as the log, and
+    # send them to stdout so they appear in order with the rest
+    logging.basicConfig(level=logging.WARNING, format="[log] %(message)s", stream=sys.stdout)
+
+    model = ClaudeCodeModel()
+    # The tools get a connection that reopens if it is lost (component 6)
+    with connect_agent() as conn, AgentConnection() as tools_conn, connect_recorder() as rec:
+        ledger = RunLedger(rec)
+        record = load_exception(conn, agent.exception_type, args.exception)
+        month = ledger.monthly(record.threepl_id)
+        print(f"Investigating {record.exception_number} ({record.brand_id})...")
+        print(f"Monthly AI budget: ${month.remaining_usd:.2f} of ${month.monthly_usd:.2f} left")
+        if fault:
+            print(f"Demo fault: {fault[0]} is {fault[1]}")
+        print()
+        knowledge = KnowledgeBase(conn, FastEmbedEmbedder())
+        result = run_exception_agent(
+            agent, record, model, tools_conn, knowledge, args.context_budget, ledger, fault
+        )
+    print_result(result)
+
+
+def print_result(result: RunResult) -> None:
+    print("Knowledge retrieved:")
+    if result.knowledge_failed:
+        print("   the knowledge search failed; the agent worked without it")
+    for snippet in result.knowledge:
+        print(f"   {snippet.source}")
+    if not result.knowledge:
+        print("   none (load it with: uv run python -m dockhand.knowledge --reset)")
+    print()
+    for entry in result.conversation:
+        if isinstance(entry, ToolCall):
+            print(f"-> {entry.tool} {json.dumps(entry.input)}")
+        elif isinstance(entry, ToolResult) and entry.is_error:
+            print(f"   ! {entry.output}")
+
+    print("\nContext per turn (estimated tokens):")
+    for report in result.context_reports:
+        line = f"   turn {report.turn}: {report.full_tokens:,} full, {report.sent_tokens:,} sent"
+        if report.results_trimmed:
+            line += f", {report.results_trimmed} old results trimmed"
+        if report.summarized:
+            line += ", earlier turns summarized"
+        if report.over_budget:
+            line += ", over budget"
+        print(line)
+
+    print(f"\nStatus: {result.status} ({result.stop_reason}) after {result.turns} turns\n")
+    if result.stop_reason == "wound_down":
+        print("Answered on a last turn forced by the budget: may be incomplete.\n")
+    print(result.answer or result.handoff)
+    if result.findings is not None:
+        print("\nFindings (structured, for checking):")
+        print(json.dumps(result.findings, indent=2))
+    print(
+        f"\nUsed: {result.tokens:,} tokens, {result.seconds:.0f} s, "
+        f"${result.cost_usd:.2f} API-equivalent (not billed)"
+    )
+
+
+def _parse_fault(
+    parser: argparse.ArgumentParser, agent: AgentDefinition, value: str | None
+) -> tuple[str, Fault] | None:
+    if value is None:
+        return None
+    tool, _, kind = value.partition(":")
+    if tool not in agent.tool_names or kind not in FAULTS:
+        parser.error(
+            f"--fault must be TOOL:KIND, TOOL one of {agent.tool_names}, KIND one of {FAULTS}"
+        )
+    return tool, kind  # both checked above

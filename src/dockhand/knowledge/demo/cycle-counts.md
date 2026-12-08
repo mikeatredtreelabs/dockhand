@@ -13,8 +13,10 @@ expects at that location.
 - Check nearby locations and open picks for the missing units: most differences are
   stock put away in the wrong slot.
 
-## Adjustment limits
+## Who approves an inventory adjustment
 
-Inventory adjustments up to $200 in value are made by the inventory lead. Adjustments from
+When a cycle count difference is confirmed and the system's quantity must be adjusted, the
+approver depends on the value of the adjustment. Inventory adjustments up to $200 in value
+are made by the inventory lead. Adjustments from
 $200 to $1,000 need the warehouse supervisor. Write-offs above $1,000 need the operations
 manager. Every adjustment records a reason code.

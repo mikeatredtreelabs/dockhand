@@ -49,7 +49,8 @@ BRANDS = (
         handling_rules=(
             "Report every shortage to the brand, however small, with the ASN number and "
             "the missing quantity by SKU. Do not adjust expected quantities until the "
-            "brand confirms. Tents and sleeping bags must be stored off the floor."
+            "brand confirms. Tents and sleeping bags must be stored off the floor. "
+            "Report any inventory write-off over $100 to the brand."
         ),
         suppliers=("Northfork Textile Works", "Cairn Ridge Manufacturing"),
     ),
@@ -60,7 +61,8 @@ BRANDS = (
         handling_rules=(
             "Report every shortage to the brand. Record the lot number and expiry date "
             "of every case received. Reject any case with less than 6 months to expiry. "
-            "Pet food is shipped oldest expiry first."
+            "Pet food is shipped oldest expiry first. Report every inventory write-off to "
+            "the brand."
         ),
         suppliers=("Meadowline Pet Foods", "Copperleaf Co-Packers"),
     ),

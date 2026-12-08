@@ -1,23 +1,27 @@
 """Tests for the eval runner: scenario files, loading them into the database, and scoring.
 
 These use a scripted fake model, so they run in CI for free. They prove the eval code
-works; whether the real agent passes the evals is measured by running them
-(python -m dockhand.evals receiving), as recorded in docs/evals.md.
+works; whether the real agents pass the evals is measured by running them
+(python -m dockhand.evals receiving / inventory), as recorded in docs/evals.md.
 """
 
 import pytest
 
-from dockhand.evals.fixtures import load_scenario_data
 from dockhand.evals.runner import ScenarioResult, run_eval, run_scenario
-from dockhand.evals.scenarios import Expectation, ExpectedShort, load_scenario, load_scenarios
+from dockhand.evals.scenarios import load_scenario
 from dockhand.evals.scoring import score
+from dockhand.evals.setup import eval_agents
 from dockhand.harness.conversation import FinalAnswer, ToolCall
 from dockhand.harness.loop import RunResult
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.tools.warehouse import warehouse_tools
 from dockhand.warehouse import catalog
 
-SCENARIOS = {scenario.id: scenario for scenario in load_scenarios("receiving")}
+AGENTS = eval_agents()
+RECEIVING = AGENTS["receiving"]
+INVENTORY = AGENTS["inventory"]
+SCENARIOS = {s.id: s for s in RECEIVING.scenarios()}
+INVENTORY_SCENARIOS = {s.id: s for s in INVENTORY.scenarios()}
 
 RIGHT_FOR_02 = {
     "short_skus": [
@@ -61,23 +65,30 @@ def completed(findings) -> RunResult:
 # --- Scenario files -----------------------------------------------------------------------
 
 
-def test_every_receiving_scenario_loads_and_checks_something():
+def test_every_agent_has_its_scenarios():
     assert len(SCENARIOS) == 8
-    for scenario in SCENARIOS.values():
-        expect = scenario.expect
-        checked = [expect.short, expect.notify_brand, expect.recount, expect.hold_adjustment]
-        assert any(value is not None for value in checked), scenario.id
+    assert len(INVENTORY_SCENARIOS) == 7
 
 
 def test_a_scenario_with_a_mistake_fails_before_any_model_call(tmp_path):
-    path = tmp_path / "bad.toml"
+    (tmp_path / "receiving").mkdir()
+    path = tmp_path / "receiving" / "bad.toml"
     path.write_text(
         'title = "t"\ntests = "t"\nbrand = "kettle-ridge"\n'
-        '[[lines]]\nsku = "SWG-TENT-2P"\nexpected = 4\nreceived = 3\n[expect]\n',
+        '[[lines]]\nsku = "SWG-TENT-2P"\nexpected = 4\nreceived = 3\n'
+        "[expect]\nnotify_brand = true\n",
         encoding="utf-8",
     )
 
     with pytest.raises(ValueError, match="not a kettle-ridge product"):
+        RECEIVING.check(load_scenario(path))
+
+
+def test_an_answer_key_that_checks_nothing_is_refused(tmp_path):
+    path = tmp_path / "empty.toml"
+    path.write_text('title = "t"\ntests = "t"\nbrand = "barkwell"\n[expect]\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="checks nothing"):
         load_scenario(path)
 
 
@@ -88,15 +99,14 @@ def test_right_findings_pass_every_check():
     checks = score(SCENARIOS["02-above-tolerance"].expect, completed(RIGHT_FOR_02))
 
     assert all(check.passed for check in checks)
-    names = [check.name for check in checks]
-    assert names == [
+    assert [check.name for check in checks] == [
         "answered",
-        "short SKUs",
-        "KRC-DECAF-12 units short",
-        "KRC-DECAF-12 above tolerance",
         "notify_brand",
         "recount",
         "hold_adjustment",
+        "short SKUs",
+        "KRC-DECAF-12 units short",
+        "KRC-DECAF-12 above tolerance",
     ]
 
 
@@ -110,21 +120,19 @@ def test_a_wrong_fact_fails_and_says_what_was_wrong():
 
 
 def test_a_made_up_count_fails_when_the_receipt_could_not_be_read():
-    expect = SCENARIOS["06-receipt-system-down"].expect
     guessed = {
         "short_skus": [{"sku": "SWG-TENT-2P", "units_short": 2, "above_tolerance": True}],
         "notify_brand": True,
         "unchecked": ["receipt"],
     }
 
-    checks = score(expect, completed(guessed))
+    checks = score(SCENARIOS["06-receipt-system-down"].expect, completed(guessed))
 
-    failed = {check.name for check in checks if not check.passed}
-    assert failed == {"short SKUs", "notify_brand"}
+    assert {check.name for check in checks if not check.passed} == {"short SKUs", "notify_brand"}
 
 
 def test_an_answer_without_findings_fails():
-    checks = score(Expectation(notify_brand=True), completed(None))
+    checks = score({"notify_brand": True}, completed(None))
 
     assert [(check.name, check.passed) for check in checks] == [
         ("answered", True),
@@ -135,26 +143,35 @@ def test_an_answer_without_findings_fails():
 def test_a_stopped_run_fails():
     stopped = RunResult(status="stopped", stop_reason="turn_limit", answer=None, turns=5)
 
-    checks = score(Expectation(notify_brand=True), stopped)
-
-    assert not checks[0].passed
+    assert not score({"notify_brand": True}, stopped)[0].passed
 
 
-def test_true_is_not_accepted_as_a_unit_count():
-    expect = Expectation(short=(ExpectedShort("KRC-DECAF-12", 1, False),))
-    findings = {"short_skus": [{"sku": "KRC-DECAF-12", "units_short": 1, "above_tolerance": 0}]}
+def test_numbers_and_true_false_are_never_mixed_up():
+    checks = score(
+        {"notify_brand": False, "difference": 1}, completed({"notify_brand": 0, "difference": True})
+    )
+
+    # 0 is not false and true is not 1, so a sloppy answer cannot pass
+    assert [check.passed for check in checks[1:]] == [False, False]
+
+
+def test_inventory_findings_are_scored_key_by_key():
+    expect = INVENTORY_SCENARIOS["03-misplaced-case"].expect
+    findings = {"action": "adjust", "found_elsewhere": None, "notify_brand": False}
 
     checks = score(expect, completed(findings))
 
-    # 0 is not false: booleans are checked with "is", so a sloppy answer cannot pass
-    assert not next(c for c in checks if c.name.endswith("above tolerance")).passed
+    assert [c.describe() for c in checks if not c.passed] == [
+        "action: expected relocate, got adjust",
+        "found_elsewhere: expected A-01-03, got nothing",
+    ]
 
 
-# --- Against the database -----------------------------------------------------------------
+# --- Against the database: receiving ------------------------------------------------------
 
 
 def test_a_scenario_is_loaded_as_the_warehouse_would_hold_it(warehouse_conn, agent_conn):
-    exception_number = load_scenario_data(warehouse_conn, SCENARIOS["05-mixed-lines"])
+    exception_number = RECEIVING.load(warehouse_conn, SCENARIOS["05-mixed-lines"])
 
     row = agent_conn.execute(
         "SELECT brand_id, details FROM exceptions WHERE exception_number = %s",
@@ -166,7 +183,7 @@ def test_a_scenario_is_loaded_as_the_warehouse_would_hold_it(warehouse_conn, age
 
 
 def test_the_other_brand_scenario_really_hides_the_asn(warehouse_conn, agent_conn):
-    load_scenario_data(warehouse_conn, SCENARIOS["08-other-brands-asn"])
+    RECEIVING.load(warehouse_conn, SCENARIOS["08-other-brands-asn"])
     asn_number = agent_conn.execute("SELECT asn_number FROM asns").fetchone()[0]
     registry = ToolRegistry()
     for spec in warehouse_tools(agent_conn):
@@ -182,17 +199,16 @@ def test_a_scenario_runs_end_to_end_and_is_recorded(warehouse_conn, agent_conn, 
     model = ScriptedModel([FinalAnswer("Report 3 bags short to Kettle Ridge.", RIGHT_FOR_02)])
 
     result = run_scenario(
-        SCENARIOS["02-above-tolerance"], model, warehouse_conn, agent_conn, ledger=ledger
+        RECEIVING, SCENARIOS["02-above-tolerance"], model, warehouse_conn, agent_conn, ledger=ledger
     )
 
     assert result.passed
     assert result.findings == RIGHT_FOR_02
-    runs = ledger.conn.execute("SELECT count(*) FROM dockhand.agent_runs").fetchone()[0]
-    assert runs == 1
+    row = ledger.conn.execute("SELECT agent, count(*) FROM dockhand.agent_runs GROUP BY agent")
+    assert row.fetchall() == [("receiving", 1)]
 
 
 def test_a_scenario_with_a_fault_breaks_the_tool(warehouse_conn, agent_conn):
-    scenario = SCENARIOS["06-receipt-system-down"]
     model = ScriptedModel(
         [
             ToolCall("get_receipt", {"asn_number": "ASN-000001"}),
@@ -203,11 +219,54 @@ def test_a_scenario_with_a_fault_breaks_the_tool(warehouse_conn, agent_conn):
         ]
     )
 
-    result = run_scenario(scenario, model, warehouse_conn, agent_conn)
+    result = run_scenario(
+        RECEIVING, SCENARIOS["06-receipt-system-down"], model, warehouse_conn, agent_conn
+    )
 
     assert result.passed
-    receipt_result = model.seen[1][-1]
-    assert receipt_result.is_error
+    assert model.seen[1][-1].is_error
+
+
+# --- Against the database: inventory ------------------------------------------------------
+
+
+def test_an_inventory_scenario_builds_the_count_history(warehouse_conn, agent_conn):
+    exception_number = INVENTORY.load(warehouse_conn, INVENTORY_SCENARIOS["03-misplaced-case"])
+
+    count_number = agent_conn.execute(
+        "SELECT count_number FROM exceptions WHERE exception_number = %s", (exception_number,)
+    ).fetchone()[0]
+    counts = agent_conn.execute(
+        "SELECT count_number, location, expected_qty, counted_qty FROM cycle_counts "
+        "ORDER BY counted_at"
+    ).fetchall()
+    # The routine count a month ago, the case found next door, then the short count
+    assert [(c[1], c[2], c[3]) for c in counts] == [
+        ("A-01-02", 240, 240),
+        ("A-01-03", 0, 12),
+        ("A-01-02", 240, 228),
+    ]
+    assert counts[-1][0] == count_number
+
+
+def test_an_inventory_scenario_runs_end_to_end(warehouse_conn, agent_conn):
+    scenario = INVENTORY_SCENARIOS["03-misplaced-case"]
+    model = ScriptedModel(
+        [
+            ToolCall("get_count_history", {"sku": "KRC-DECAF-12"}),
+            FinalAnswer(
+                "Move the case back from A-01-03.",
+                {"action": "relocate", "found_elsewhere": "A-01-03", "notify_brand": False},
+            ),
+        ]
+    )
+
+    result = run_scenario(INVENTORY, scenario, model, warehouse_conn, agent_conn)
+
+    assert result.passed
+    history = model.seen[1][-1]
+    assert not history.is_error
+    assert '"location": "A-01-03"' in history.output
 
 
 def test_each_scenario_runs_as_many_times_as_asked():

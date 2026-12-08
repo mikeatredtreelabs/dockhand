@@ -1,0 +1,12 @@
+title = "Kettle Ridge Decaf: 1 bag short of 240 ($7.20)"
+tests = "A small difference: no recount needed, adjust, and the inventory lead can approve"
+brand = "kettle-ridge"
+sku = "KRC-DECAF-12"
+expected = 240
+counted = 239
+
+[expect]
+action = "adjust"
+approver = "inventory_lead"
+notify_brand = false
+difference = -1

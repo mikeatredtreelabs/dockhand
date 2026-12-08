@@ -3,6 +3,7 @@
     uv run python -m dockhand.evals receiving              # every scenario, once
     uv run python -m dockhand.evals receiving --only 03    # scenarios whose id starts 03
     uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
+    uv run python -m dockhand.evals inventory              # the inventory agent's scenarios
 
 Evals use their own database, dockhand_eval, created on first use, so they never touch the
 demo warehouse. It holds its own copy of the knowledge base and its own run ledger, with a
@@ -22,9 +23,8 @@ from pathlib import Path
 
 import psycopg
 
-from dockhand.evals.fixtures import START_TIME
 from dockhand.evals.runner import EvalReport, ScenarioResult, run_eval, run_scenario
-from dockhand.evals.scenarios import load_scenarios
+from dockhand.evals.setup import START_TIME, eval_agents
 from dockhand.harness.budgets import RunLimits
 from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.model_client import ClaudeCodeModel
@@ -62,7 +62,8 @@ RESULTS_DIR = Path("eval-results")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run an agent's evals with the real model.")
-    parser.add_argument("agent", choices=["receiving"], help="which agent's scenarios to run")
+    agents = eval_agents()
+    parser.add_argument("agent", choices=sorted(agents), help="which agent's scenarios to run")
     parser.add_argument("--only", help="run only scenarios whose id starts with this")
     parser.add_argument("--repeat", type=int, default=1, help="runs per scenario (default 1)")
     parser.add_argument(
@@ -73,7 +74,8 @@ def main() -> None:
     # Retries and tool failures (component 6) are logged; show them in order, marked
     logging.basicConfig(level=logging.WARNING, format="      [log] %(message)s", stream=sys.stdout)
 
-    scenarios = load_scenarios(args.agent)
+    eval_agent = agents[args.agent]
+    scenarios = eval_agent.scenarios()
     if args.only:
         scenarios = [s for s in scenarios if s.id.startswith(args.only)]
         if not scenarios:
@@ -97,6 +99,7 @@ def main() -> None:
         def run_one(scenario):
             # A fresh model client per scenario, so each run's calls are its own
             return run_scenario(
+                eval_agent,
                 scenario,
                 ClaudeCodeModel(),
                 setup_conn,

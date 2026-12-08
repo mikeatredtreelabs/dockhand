@@ -224,8 +224,14 @@ Phase 2 is under way.
 
 - The first evals are built (`docs/evals.md`, decision 0007): 8 receiving scenarios in `src/dockhand/evals/scenarios/receiving/` (TOML: a situation plus an answer key), run with `python -m dockhand.evals receiving` on their own `dockhand_eval` database with its own $5 monthly budget. The agent's final answer carries structured `findings`, compared with the answer key by plain code. Baseline: 8 of 8, 48 of 48 checks, $0.99. Run the evals after changing instructions, knowledge, the model or the harness. CI tests the eval code with a fake model only.
 
-Next: the rest of Phase 2: the inventory and fulfillment agents, each with its findings shape and its own eval scenarios. Explain the plan and ask before building.
+- The inventory agent is built (`docs/agents/inventory.md`, decision 0008): it investigates cycle counts that do not match the system (the simulator now counts shelves and sometimes misplaces a case) and proposes relocate, recount or adjust, with the approver by value and whether the brand must be told. It only reads (`get_count_history`, `get_inventory`, `get_brand_rules`). Every agent now runs through `src/dockhand/agents/common.py`; an agent is a definition (instructions, tool names, task text, knowledge limit). Evals are per agent: 7 inventory scenarios, baseline 7 of 7, 27 of 27 checks, $0.92; receiving still 8 of 8 ($0.97).
+
+Next: the fulfillment agent (the last of Phase 2), with its findings shape and its own eval scenarios. Explain the plan and ask before building.
 
 ## Working with the software factory
 
 Small, well-defined pieces of work can be written as a spec (GitHub issue, Spec template) and built by the build-from-spec workflow when the owner adds the `ready-to-build` label. Larger or design-heavy work, and anything that needs a decision from the owner, is done interactively instead.
+
+## Future ideas (not planned yet; do not build without asking)
+
+- **A kanban board for project tasks.** The owner adds tasks to a board, and an agent picks up the ones marked ready and makes the change in the system, opening a pull request as the software factory does today. The board shows what is waiting, being built, in review and done. It would grow out of the build-from-spec workflow (issues plus the `ready-to-build` label); GitHub Projects, a board view over the same issues, is one possible basis. Where it fits in the phases, and what it is built on, are the owner's decisions. See `docs/software-factory.md`.

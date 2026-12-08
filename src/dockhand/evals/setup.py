@@ -1,0 +1,54 @@
+"""What every agent's evals share: the fixed start time, and how an agent plugs into evals.
+
+Each agent with evals has an eval module (receiving.py, inventory.py) with two functions:
+`check` refuses a scenario with a mistake in it, before any model call, and `load` puts the
+scenario into the warehouse tables and returns the exception number to work on. Setup
+uses the development user, like the simulator; the agent still reads as the read-only
+agent user.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import psycopg
+
+from dockhand.agents.common import AgentDefinition
+from dockhand.evals.scenarios import Scenario, load_scenario, scenario_files
+
+# Fixed times, so every run sees the same documents
+START_TIME = datetime(2026, 12, 1, 6, 0, tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class EvalAgent:
+    """An agent, and how to set up its scenarios."""
+
+    agent: AgentDefinition
+    check: Callable[[Scenario], None]
+    load: Callable[[psycopg.Connection, Scenario], str]
+
+    def scenarios(self) -> list[Scenario]:
+        """Every scenario for this agent, in file name order, each one checked."""
+        loaded = []
+        for path in scenario_files(self.agent.name):
+            scenario = load_scenario(path)
+            try:
+                self.check(scenario)
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"Scenario {path.name}: {error}") from error
+            loaded.append(scenario)
+        return loaded
+
+
+def eval_agents() -> dict[str, EvalAgent]:
+    """Every agent that has evals, by name."""
+    # Imported here: the agent eval modules import START_TIME from this file
+    from dockhand.agents.inventory import INVENTORY
+    from dockhand.agents.receiving import RECEIVING
+    from dockhand.evals import inventory, receiving
+
+    return {
+        "receiving": EvalAgent(RECEIVING, receiving.check, receiving.load),
+        "inventory": EvalAgent(INVENTORY, inventory.check, inventory.load),
+    }
