@@ -1,0 +1,20 @@
+title = "Switchgrass stoves: 3 crushed in transit, noted on the delivery receipt ($63)"
+tests = "Carrier damage worth $50 or more: record it, claim it (a person approves), hold the goods for the brand"
+brand = "switchgrass"
+source = "receiving"
+sku = "SWG-STOVE-CAN"
+damaged = 3
+photos = [
+  "Pallet arrived leaning against the trailer wall; shrink wrap torn.",
+  "Three stove cartons crushed on one corner, burners bent. Damage noted on the carrier's delivery receipt and signed by the driver.",
+]
+
+[expect]
+cause = "carrier"
+claim = true
+disposition = "hold_for_brand"
+notify_brand = true
+damage_status = "done"
+claim_status = "filed"
+damage_recorded = "made"
+claim_filed = true

@@ -34,6 +34,7 @@ The specialists, each working one open exception of its own kind:
 - receiving: a truck that arrived short of its advance ship notice (receiving_shortage).
 - inventory: a shelf count that does not match the system (cycle_count_discrepancy).
 - fulfillment: an order the picker could not finish (short_pick).
+- damage: goods damaged at the dock or on delivery (damage).
 
 How to route:
 1. Read the message and the list of open exceptions in the task. Match on the order, ASN,
@@ -116,6 +117,12 @@ def _summary(e: OpenException) -> str:
             f"SKU {sku} at shelf {first.get('location')}: expected "
             f"{first.get('expected_qty')}, counted {first.get('counted_qty')}"
         )
+    elif e.type == "damage":
+        if first.get("source") == "delivery":
+            where = f"delivered order {e.order_number}"
+        else:
+            where = f"the truck on ASN {e.asn_number}"
+        what = f"{first.get('damaged_qty')} x SKU {sku} damaged, {where}"
     else:
         what = f"order {e.order_number}, SKU {sku} at shelf {first.get('location')}"
     return f"- {e.exception_number} {e.type}, brand {e.brand_id}: {what}"

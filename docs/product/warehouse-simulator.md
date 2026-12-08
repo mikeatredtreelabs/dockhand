@@ -2,7 +2,7 @@
 
 ## What it does
 
-The warehouse simulator stands in for the warehouse management system (WMS) a 3PL already runs. It keeps a demo 3PL busy: suppliers send advance ship notices (ASNs), trucks arrive and are counted, customers place orders, orders ship, and when a truck arrives with fewer units than its ASN promised, the simulator raises a **receiving shortage exception**. It also counts shelves (cycle counts), and a count that doesn't match the system raises a **cycle count discrepancy** exception. When a picker finds a shelf short for an order, the order is held and a **short pick** exception is raised.
+The warehouse simulator stands in for the warehouse management system (WMS) a 3PL already runs. It keeps a demo 3PL busy: suppliers send advance ship notices (ASNs), trucks arrive and are counted, customers place orders, orders ship, and when a truck arrives with fewer units than its ASN promised, the simulator raises a **receiving shortage exception**. It also counts shelves (cycle counts), and a count that doesn't match the system raises a **cycle count discrepancy** exception. When a picker finds a shelf short for an order, the order is held and a **short pick** exception is raised. When a truck brings broken units, or a customer reports a delivery arrived broken, a **damage** exception is raised with written photo descriptions.
 
 Those exceptions are what Dockhand's agents work on. The agents never write to the simulator's tables directly; from Phase 1 they read it through tools such as `get_asn` and `get_receipt`, exactly as they would read a real customer's system. That keeps the line between "the 3PL's system" and "Dockhand" visible in the code.
 
@@ -37,6 +37,10 @@ erDiagram
     ORDERS ||--o| EXCEPTIONS : "short pick? raises"
     BRANDS ||--o{ CYCLE_COUNTS : "shelves counted"
     CYCLE_COUNTS ||--o| EXCEPTIONS : "mismatch? raises"
+    RECEIPTS ||--o{ DAMAGE_REPORTS : "damaged units?"
+    ORDERS ||--o{ DAMAGE_REPORTS : "damaged in delivery?"
+    DAMAGE_REPORTS ||--|{ DAMAGE_PHOTOS : "described by"
+    DAMAGE_REPORTS ||--o| EXCEPTIONS : raises
 
     BRANDS {
         text id PK
@@ -101,7 +105,11 @@ flowchart TD
     HP --> A["3. Maybe a new ASN arrives<br/>(truck due in 1-6 hours)"]
     A --> O["4. 0-3 new customer orders"]
     O --> CC["5. Maybe count a shelf<br/>(a mismatch raises cycle_count_discrepancy)"]
-    CC --> T["Move the clock forward one hour, commit"]
+    CC --> MS["6-7. Recounts; maybe a message"]
+    MS --> DD{"8. 1.5%: a customer reports<br/>a delivery damaged?"}
+    DD -- yes --> DX["Damage report, photo notes,<br/>damage exception"]
+    DD -- no --> T
+    DX --> T["Move the clock forward one hour, commit"]
 ```
 
 1. **Receiving.** For every ASN whose truck is due, the simulator decides what was actually counted (`_count_truck`). Most trucks match. With probability `shortage_rate` (default 30%), one or more lines are short by 1% to 20%, at least one unit. The range is wide so that some shortages fall inside Kettle Ridge's 2% tolerance and some do not. The receipt is saved, the stock goes on the shelf, and `find_shortages()` (`matching.py`) compares the ASN with the receipt. Any short lines become one exception.
@@ -109,10 +117,13 @@ flowchart TD
 3. **New ASNs.** With probability 40% per hour, a random brand's supplier sends an ASN for some of its products, in whole cases.
 4. **New orders.** Between 0 and 3 orders arrive for invented customers.
 5. **Cycle counts.** With probability `count_rate` (default 30%), one shelf is counted. With probability `count_mismatch_rate` (default 15%) the count doesn't match, about once a simulated day. A third of mismatches are a whole case put away on the next shelf: the next shelf is counted too, the case is found where the system expected none, and the counter leaves a note. The rest are 0.5% to 10% short with no explanation. Either raises a `cycle_count_discrepancy` exception with the SKU, shelf, expected and counted quantities and the missing value. The system's quantity is not changed: correcting it is what the inventory agent proposes and a person does.
+6. **Recounts.** Recounts the inventory agent requested are carried out (Phase 3, decision 0011).
+7. **Messages.** About 3 a day, a free-text note from floor staff or an email from a brand (Phase 4, decision 0014), routed by the supervisor.
+8. **Damage** (Phase 4, decision 0015). Every ASN has a freight carrier and every shipped order a parcel carrier and tracking number. In step 1, about 5% of unloaded trucks (`dock_damage_rate`) bring some damaged units of one product, recorded as `receipt_lines.damaged_qty`. Here, with a 1.5% chance each hour (`delivery_damage_rate`, roughly 1% of deliveries), a customer reports one unit of an order shipped in the last three days arrived broken. Each damage gets a report (`damage_reports`, `DMG-000000`), two photo descriptions (`damage_photos`; about 60% point at the carrier, 40% at the warehouse) and a `damage` exception for the damage and claims agent (see [`../agents/damage.md`](../agents/damage.md)).
 
 ### Repeatable runs
 
-All randomness comes from `random.Random(seed)`, with cycle counts on a second generator started from `seed + 1` and short picks on a third from `seed + 2`, so adding them left every seed's receiving history unchanged, and every query that feeds a decision has an `ORDER BY`, so the same seed from a fresh reset always produces the same data. Tests check this, and later the evals rely on it: an eval needs the same scenario every time.
+All randomness comes from `random.Random(seed)`, with cycle counts on a second generator started from `seed + 1`, short picks on a third from `seed + 2`, and recounts, messages, dock damage and delivery damage on their own (`seed + 3` to `seed + 6`), so adding them left every seed's receiving history unchanged, and every query that feeds a decision has an `ORDER BY`, so the same seed from a fresh reset always produces the same data. Tests check this, and later the evals rely on it: an eval needs the same scenario every time.
 
 ### Running it
 

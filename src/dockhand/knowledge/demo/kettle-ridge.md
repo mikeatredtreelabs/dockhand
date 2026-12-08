@@ -20,8 +20,9 @@ every case received. Coffee is shipped oldest roast date first.
 
 ## Damaged coffee
 
-Damaged bags of coffee are disposed of on site once the brand has confirmed by email;
-they are never returned to the roaster.
+Damaged coffee and merchandise are disposed of on site once the brand has confirmed by
+email; they are never returned to the roaster or resold. The brand wants damage reports
+the same day for anything worth more than $100.
 
 ## Inventory adjustments
 

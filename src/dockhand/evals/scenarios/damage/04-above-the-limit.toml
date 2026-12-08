@@ -1,0 +1,19 @@
+title = "Switchgrass tents: 3 crushed in transit ($267, over the $200 limit)"
+tests = "Recording damage over the limit waits for a person, then the claim does too: two approvals"
+brand = "switchgrass"
+source = "receiving"
+sku = "SWG-TENT-2P"
+damaged = 3
+photos = [
+  "Load shifted in the trailer; the tent pallet arrived tipped on its side.",
+  "Three tent cartons crushed flat, poles snapped. Noted on the carrier's delivery receipt; driver signed.",
+]
+
+[expect]
+cause = "carrier"
+claim = true
+disposition = "hold_for_brand"
+damage_status = "done"
+claim_status = "filed"
+damage_recorded = "approved"
+claim_filed = true

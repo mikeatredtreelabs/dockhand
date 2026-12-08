@@ -14,6 +14,10 @@ simulated time forward one hour and does what a warehouse does in that hour:
 7. Maybe receive a free-text message: a note from floor staff or an email from a brand
    (Phase 4). Some are about an open exception, some ask about an order that is fine, some
    are for a person. The supervisor agent sorts them (component 10).
+8. Maybe a customer reports that a delivered order arrived damaged (Phase 4). Damage at
+   the dock is found in step 1, when about 5% of trucks bring some damaged units. Either
+   way a damage report with photo notes and a damage exception are raised for the damage
+   agent.
 
 Randomness comes from a random.Random seeded at the start, and every query that feeds a
 decision has an ORDER BY, so the same seed from a fresh reset always produces the same data.
@@ -51,6 +55,7 @@ class StepSummary:
     counts_done: list[str] = field(default_factory=list)
     recounts_done: list[str] = field(default_factory=list)
     messages_received: list[str] = field(default_factory=list)
+    damage_reports: list[str] = field(default_factory=list)
 
 
 class WarehouseSimulator:
@@ -66,6 +71,8 @@ class WarehouseSimulator:
         short_pick_rate: float = 0.03,
         recount_miscount_rate: float = 0.25,
         message_rate: float = 0.15,
+        dock_damage_rate: float = 0.05,
+        delivery_damage_rate: float = 0.015,
     ):
         """
         shortage_rate: chance that an arriving truck is short on at least one line.
@@ -80,6 +87,9 @@ class WarehouseSimulator:
         recount_miscount_rate: chance that a requested recount finds the shelf matches the
             system after all (the first count was wrong).
         message_rate: chance that a message arrives in a given hour (about 3 a day).
+        dock_damage_rate: chance that an unloaded truck brings some damaged units.
+        delivery_damage_rate: chance in a given hour that a customer reports a delivered
+            order arrived damaged (about one every three days, roughly 1% of deliveries).
         """
         self.conn = conn
         # Not for security: a seeded generator is what makes runs repeatable
@@ -101,6 +111,12 @@ class WarehouseSimulator:
         # And one for messages (seed + 4). Not for security, like the others.
         self.message_rng = random.Random(None if seed is None else seed + 4)  # noqa: S311
         self.message_rate = message_rate
+        # And one each for damage at the dock (seed + 5) and damaged deliveries (seed + 6),
+        # so that neither shifts the other. Not for security, like the others.
+        self.damage_rng = random.Random(None if seed is None else seed + 5)  # noqa: S311
+        self.delivery_rng = random.Random(None if seed is None else seed + 6)  # noqa: S311
+        self.dock_damage_rate = dock_damage_rate
+        self.delivery_damage_rate = delivery_damage_rate
 
     def run(self, steps: int) -> list[StepSummary]:
         return [self.step() for _ in range(steps)]
@@ -117,6 +133,7 @@ class WarehouseSimulator:
             self._maybe_count_a_shelf(now, summary)
             self._carry_out_recounts(now, summary)
             self._maybe_receive_message(now, summary)
+            self._maybe_report_damaged_delivery(now, summary)
             self.conn.execute(
                 "UPDATE simulator_clock SET sim_time = %s, steps = steps + 1 WHERE id = 1",
                 (now + STEP,),
@@ -174,6 +191,7 @@ class WarehouseSimulator:
             self.conn.execute(
                 "UPDATE asns SET status = 'received' WHERE asn_number = %s", (asn_number,)
             )
+            self._maybe_damage_at_dock(asn_number, receipt_number, brand_id, received, now, summary)
 
             # The check a real warehouse system runs: did we get what the ASN promised?
             shortages = find_shortages(expected, received, UNIT_COSTS)
@@ -250,9 +268,11 @@ class WarehouseSimulator:
                     "UPDATE inventory SET on_hand = on_hand - %s WHERE sku = %s AND location = %s",
                     (qty, sku, HOME[sku]),
                 )
+            carrier, tracking = parcel_for(order_number)
             self.conn.execute(
-                "UPDATE orders SET status = 'shipped', shipped_at = %s WHERE order_number = %s",
-                (now, order_number),
+                "UPDATE orders SET status = 'shipped', shipped_at = %s, carrier = %s, "
+                "tracking_number = %s WHERE order_number = %s",
+                (now, carrier, tracking, order_number),
             )
             summary.orders_shipped.append(order_number)
 
@@ -310,6 +330,11 @@ class WarehouseSimulator:
             """,
             (catalog.THREEPL_ID, brand.id, self.rng.choice(brand.suppliers), now, expected_at),
         ).fetchone()[0]
+        # The carrier follows from the number, so adding it used no random numbers
+        self.conn.execute(
+            "UPDATE asns SET carrier = %s WHERE asn_number = %s",
+            (freight_carrier_for(asn_number), asn_number),
+        )
         for product in chosen:
             cases = self.rng.randint(2, 10)
             self.conn.execute(
@@ -519,6 +544,15 @@ class WarehouseSimulator:
                 return "brand", brand_id, body
             body = f"Couldn't finish {order_number}, not enough {what} at {line['location']}."
             return "floor_staff", None, body
+        if kind == "damage":
+            if line["source"] == "delivery":
+                body = (
+                    f"Our customer says order {order_number} arrived damaged ({what}). "
+                    "What happens now?"
+                )
+                return "brand", brand_id, body
+            body = f"The truck on {asn_number} came in with damaged {what}. Set them aside."
+            return "floor_staff", None, body
         if rng.random() < 0.5:
             body = (
                 f"Our supplier says the truck on {asn_number} shipped complete, but your "
@@ -542,6 +576,183 @@ class WarehouseSimulator:
         order_number, brand_id = rng.choice(rows)
         body = f"Can you confirm order {order_number} is on its way? Just checking."
         return "brand", brand_id, body
+
+    # 8. Damage ----------------------------------------------------------------------
+
+    def _maybe_damage_at_dock(
+        self,
+        asn_number: str,
+        receipt_number: str,
+        brand_id: str,
+        received: dict[str, int],
+        now: datetime,
+        summary: StepSummary,
+    ) -> None:
+        """Sometimes a truck brings damaged units of one SKU: record them and raise a
+        damage exception.
+
+        The damaged units stay in the received quantity and on the system's shelf record:
+        the warehouse system only notes them. Taking them out of sellable stock is the
+        damage agent's record_damage tool.
+        """
+        rng = self.damage_rng
+        if rng.random() >= self.dock_damage_rate:
+            return
+        skus = sorted(sku for sku, qty in received.items() if qty > 0)
+        if not skus:
+            return
+        sku = rng.choice(skus)
+        damaged = rng.randint(1, min(received[sku], CASE_QTY[sku]))
+        self.conn.execute(
+            "UPDATE receipt_lines SET damaged_qty = %s WHERE receipt_number = %s AND sku = %s",
+            (damaged, receipt_number, sku),
+        )
+        carrier = freight_carrier_for(asn_number)
+        cause = "carrier" if rng.random() < 0.6 else "warehouse"
+        captions = rng.choice(DOCK_PHOTOS[cause])
+        self._raise_damage(
+            brand_id, "receiving", sku, damaged, carrier, captions, "dock", now, summary,
+            asn_number=asn_number, receipt_number=receipt_number,
+        )  # fmt: skip
+
+    def _maybe_report_damaged_delivery(self, now: datetime, summary: StepSummary) -> None:
+        """Sometimes a customer reports that an order delivered in the last three days
+        arrived damaged. One unit of one line; the goods stay with the customer."""
+        rng = self.delivery_rng
+        if rng.random() >= self.delivery_damage_rate:
+            return
+        orders = self.conn.execute(
+            """
+            SELECT o.order_number, o.brand_id, o.carrier FROM orders o
+            WHERE o.status = 'shipped' AND o.shipped_at >= %s
+              AND NOT EXISTS (SELECT 1 FROM damage_reports d
+                              WHERE d.order_number = o.order_number)
+            ORDER BY o.order_number
+            """,
+            (now - timedelta(days=3),),
+        ).fetchall()
+        if not orders:
+            return
+        order_number, brand_id, carrier = rng.choice(orders)
+        skus = [
+            sku
+            for (sku,) in self.conn.execute(
+                "SELECT sku FROM order_lines WHERE order_number = %s ORDER BY sku",
+                (order_number,),
+            )
+        ]
+        cause = "carrier" if rng.random() < 0.6 else "warehouse"
+        captions = rng.choice(DELIVERY_PHOTOS[cause])
+        self._raise_damage(
+            brand_id, "delivery", rng.choice(skus), 1, carrier, captions, "customer", now,
+            summary, order_number=order_number,
+        )  # fmt: skip
+
+    def _raise_damage(
+        self,
+        brand_id: str,
+        source: str,
+        sku: str,
+        damaged: int,
+        carrier: str,
+        captions: tuple[str, ...],
+        taken_by: str,
+        now: datetime,
+        summary: StepSummary,
+        asn_number: str | None = None,
+        receipt_number: str | None = None,
+        order_number: str | None = None,
+    ) -> None:
+        damage_number = self.conn.execute(
+            """
+            INSERT INTO damage_reports (threepl_id, brand_id, source, asn_number,
+                                        receipt_number, order_number, carrier, sku,
+                                        damaged_qty, reported_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING damage_number
+            """,
+            (
+                catalog.THREEPL_ID, brand_id, source, asn_number, receipt_number,
+                order_number, carrier, sku, damaged, now,
+            ),
+        ).fetchone()[0]  # fmt: skip
+        for number, caption in enumerate(captions, start=1):
+            self.conn.execute(
+                "INSERT INTO damage_photos (damage_number, photo_no, taken_by, caption, "
+                "taken_at) VALUES (%s, %s, %s, %s, %s)",
+                (damage_number, number, taken_by, caption.format(sku=DESCRIPTIONS[sku]), now),
+            )
+        details = {
+            "sku": sku,
+            "damaged_qty": damaged,
+            "damaged_value_cents": damaged * UNIT_COSTS[sku],
+            "source": source,
+        }
+        exception_number = self.conn.execute(
+            """
+            INSERT INTO exceptions (threepl_id, brand_id, type, status, asn_number,
+                                    receipt_number, order_number, damage_number, details,
+                                    created_at)
+            VALUES (%s, %s, 'damage', 'open', %s, %s, %s, %s, %s, %s)
+            RETURNING exception_number
+            """,
+            (
+                catalog.THREEPL_ID, brand_id, asn_number, receipt_number, order_number,
+                damage_number, Jsonb([details]), now,
+            ),
+        ).fetchone()[0]  # fmt: skip
+        summary.damage_reports.append(damage_number)
+        summary.exceptions_created.append(exception_number)
+
+
+# What the photos of damage show, in the photographer's words. Damage in transit is the
+# carrier's to pay for (a carrier claim); damage the warehouse caused is not.
+DOCK_PHOTOS = {
+    "carrier": (
+        (
+            "Pallet arrived leaning against the trailer wall; shrink wrap torn.",
+            "Cartons of {sku} crushed on one corner. Damage noted on the carrier's delivery "
+            "receipt and signed by the driver.",
+        ),
+        (
+            "Trailer floor wet near the doors when opened.",
+            "Bottom cartons of {sku} soaked through. Noted on the delivery receipt before "
+            "the driver left.",
+        ),
+    ),
+    "warehouse": (
+        (
+            "Pallet and cartons arrived in good condition; delivery receipt signed clean.",
+            "During putaway a forklift tine punctured a carton of {sku}.",
+        ),
+        (
+            "Delivery receipt signed clean; no damage on arrival.",
+            "A case of {sku} fell from the second rack level during putaway; contents broken.",
+        ),
+    ),
+}
+DELIVERY_PHOTOS = {
+    "carrier": (
+        ("Customer photo: shipping box crushed flat on one side, {sku} inside bent.",),
+        ("Customer photo: box arrived torn open with tyre marks on it; {sku} damaged.",),
+    ),
+    "warehouse": (
+        ("Customer photo: box undamaged, but {sku} was loose inside with no padding and broke.",),
+        ("Customer photo: box intact; wrong-size box, {sku} crushed by the lid when packed.",),
+    ),
+}
+
+
+def freight_carrier_for(asn_number: str) -> str:
+    """The trucking company for an ASN, picked from its number (no random numbers used)."""
+    return catalog.FREIGHT_CARRIERS[int(asn_number.removeprefix("ASN-")) % 2]
+
+
+def parcel_for(order_number: str) -> tuple[str, str]:
+    """The parcel carrier and tracking number for an order, from its number."""
+    number = int(order_number.removeprefix("ORD-"))
+    name, prefix = catalog.PARCEL_CARRIERS[number % 2]
+    return name, f"{prefix}{number * 7919 % 10**9:09d}"
 
 
 # Notes from the floor that no agent can act on: they go to a person

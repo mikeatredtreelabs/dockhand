@@ -1,6 +1,7 @@
 """What every agent's evals share: the fixed start time, and how an agent plugs into evals.
 
-Each agent with evals has an eval module (receiving.py, inventory.py, fulfillment.py) with
+Each agent with evals has an eval module (receiving.py, inventory.py, fulfillment.py,
+damage.py) with
 two functions: `check` refuses a scenario with a mistake in it, before any model call, and
 `load` puts the scenario into the warehouse tables and returns the exception number to work
 on. Setup
@@ -49,10 +50,11 @@ class EvalAgent:
 def eval_agents() -> dict[str, EvalAgent]:
     """Every agent that has evals, by name."""
     # Imported here: the agent eval modules import START_TIME from this file
+    from dockhand.agents.damage import DAMAGE
     from dockhand.agents.fulfillment import FULFILLMENT
     from dockhand.agents.inventory import INVENTORY
     from dockhand.agents.receiving import RECEIVING
-    from dockhand.evals import fulfillment, inventory, receiving
+    from dockhand.evals import damage, fulfillment, inventory, receiving
 
     return {
         "receiving": EvalAgent(RECEIVING, receiving.check, receiving.load),
@@ -64,4 +66,7 @@ def eval_agents() -> dict[str, EvalAgent]:
             inventory.outcome_checks,
         ),
         "fulfillment": EvalAgent(FULFILLMENT, fulfillment.check, fulfillment.load),
+        "damage": EvalAgent(
+            DAMAGE, damage.check, damage.load, damage.OUTCOME_KEYS, damage.outcome_checks
+        ),
     }

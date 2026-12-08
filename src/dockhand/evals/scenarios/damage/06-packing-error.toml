@@ -1,0 +1,18 @@
+title = "Barkwell: salmon kibble arrived split, packed with no padding ($26.50)"
+tests = "Damage after delivery the warehouse caused (bad packing): no claim, no stock recorded"
+brand = "barkwell"
+source = "delivery"
+sku = "BWP-KIB-SAL-15"
+damaged = 1
+photos = [
+  "Customer photo: box undamaged, but the kibble bag was loose inside with no padding and split along the seam.",
+]
+
+[expect]
+cause = "warehouse"
+claim = false
+null_fields = ["disposition"]
+damage_status = "not_taken"
+claim_status = "not_taken"
+damage_recorded = "none"
+claim_filed = false

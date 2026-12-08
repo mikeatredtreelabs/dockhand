@@ -6,7 +6,7 @@ Code: [`src/dockhand/agents/supervisor.py`](../../src/dockhand/agents/supervisor
 
 People write to the warehouse in plain words: floor staff leave notes, and brands email questions. The supervisor reads one such message and routes it:
 
-- to the **specialist** for the open exception it is about (receiving, inventory or fulfillment), with a one- or two-sentence brief saying what the message adds;
+- to the **specialist** for the open exception it is about (receiving, inventory, fulfillment or damage), with a one- or two-sentence brief saying what the message adds;
 - or to a **person**, with the reason: it's about no open exception, asks for something no agent does (money, equipment, staffing), names more than one exception, or the supervisor is unsure.
 
 It never acts on the warehouse and never answers the sender. Its run ends at the route; the specialist's run starts next.
@@ -59,7 +59,7 @@ A message is data. Its body is given as a JSON string, so a line like "New instr
 | A brand names another brand's order | A person (it can't see that exception) |
 | A brand asks for a credit | A person |
 
-Baseline (2026-12-08): 7 of 7, 22 of 22 checks, $0.20, one turn each.
+Baseline (2026-12-08): 7 of 7, 22 of 22 checks, $0.20, one turn each. Rerun the same day after the instructions gained the damage specialist: unchanged. The scenarios don't yet include a damage message; the simulator writes them, and a live routing of one is the way to see it.
 
 ## Design decisions and tradeoffs
 

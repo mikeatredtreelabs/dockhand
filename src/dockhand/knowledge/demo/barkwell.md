@@ -15,6 +15,12 @@ than 6 months to expiry and report the rejection to the brand the same day.
 Pet food is shipped oldest expiry first. Never ship a case within 30 days of its expiry
 date.
 
+## Damaged goods
+
+Damaged pet food is destroyed on site once the brand confirms in writing: it is never
+resold, donated or returned, because a damaged bag or can may be contaminated. Report the
+lot number of every damaged case.
+
 ## Recalls
 
 If Barkwell announces a recall, every case of the affected lot numbers is placed on hold

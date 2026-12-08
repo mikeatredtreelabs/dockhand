@@ -4,14 +4,22 @@ Both of the inventory agent's acting tools are switched on, and adjustments wort
 $200 run without a person, matching the demo procedure, where an inventory lead may
 approve adjustments up to $200. Above that, a person approves each one.
 
-The supervisor's routing tools are on too (component 10): it routes messages on its own.
+The damage agent's record_damage is on, with the same $200 limit; its carrier claims always
+need a person (policy). The supervisor's routing tools are on too (component 10): it routes
+messages on its own.
 """
 
 from dockhand.harness.permissions import Settings
 
 DEMO_SETTINGS = Settings(
     enabled_actions=frozenset(
-        {"request_recount", "create_adjustment", "assign_agent", "route_to_person"}
+        {
+            "request_recount",
+            "create_adjustment",
+            "record_damage",
+            "assign_agent",
+            "route_to_person",
+        }
     ),
     limits_cents={"auto_adjust_limit": 20_000},  # $200.00
 )
