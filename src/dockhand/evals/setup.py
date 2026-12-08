@@ -28,6 +28,10 @@ class EvalAgent:
     agent: AgentDefinition
     check: Callable[[Scenario], None]
     load: Callable[[psycopg.Connection, Scenario], str]
+    # For agents that act: answer key entries checked in the database after the run, and
+    # the function that checks them (Phase 3)
+    outcome_keys: frozenset[str] = frozenset()
+    outcome: Callable[[psycopg.Connection, str, Scenario], list] | None = None
 
     def scenarios(self) -> list[Scenario]:
         """Every scenario for this agent, in file name order, each one checked."""
@@ -52,6 +56,12 @@ def eval_agents() -> dict[str, EvalAgent]:
 
     return {
         "receiving": EvalAgent(RECEIVING, receiving.check, receiving.load),
-        "inventory": EvalAgent(INVENTORY, inventory.check, inventory.load),
+        "inventory": EvalAgent(
+            INVENTORY,
+            inventory.check,
+            inventory.load,
+            inventory.OUTCOME_KEYS,
+            inventory.outcome_checks,
+        ),
         "fulfillment": EvalAgent(FULFILLMENT, fulfillment.check, fulfillment.load),
     }

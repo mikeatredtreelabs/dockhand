@@ -18,12 +18,20 @@ from datetime import UTC, datetime
 import psycopg
 import pytest
 
+from dockhand.approvals.demo import DEMO_SETTINGS
+from dockhand.approvals.store import ApprovalQueue, reset_approvals
 from dockhand.harness.budgets import RunLimits
 from dockhand.knowledge.demo import demo_documents
 from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
 from dockhand.runs.ledger import RunLedger, reset_runs
 from dockhand.warehouse import catalog
-from dockhand.warehouse.db import connect, connect_agent, connect_recorder, reset_warehouse
+from dockhand.warehouse.db import (
+    connect,
+    connect_actor,
+    connect_agent,
+    connect_recorder,
+    reset_warehouse,
+)
 
 ADMIN_URL = os.environ.get(
     "TEST_ADMIN_DATABASE_URL", "postgresql://dockhand:dockhand@localhost:5433/dockhand"
@@ -34,6 +42,10 @@ TEST_DATABASE_URL = os.environ.get(
 TEST_AGENT_DATABASE_URL = os.environ.get(
     "TEST_AGENT_DATABASE_URL",
     "postgresql://dockhand_agent:dockhand_agent@localhost:5433/dockhand_test",
+)
+TEST_ACTOR_DATABASE_URL = os.environ.get(
+    "TEST_ACTOR_DATABASE_URL",
+    "postgresql://dockhand_actor:dockhand_actor@localhost:5433/dockhand_test",
 )
 TEST_RECORDER_DATABASE_URL = os.environ.get(
     "TEST_RECORDER_DATABASE_URL",
@@ -75,6 +87,13 @@ def warehouse_conn(test_database):
 def agent_conn(warehouse_conn):
     """A read-only agent connection to the same freshly reset test warehouse."""
     with connect_agent(TEST_AGENT_DATABASE_URL) as conn:
+        yield conn
+
+
+@pytest.fixture
+def actor_conn(warehouse_conn):
+    """The acting user's connection to the same test warehouse (component 7)."""
+    with connect_actor(TEST_ACTOR_DATABASE_URL) as conn:
         yield conn
 
 
@@ -128,3 +147,15 @@ def ledger(warehouse_conn):
     reset_runs(warehouse_conn, {catalog.THREEPL_ID: (TEST_MONTHLY_USD, RunLimits())})
     with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
         yield RunLedger(conn)
+
+
+@pytest.fixture
+def approvals(warehouse_conn):
+    """An empty approval queue with the demo 3PL's settings, used as the recorder user.
+
+    The approval tables live in the dockhand schema, which the run ledger's reset creates.
+    """
+    reset_runs(warehouse_conn, {catalog.THREEPL_ID: (TEST_MONTHLY_USD, RunLimits())})
+    reset_approvals(warehouse_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
+    with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
+        yield ApprovalQueue(conn)

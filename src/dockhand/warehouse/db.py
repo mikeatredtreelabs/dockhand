@@ -22,6 +22,12 @@ DEFAULT_AGENT_DATABASE_URL = (
     "postgresql://dockhand_agent:dockhand_agent@localhost:5433/dockhand"  # local only
 )
 
+# The user for tools that change the warehouse: add adjustments and recount requests,
+# change inventory.on_hand, nothing else (created in schema.sql)
+DEFAULT_ACTOR_DATABASE_URL = (
+    "postgresql://dockhand_actor:dockhand_actor@localhost:5433/dockhand"  # local only
+)
+
 # The user that records agent runs: add and read run rows only (created in runs/schema.sql)
 DEFAULT_RECORDER_DATABASE_URL = (
     "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand"  # local only
@@ -64,6 +70,25 @@ def connect_agent(database_url: str | None = None) -> psycopg.Connection:
     )
 
 
+def connect_actor(database_url: str | None = None) -> psycopg.Connection:
+    """Open a connection for tools that change the warehouse, as the dockhand_actor user.
+
+    Uses ACTOR_DATABASE_URL from the environment if no URL is given. That user can only add
+    adjustments and recount requests and change inventory.on_hand. Each tool makes its
+    checks and its writes in one transaction, so they happen together or not at all. The
+    same query time limit as the agent's applies.
+    """
+    url = database_url or os.environ.get("ACTOR_DATABASE_URL", DEFAULT_ACTOR_DATABASE_URL)
+    return psycopg.connect(
+        url,
+        options=(
+            f"-c search_path=warehouse,public -c statement_timeout={AGENT_STATEMENT_TIMEOUT_MS}"
+        ),
+        autocommit=True,  # outside a tool's own transaction, nothing is left open
+        connect_timeout=AGENT_CONNECT_TIMEOUT_S,
+    )
+
+
 class AgentConnection:
     """The agent tools' database connection, reopened after it is lost.
 
@@ -77,9 +102,16 @@ class AgentConnection:
         self._conn: psycopg.Connection | None = None
 
     def execute(self, query: Any, params: Any = None) -> psycopg.Cursor:
+        return self._connection().execute(query, params)
+
+    def transaction(self) -> Any:
+        """Group several queries so they all happen or none do (used by acting tools)."""
+        return self._connection().transaction()
+
+    def _connection(self) -> psycopg.Connection:
         if self._conn is None or self._conn.closed:
             self._conn = self._open()
-        return self._conn.execute(query, params)
+        return self._conn
 
     def reset(self) -> None:
         """Throw away the current connection; the next query opens a new one."""

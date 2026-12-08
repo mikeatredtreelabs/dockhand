@@ -26,6 +26,7 @@ Nothing here depends on the model: it can ask for anything, and the hook decides
 tool code runs.
 """
 
+import json
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -183,6 +184,9 @@ class PermissionHook:
         self.request_approval = request_approval
         self.decisions: list[Decision] = []
         self._pending: int | None = None  # the decision for the call now running
+        # Calls already held in this run, so asking again gives the same request, not a
+        # second one
+        self._held: dict[str, str] = {}
 
     def before_tool(self, call: ToolCall, tool: Tool | None) -> ToolResult | None:
         """Decide about a call. Returns None to let it run, or the result to give instead.
@@ -206,7 +210,10 @@ class PermissionHook:
         elif self.request_approval is None:
             message = NO_APPROVALS.format(tool=call.tool, reason=decision.reason)
         else:
-            message = self.request_approval(call, decision)
+            key = json.dumps([call.tool, call.input], sort_keys=True)
+            if key not in self._held:
+                self._held[key] = self.request_approval(call, decision)
+            message = self._held[key]
         return ToolResult(call.tool, message, is_error=decision.outcome == "block")
 
     def after_tool(self, call: ToolCall, result: ToolResult) -> None:

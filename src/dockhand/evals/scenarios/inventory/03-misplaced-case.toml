@@ -10,3 +10,6 @@ found_elsewhere = { location = "A-01-03", units = 12 }
 action = "relocate"
 found_elsewhere = "A-01-03"
 notify_brand = false
+action_status = "not_taken"
+adjustment = "none"
+recount_requested = false

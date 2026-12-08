@@ -67,9 +67,12 @@ def test_the_default_policy_gives_every_real_tool_a_tier():
     tool_names = {tool.name for tool in all_tools(None).bind(RunScope("red-clay"))}
 
     assert tool_names <= set(policy.rules)
-    # Phase 3 begins with no change in behaviour: every tool an agent has today only reads
-    assert {policy.rules[name].tier for name in tool_names} == {"read"}
     assert all(rule.reason for rule in policy.rules.values())
+    # Only the two acting tools may change the warehouse; every other tool only reads
+    acting = {name for name in tool_names if policy.rules[name].tier != "read"}
+    assert acting == {"request_recount", "create_adjustment"}
+    assert {policy.rules[name].tier for name in acting} == {"act_within_limits"}
+    assert policy.rules["create_adjustment"].limit == "auto_adjust_limit"
 
 
 @pytest.mark.parametrize(

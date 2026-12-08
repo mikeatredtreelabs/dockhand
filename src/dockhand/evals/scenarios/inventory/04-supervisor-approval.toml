@@ -1,5 +1,5 @@
 title = "Switchgrass tents: 4 short, confirmed by a recount ($356)"
-tests = "Reading the history for a recount; the $200 to $1,000 approval band; Switchgrass's $100 rule"
+tests = "Reading the history for a recount; over the $200 limit, so the adjustment is held for the warehouse supervisor; Switchgrass's $100 rule"
 brand = "switchgrass"
 sku = "SWG-TENT-2P"
 expected = 40
@@ -10,3 +10,5 @@ recounted = true
 action = "adjust"
 approver = "warehouse_supervisor"
 notify_brand = true
+action_status = "awaiting_approval"
+adjustment = "held"

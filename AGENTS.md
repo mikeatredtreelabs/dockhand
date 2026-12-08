@@ -104,7 +104,7 @@ Basics: the model has no memory between calls, so the harness resends the conver
 
 The Databricks article "What is an AI agent harness?" (https://www.databricks.com/blog/ai-harness) lists three things the ten components do not cover. Do not add them without asking me; each might fit an existing component or be left out with a stated reason.
 
-- **Self-verification:** the harness checks the work before the run finishes, for example that a proposed adjustment matches the ASN and receipt (possibly an after-tool hook in component 7 or a stop check in component 5).
+- **Self-verification:** the harness checks the work before the run finishes, for example that a proposed adjustment matches the ASN and receipt (possibly an after-tool hook in component 7 or a stop check in component 5). A narrow form is built (decision 0011): `create_adjustment` only applies the difference the exception's latest count found, on its own shelf. Anything broader still needs asking.
 - **Memory across sessions:** recalling earlier runs, for example earlier exceptions for the same brand (components 4 and 9 cover memory within a run and saved runs).
 - **Sandbox:** an isolated place to run code the agent writes. Probably not needed while tools are fixed warehouse functions.
 
@@ -236,7 +236,10 @@ Phase 3 is under way.
 
 - Component 7, step 1 is built (`docs/harness/07-hooks-and-permissions.md`, decision 0010): `policies/default.toml` gives every tool a tier and a reason, and `PermissionHook` (`src/dockhand/harness/permissions.py`) checks every tool call before it runs: allow, block, or hold for a person. A tool not in the policy is blocked; every run has a policy. Every current tool is `read`, so behaviour is unchanged. Each run's decisions are kept in `RunResult.decisions` and printed by the agents.
 
-Next: component 7, step 2 (decision 0010): the inventory agent's `request_recount` and `create_adjustment` (`act_within_limits`, $200 `auto_adjust_limit` for the demo 3PL, value measured from the database), a `dockhand_actor` database user that can only add adjustments and recount requests and change `inventory.on_hand`, a `dockhand.action_settings` table, append-only approval requests and decisions with `python -m dockhand.approvals` (approving runs exactly the recorded action), and the inventory agent's instructions and evals. Explain the plan and ask before building.
+- Component 7, step 2 is built (decision 0011): the inventory agent's `request_recount` and `create_adjustment` (`src/dockhand/tools/actions.py`), both `act_within_limits`. A correction worth up to the 3PL's `auto_adjust_limit` ($200 for the demo 3PL, value measured from the database) runs at once; a bigger one is saved as an approval request, and `python -m dockhand.approvals approve APR-... --by NAME` runs exactly the recorded call. The adjustment is tied to the exception's shelf and its latest count. Writes go through the `dockhand_actor` user; settings are in `dockhand.action_settings` and `dockhand.action_limits`; requests, decisions and outcomes are append-only (`src/dockhand/approvals/`, set up with `python -m dockhand.approvals --reset` after `python -m dockhand.runs --reset`). The simulator carries out requested recounts. Inventory evals: 7 of 7, 51 of 51 checks, $1.20; they also check what the agent did in the database. Acting runs use all 5 turns and up to $0.19 of the $0.20 run limit, so there is no slack (decision 0011).
+- The eval database's budget was raised to $7 for December 2026 only. In January set it back: `UPDATE dockhand.ai_budgets SET monthly_usd = 5.00` on `dockhand_eval`.
+
+Next: component 8, the event stream (record of every step: model call, tool call, result, permission decision, tokens, time; the basis for the audit trail and cost dashboards). Explain the plan and ask before building.
 
 ## Working with the software factory
 

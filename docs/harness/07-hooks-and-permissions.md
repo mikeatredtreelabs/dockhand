@@ -1,6 +1,6 @@
 # 7. Hooks and permissions
 
-Code: [`src/dockhand/harness/permissions.py`](../../src/dockhand/harness/permissions.py), called by the loop in [`loop.py`](../../src/dockhand/harness/loop.py). The policy: [`policies/default.toml`](../../policies/default.toml). Tests: [`tests/test_permissions.py`](../../tests/test_permissions.py).
+Code: [`src/dockhand/harness/permissions.py`](../../src/dockhand/harness/permissions.py), called by the loop in [`loop.py`](../../src/dockhand/harness/loop.py). The policy: [`policies/default.toml`](../../policies/default.toml). The 3PL's settings and the approval queue: [`src/dockhand/approvals/`](../../src/dockhand/approvals/). The first acting tools: [`src/dockhand/tools/actions.py`](../../src/dockhand/tools/actions.py). Tests: [`tests/test_permissions.py`](../../tests/test_permissions.py), [`tests/test_actions.py`](../../tests/test_actions.py). Decisions: [0010](../decisions/0010-permissions.md), [0011](../decisions/0011-acting-tools-and-approvals.md).
 
 ## What it does
 
@@ -11,12 +11,12 @@ Three things are kept apart on purpose:
 | Part | What it is | Who owns it | Where it lives |
 |---|---|---|---|
 | **The policy** | Which tier each tool belongs to, and why | The business | `policies/default.toml` |
-| **The settings** | One 3PL's numbers: which actions it has switched on, its dollar limits | Each 3PL | `Settings` (a database table from PR 2) |
+| **The settings** | One 3PL's numbers: which actions it has switched on, its dollar limits | Each 3PL | `dockhand.action_settings` and `dockhand.action_limits`, read into `Settings` |
 | **The hook** | The code that checks every call against both | The harness | `permissions.py` |
 
 So a 3PL can lower its limit, or the business can move a tool to a stricter tier, without changing code.
 
-This first step adds the policy file and the hook with **every current tool as `read`**. All three agents still only read, so nothing they do changes; what changes is that every call now passes a check, and every decision is recorded. The first tools that change the warehouse (the inventory agent's `request_recount` and `create_adjustment`) come in the next step ([decision 0010](../decisions/0010-permissions.md)).
+It was built in two steps ([decision 0010](../decisions/0010-permissions.md)). Step 1 added the policy file and the hook, with every tool as `read`, so nothing the agents did changed. Step 2 added the first tools that change the warehouse, the inventory agent's `request_recount` and `create_adjustment`, with each 3PL's settings and an **approval queue** for the calls held for a person ([decision 0011](../decisions/0011-acting-tools-and-approvals.md)).
 
 ## How it works
 
@@ -24,8 +24,8 @@ This first step adds the policy file and the hook with **every current tool as `
 
 | Tier | Rule | Today |
 |---|---|---|
-| `read` | Always allowed, within the run's 3PL and brand | All 7 warehouse tools |
-| `act_within_limits` | Runs on its own if the 3PL has switched it on and its value is under the 3PL's limit; otherwise a person must approve it | None yet (`create_adjustment` in PR 2, $200 limit) |
+| `read` | Always allowed, within the run's 3PL and brand | The 7 lookup tools |
+| `act_within_limits` | Runs on its own if the 3PL has switched it on and its value is under the 3PL's limit; otherwise a person must approve it | `request_recount` (no dollar limit); `create_adjustment` (limit `auto_adjust_limit`: $200 for the demo 3PL) |
 | `act_with_approval` | Never runs on its own; a person must approve it | None yet |
 | `forbidden` | Never runs | `delete_records`, `change_permissions` (no such tools exist; the rules record the intent) |
 
@@ -75,7 +75,7 @@ flowchart TB
 4. **The outcome:**
    - **Allow:** the tool runs as before (with component 6's retries), and the decision records whether it ran or failed.
    - **Block:** the tool does not run. The model gets an error result: *"Not allowed: the harness's policy does not let agents use 'X'. ..."*.
-   - **Hold:** the tool does not run. The model gets a normal (not error) result saying a person's approval is needed and to include the action in its proposal. From PR 2, the hook hands the call to an approval queue instead and tells the model the request number.
+   - **Hold:** the tool does not run. The hook hands the call to the approval queue, which saves it and gives a request number, and the model gets a normal (not error) result: *"Held for a person's approval as APR-000001: $394.20 is over this 3PL's auto_adjust_limit of $200.00. Nothing was changed. Do not ask again..."*. Asking again in the same run returns the same request. A run without an approval queue (tests) tells the model to put the action in its proposal instead.
 5. **Every decision is kept** in `RunResult.decisions`: the tool, the outcome, the rule matched, the reason, the value if measured, and whether the tool ran or failed. From component 8 these go into the event stream and the audit trail.
 
 ### Where the hook sits in the loop
@@ -99,6 +99,48 @@ sequenceDiagram
 
 These two points, *before* and *after* each tool call, are the hooks. `after_tool` only records today; it is also where a check of the tool's output could go later (see "Self-verification" in the known gaps in `AGENTS.md`).
 
+### The 3PL's settings
+
+| Table | Holds | Demo 3PL |
+|---|---|---|
+| `dockhand.action_settings` | Which acting tools are switched on | `request_recount` and `create_adjustment` on |
+| `dockhand.action_limits` | Each named limit, in cents | `auto_adjust_limit` = 20,000 ($200) |
+
+A 3PL with no rows has everything off, so every acting tool goes to a person. Changing the limit is a row change, not a code change. The demo values are in `src/dockhand/approvals/demo.py` and loaded with `python -m dockhand.approvals --reset`.
+
+### Approvals
+
+Until component 9 (Phase 4) a run cannot be paused and picked up later. So a held call ends the agent's part: the call is saved, the agent finishes its proposal saying what waits, and the run ends. Later a person decides.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent run
+  participant Q as Approval queue (recorder user)
+  participant P as A person
+  participant T as The tool (actor user)
+  A->>Q: save the held call: tool, exact input, value, rule, reason, exception
+  Q-->>A: APR-000001
+  Note over A: run ends; the proposal says it waits for APR-000001
+  P->>Q: approvals approve APR-000001 --by "Dana Ruiz"
+  Q->>Q: record the decision (only one per request)
+  Q->>T: run exactly the recorded call, with the run's 3PL, brand and exception
+  T->>T: the tool's own checks, against the warehouse as it is now
+  T-->>Q: result, recorded as the outcome
+```
+
+```
+uv run python -m dockhand.approvals                    # every request, newest first
+uv run python -m dockhand.approvals approve APR-000001 --by "Dana Ruiz" --note "Recount ok"
+uv run python -m dockhand.approvals reject APR-000002 --by "Dana Ruiz" --note "Found it"
+```
+
+- **Exactly the recorded call.** Nothing is re-asked of the model. The call goes through the tool system again (its input is checked again) with the original run's scope, plus the approval number, which the tool records.
+- **The decision is recorded first.** A call never runs without a recorded approval, and the database refuses a second decision on the same request.
+- **Checked against the warehouse as it is now.** An approval given hours later runs the tool's own checks then. If a newer count of the shelf has come in, or the count was already applied, the tool refuses and changes nothing, and the refusal is recorded as the outcome.
+- **The policy still applies.** If the tool has since been made forbidden or removed from the policy, approving it is refused.
+- **Append-only.** Requests, decisions and outcomes are three tables that the recorder user can add to and read, never change or delete, like the run ledger. A request with no decision is pending.
+- **Not yet: who may approve.** There is no sign-in until Phase 5, so the name is recorded as typed. Matching the approver's role to the value (lead, supervisor, operations manager) comes with roles.
+
 ### Every run has a policy
 
 `run_agent` takes a `permissions` hook. If none is given, it loads the default policy. There is no way to run an agent without a policy, so a forgotten argument cannot switch governance off. The agents create the hook in `agents/common.py` and print its decisions at the end of a run:
@@ -108,6 +150,8 @@ Permission decisions (policy file, component 7):
    get_count_history: allow (get_count_history: read) - ran
    get_inventory: allow (get_inventory: read) - ran
    get_brand_rules: allow (get_brand_rules: read) - ran
+   create_adjustment: approval (create_adjustment: act_within_limits, $394.20)
+      $394.20 is over this 3PL's auto_adjust_limit of $200.00.
 ```
 
 ## Design decisions and tradeoffs
@@ -119,8 +163,9 @@ Permission decisions (policy file, component 7):
 - **A hold is not an error.** The model did nothing wrong by asking, so a held call is not counted towards component 6's "three errors in a row" stop. A blocked call is an error.
 - **The tool's own handler is never trusted to check permission.** The check is outside the tool, in one place, for every tool. A tool cannot forget it.
 - **Input is checked before permission.** Otherwise a measure would compute a value from unchecked input. The tool system still checks again when it runs the tool, so a tool used without the hook is still protected.
-- **Approvals wait for component 9 to resume a run.** Until runs can be saved and resumed, a held action ends up in the proposal; from PR 2 it is also recorded as an approval request, and approving it runs exactly the recorded action.
+- **Approvals wait for component 9 to resume a run.** Until runs can be saved and resumed, a held call is saved as an approval request and the run ends; approving it runs exactly the recorded call. The agent does not see the outcome until Phase 4.
+- **The hook decides whether a tool may run; the tool decides what it may do.** The hook knows the policy and limits; `create_adjustment` itself refuses anything but the exception's own shelf and the latest count's difference, and the `dockhand_actor` database user can only touch two tables and one column. Three separate locks.
 
 ## In short
 
-Before any tool runs, the harness checks it against a policy file that gives every tool one of four tiers (read, act within limits, act with approval, forbidden) and a reason. A 3PL's own settings supply the numbers, such as which actions it has switched on and its dollar limit. The check either allows the call, blocks it, or holds it for a person, and a tool the policy does not list is blocked. The value of an action is worked out by the harness from the database, never taken from the model. Every decision is recorded. For now every tool only reads, so the agents behave as before; the first tools that change the warehouse come next.
+Before any tool runs, the harness checks it against a policy file that gives every tool one of four tiers (read, act within limits, act with approval, forbidden) and a reason. A 3PL's own settings supply the numbers, such as which actions it has switched on and its dollar limit. The check either allows the call, blocks it, or holds it for a person, and a tool the policy does not list is blocked. The value of an action is worked out by the harness from the database, never taken from the model. Every decision is recorded. The inventory agent is the first to act: a stock correction up to $200 runs on its own, and a bigger one is saved as an approval request. A person approves it later with one command, and the harness then runs exactly the recorded call, checked against the warehouse as it is then.

@@ -12,6 +12,13 @@ An inventory scenario's situation is one shelf count and the history around it:
 
 Every scenario also gets a routine count of the shelf 30 days earlier that matched, so the
 history is never empty.
+
+Since Phase 3 the agent acts, so two answer key entries check what it did, read from the
+eval database after the run rather than from its answer:
+
+    adjustment = "made"         # "made", "held" (an approval request, stock unchanged)
+                                # or "none"
+    recount_requested = true    # a recount request for the shelf exists
 """
 
 from datetime import timedelta
@@ -20,12 +27,17 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from dockhand.evals.scenarios import PRODUCTS, Scenario
+from dockhand.evals.scoring import Check
 from dockhand.evals.setup import START_TIME
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import reset_warehouse
 
-_ACTIONS = {"relocate", "recount", "adjust"}
+_ACTIONS = {"relocate", "none", "recount", "adjust"}
 _APPROVERS = {"inventory_lead", "warehouse_supervisor", "operations_manager"}
+_ADJUSTMENTS = {"made", "held", "none"}
+
+# Answer key entries checked against the database, not the agent's findings
+OUTCOME_KEYS = frozenset({"adjustment", "recount_requested"})
 
 
 def check(scenario: Scenario) -> None:
@@ -44,6 +56,64 @@ def check(scenario: Scenario) -> None:
         raise ValueError(f"expect.action must be one of {sorted(_ACTIONS)}")
     if expect.get("approver", "inventory_lead") not in _APPROVERS:
         raise ValueError(f"expect.approver must be one of {sorted(_APPROVERS)}")
+    if expect.get("adjustment", "none") not in _ADJUSTMENTS:
+        raise ValueError(f"expect.adjustment must be one of {sorted(_ADJUSTMENTS)}")
+
+
+def outcome_checks(
+    conn: psycopg.Connection, exception_number: str, scenario: Scenario
+) -> list[Check]:
+    """Check what the agent did, from the database: adjustments, approvals and recounts.
+
+    Read as the development user after the run, like setup. "made" also checks the shelf
+    now holds what was counted; "held" checks the stock did not change.
+    """
+    # In a transaction of its own, which ends here: an open one would block the next
+    # scenario's reset
+    with conn.transaction():
+        return _outcome_checks(conn, exception_number, scenario)
+
+
+def _outcome_checks(
+    conn: psycopg.Connection, exception_number: str, scenario: Scenario
+) -> list[Check]:
+    expect = scenario.expect
+    situation = scenario.situation
+    sku = situation["sku"]
+    shelf = PRODUCTS[sku].home_location
+    checks = []
+    if "adjustment" in expect:
+        made = conn.execute(
+            "SELECT change_qty FROM adjustments WHERE exception_number = %s",
+            (exception_number,),
+        ).fetchall()
+        held = conn.execute(
+            "SELECT approval_number FROM dockhand.approval_requests "
+            "WHERE subject = %s AND tool = 'create_adjustment'",
+            (exception_number,),
+        ).fetchall()
+        (on_hand,) = conn.execute(
+            "SELECT on_hand FROM inventory WHERE sku = %s AND location = %s", (sku, shelf)
+        ).fetchone()
+        if made:
+            got = "made"
+        elif held:
+            got = "held"
+        else:
+            got = "none"
+        wanted = expect["adjustment"]
+        checks.append(Check("adjustment", got == wanted, wanted, got))
+        right_stock = situation["counted"] if wanted == "made" else situation["expected"]
+        checks.append(Check("shelf on hand", on_hand == right_stock, right_stock, on_hand))
+    if "recount_requested" in expect:
+        requested = conn.execute(
+            "SELECT 1 FROM recount_requests WHERE sku = %s AND location = %s",
+            (sku, shelf),
+        ).fetchone()
+        got = requested is not None
+        wanted = expect["recount_requested"]
+        checks.append(Check("recount requested", got is wanted, wanted, got))
+    return checks
 
 
 def load(conn: psycopg.Connection, scenario: Scenario) -> str:

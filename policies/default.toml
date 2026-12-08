@@ -43,6 +43,18 @@ reason = "Looks up earlier shelf counts of a product. Changes nothing."
 tier = "read"
 reason = "Looks up a product's cost, case size and where the system believes it is. Changes nothing."
 
+# The inventory agent's acting tools. Both change the warehouse, so each 3PL decides in its
+# settings whether they run on their own; with a setting off, a person approves each call.
+
+[tools.request_recount]
+tier = "act_within_limits"
+reason = "Asks for a shelf to be counted again. Costs a few minutes of a counter's time and changes no stock."
+
+[tools.create_adjustment]
+tier = "act_within_limits"
+limit = "auto_adjust_limit"
+reason = "Corrects the system's quantity on a shelf. Small corrections are routine; above the 3PL's limit, a person must approve. The value is units times the product's cost, worked out by the harness."
+
 # --- Fulfillment agent -------------------------------------------------------------------
 
 [tools.get_order]

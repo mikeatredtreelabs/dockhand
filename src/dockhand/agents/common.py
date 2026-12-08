@@ -10,7 +10,9 @@ describe one as a task. Everything else is here, written once:
    chooses it.
 3. Bind the agent's tools and the knowledge base search to that scope, get the 3PL's
    limits and what is left of its monthly budget, and run the agent loop.
-4. Record the run in the ledger.
+4. Check every tool call against the policy file and the 3PL's action settings
+   (component 7). Calls held for a person go to the approval queue.
+5. Record the run in the ledger.
 """
 
 import argparse
@@ -23,6 +25,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
+from dockhand.approvals.store import ApprovalQueue, load_settings
 from dockhand.harness.budgets import Budget
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
 from dockhand.harness.embeddings import FastEmbedEmbedder
@@ -33,10 +36,16 @@ from dockhand.harness.permissions import PermissionHook, Settings, load_policy
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
 from dockhand.runs.ledger import RunLedger
+from dockhand.tools.actions import action_tools, adjustment_value
 from dockhand.tools.fulfillment import fulfillment_tools
 from dockhand.tools.inventory import inventory_tools
 from dockhand.tools.warehouse import warehouse_tools
-from dockhand.warehouse.db import AgentConnection, connect_agent, connect_recorder
+from dockhand.warehouse.db import (
+    AgentConnection,
+    connect_actor,
+    connect_agent,
+    connect_recorder,
+)
 
 
 @dataclass(frozen=True)
@@ -99,10 +108,24 @@ def load_exception(
     return ExceptionRecord(*row)
 
 
-def all_tools(conn: psycopg.Connection | AgentConnection) -> ToolRegistry:
-    """Every warehouse tool. Each agent binds only the ones it is given."""
+def all_tools(
+    conn: psycopg.Connection | AgentConnection,
+    actor: psycopg.Connection | AgentConnection | None = None,
+) -> ToolRegistry:
+    """Every warehouse tool. Each agent binds only the ones it is given.
+
+    conn: the read-only agent user, for the tools that read.
+    actor: the dockhand_actor user, for the tools that change the warehouse. Without it
+        they say they are not set up.
+    """
     registry = ToolRegistry()
-    for spec in [*warehouse_tools(conn), *inventory_tools(conn), *fulfillment_tools(conn)]:
+    specs = [
+        *warehouse_tools(conn),
+        *inventory_tools(conn),
+        *fulfillment_tools(conn),
+        *action_tools(actor),
+    ]
+    for spec in specs:
         registry.register(spec)
     return registry
 
@@ -116,6 +139,8 @@ def run_exception_agent(
     token_budget: int = DEFAULT_TOKEN_BUDGET,
     ledger: RunLedger | None = None,
     fault: tuple[str, Fault] | None = None,
+    actor_conn: psycopg.Connection | AgentConnection | None = None,
+    approvals: ApprovalQueue | None = None,
 ) -> RunResult:
     """Run one agent on one exception.
 
@@ -126,12 +151,20 @@ def run_exception_agent(
         limits apply and nothing is recorded.
     fault: for the demo and tests only, a tool to make fail on purpose, for example
         ("get_receipt", "down"), to show error handling (component 6).
+    actor_conn: the dockhand_actor user, for tools that change the warehouse.
+    approvals: the approval queue. With it, the run uses the 3PL's action settings, and
+        calls held for a person are saved as approval requests. Without it, every action
+        is off and a held call is only described in the proposal.
     """
     if record.type != agent.exception_type:
         raise ValueError(f"The {agent.name} agent does not handle {record.type} exceptions")
     # The scope comes from the exception record, never from the model
-    scope = RunScope(threepl_id=record.threepl_id, brand_id=record.brand_id)
-    tools = all_tools(tools_conn).bind(scope, agent.tool_names)
+    scope = RunScope(
+        threepl_id=record.threepl_id,
+        brand_id=record.brand_id,
+        exception_number=record.exception_number,
+    )
+    tools = all_tools(tools_conn, actor_conn).bind(scope, agent.tool_names)
     if fault:
         tools = inject_fault(tools, *fault)
 
@@ -146,9 +179,21 @@ def run_exception_agent(
 
     started_at = datetime.now(UTC)
     task = agent.describe_task(record)
-    # Component 7: every tool call is checked against the policy file before it runs. This
-    # 3PL's settings switch no actions on yet, and every current tool is read-only.
-    permissions = PermissionHook(load_policy(), Settings())
+    # Component 7: every tool call is checked against the policy file before it runs. The
+    # policy is the business's; the settings (actions switched on, dollar limits) are the
+    # 3PL's; the hook only enforces them. A value is measured from the database.
+    permissions = PermissionHook(
+        load_policy(),
+        load_settings(approvals.conn, record.threepl_id) if approvals else Settings(),
+        measures={"create_adjustment": adjustment_value(tools_conn, scope)},
+        request_approval=(
+            approvals.requester(
+                record.threepl_id, record.brand_id, agent.name, record.exception_number
+            )
+            if approvals
+            else None
+        ),
+    )
     result = run_agent(
         model,
         agent.instructions,
@@ -201,7 +246,12 @@ def run_cli(agent: AgentDefinition) -> None:
 
     model = ClaudeCodeModel()
     # The tools get a connection that reopens if it is lost (component 6)
-    with connect_agent() as conn, AgentConnection() as tools_conn, connect_recorder() as rec:
+    with (
+        connect_agent() as conn,
+        AgentConnection() as tools_conn,
+        AgentConnection(connect_actor) as actor_conn,
+        connect_recorder() as rec,
+    ):
         ledger = RunLedger(rec)
         record = load_exception(conn, agent.exception_type, args.exception)
         month = ledger.monthly(record.threepl_id)
@@ -212,7 +262,16 @@ def run_cli(agent: AgentDefinition) -> None:
         print()
         knowledge = KnowledgeBase(conn, FastEmbedEmbedder())
         result = run_exception_agent(
-            agent, record, model, tools_conn, knowledge, args.context_budget, ledger, fault
+            agent,
+            record,
+            model,
+            tools_conn,
+            knowledge,
+            args.context_budget,
+            ledger,
+            fault,
+            actor_conn=actor_conn,
+            approvals=ApprovalQueue(rec),
         )
     print_result(result)
 
@@ -237,7 +296,10 @@ def print_result(result: RunResult) -> None:
         ran = ""
         if decision.tool_failed is not None:
             ran = " - failed" if decision.tool_failed else " - ran"
-        print(f"   {decision.tool}: {decision.outcome} ({decision.rule}){ran}")
+        value = "" if decision.value_cents is None else f", ${decision.value_cents / 100:,.2f}"
+        print(f"   {decision.tool}: {decision.outcome} ({decision.rule}{value}){ran}")
+        if decision.outcome == "approval":
+            print(f"      {decision.reason}")
     if not result.decisions:
         print("   none (no tool was called)")
 

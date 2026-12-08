@@ -28,7 +28,7 @@ from dockhand.harness.conversation import Tool, ToolInputError
 FieldType = Literal["string", "integer", "number", "boolean"]
 
 # Input names a tool may never take from the model, because the harness supplies them
-SCOPE_FIELDS = frozenset({"threepl_id", "brand_id"})
+SCOPE_FIELDS = frozenset({"threepl_id", "brand_id", "exception_number", "approval_number"})
 
 # Python types that count as each field type. bool is excluded from the number types,
 # because in Python True is also the integer 1.
@@ -42,10 +42,17 @@ _PYTHON_TYPES: dict[FieldType, tuple[type, ...]] = {
 
 @dataclass(frozen=True)
 class RunScope:
-    """Whose data this run may touch. Set by the harness when the run starts."""
+    """Whose data this run may touch, and on whose authority. Set by the harness, never by
+    the model."""
 
     threepl_id: str
     brand_id: str | None = None
+    # The exception the run is working. A tool that changes the warehouse can be tied to it,
+    # so an agent working one shelf's count cannot correct another shelf (component 7).
+    exception_number: str | None = None
+    # Set only when a person's approval runs a held call (python -m dockhand.approvals), so
+    # what the tool records shows the approval it ran under.
+    approval_number: str | None = None
 
 
 @dataclass(frozen=True)

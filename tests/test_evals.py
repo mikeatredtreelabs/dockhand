@@ -159,8 +159,15 @@ def test_numbers_and_true_false_are_never_mixed_up():
 
 
 def test_inventory_findings_are_scored_key_by_key():
-    expect = INVENTORY_SCENARIOS["03-misplaced-case"].expect
-    findings = {"action": "adjust", "found_elsewhere": None, "notify_brand": False}
+    # Only the entries checked from the answer: the others are checked in the database
+    scenario = INVENTORY_SCENARIOS["03-misplaced-case"]
+    expect = {k: v for k, v in scenario.expect.items() if k not in INVENTORY.outcome_keys}
+    findings = {
+        "action": "adjust",
+        "found_elsewhere": None,
+        "notify_brand": False,
+        "action_status": "not_taken",
+    }
 
     checks = score(expect, completed(findings))
 
@@ -269,21 +276,36 @@ def test_an_inventory_scenario_builds_the_count_history(warehouse_conn, agent_co
     assert counts[-1][0] == count_number
 
 
-def test_an_inventory_scenario_runs_end_to_end(warehouse_conn, agent_conn):
+def test_an_inventory_scenario_runs_end_to_end(warehouse_conn, agent_conn, actor_conn, approvals):
     scenario = INVENTORY_SCENARIOS["03-misplaced-case"]
     model = ScriptedModel(
         [
             ToolCall("get_count_history", {"sku": "KRC-DECAF-12"}),
             FinalAnswer(
                 "Move the case back from A-01-03.",
-                {"action": "relocate", "found_elsewhere": "A-01-03", "notify_brand": False},
+                {
+                    "action": "relocate",
+                    "found_elsewhere": "A-01-03",
+                    "notify_brand": False,
+                    "action_status": "not_taken",
+                },
             ),
         ]
     )
 
-    result = run_scenario(INVENTORY, scenario, model, warehouse_conn, agent_conn)
+    result = run_scenario(
+        INVENTORY,
+        scenario,
+        model,
+        warehouse_conn,
+        agent_conn,
+        actor_conn=actor_conn,
+        approvals=approvals,
+    )
 
-    assert result.passed
+    assert result.passed, [c.describe() for c in result.checks if not c.passed]
+    # Checked in the database, not the answer: nothing adjusted, no recount requested
+    assert {c.name for c in result.checks} >= {"adjustment", "shelf on hand", "recount requested"}
     history = model.seen[1][-1]
     assert not history.is_error
     assert '"location": "A-01-03"' in history.output
@@ -363,3 +385,34 @@ def test_each_scenario_runs_as_many_times_as_asked():
     assert ran == ["01-within-tolerance"] * 3 + ["02-above-tolerance"] * 3
     assert report.passed == 6
     assert report.cost_usd == pytest.approx(0.6)
+
+
+def test_inventory_scenarios_run_one_after_another(
+    warehouse_conn, agent_conn, actor_conn, approvals
+):
+    # Checking what the agent did reads the database after each run; that must not leave a
+    # transaction open that blocks the next scenario's reset (found in the first live run)
+    for scenario_id in ("03-misplaced-case", "03-misplaced-case"):
+        model = ScriptedModel(
+            [
+                FinalAnswer(
+                    "Move the case back from A-01-03.",
+                    {
+                        "action": "relocate",
+                        "found_elsewhere": "A-01-03",
+                        "notify_brand": False,
+                        "action_status": "not_taken",
+                    },
+                )
+            ]
+        )
+        result = run_scenario(
+            INVENTORY,
+            INVENTORY_SCENARIOS[scenario_id],
+            model,
+            warehouse_conn,
+            agent_conn,
+            actor_conn=actor_conn,
+            approvals=approvals,
+        )
+        assert result.passed
