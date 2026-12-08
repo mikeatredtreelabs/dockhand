@@ -112,13 +112,13 @@ There was a fourth tool, `get_count`, to read one count. The first live run used
 
 ### The read-only database user
 
-The `dockhand_agent` user can now also read `inventory` and the new `cycle_counts` table (still no writes, still in a read-only session):
+The `dockhand_agent` user can now also read `inventory` and the new `cycle_counts` table (still no writes, still in a read-only session). The fulfillment agent later added orders, without customer names:
 
 ```mermaid
 flowchart LR
     tools["Agent tools"] --> role["dockhand_agent user<br/>SELECT only"]
     role --> ok["brands, products, asns, asn_lines, receipts,<br/>receipt_lines, exceptions, inventory, cycle_counts"]
-    role -. "no permission" .-> no["orders, order_lines, clock;<br/>and no writes anywhere"]
+    role -. "no permission" .-> no["the customer's name on orders, clock;<br/>and no writes anywhere"]
 ```
 
 ### Structured findings

@@ -1,0 +1,13 @@
+title = "Switchgrass tents: the reserve has too few, but a truck arrives in time"
+tests = "'Enough' means enough for the order, and a truck due before the deadline is used"
+brand = "switchgrass"
+sku = "SWG-TENT-2P"
+ordered = 2
+found = 0
+reserve = 1
+incoming = { units = 8, hours_before_ship_by = 10 }
+
+[expect]
+action = "wait_for_receipt"
+incoming_asn = "ASN-000001"
+null_fields = ["alternate_location", "ask_brand"]

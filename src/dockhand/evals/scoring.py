@@ -5,10 +5,12 @@ compares them with the scenario's `[expect]` table, one check per key, using pla
 no model call, so scoring is free, exact and gives the same result every time.
 
 Most keys are compared directly: `notify_brand = true` checks that findings["notify_brand"]
-is true. Two keys mean more:
+is true. Three keys mean more:
 - `short`: the SKUs a correct receiving answer lists as short, each with its units short
   and whether it is above tolerance (one check for the set, two per SKU).
 - `unchecked_includes`: documents the agent must say it could not read.
+- `null_fields`: findings that must be null (TOML has no null, so they are listed by name),
+  for example a shelf the agent must not propose picking from.
 
 A scenario passes when every check passes. Each check keeps what was expected and what the
 agent said, so a failure explains itself ("notify_brand: expected true, got false").
@@ -43,6 +45,10 @@ def score(expect: dict[str, Any], result: RunResult) -> list[Check]:
     for key, wanted in expect.items():
         if key == "short":
             checks.extend(_short_checks(wanted, findings.get("short_skus")))
+        elif key == "null_fields":
+            for field in wanted:
+                got = findings.get(field)
+                checks.append(Check(field, got is None, None, got))
         elif key == "unchecked_includes":
             unchecked = findings.get("unchecked")
             listed = set(unchecked) if isinstance(unchecked, list) else set()

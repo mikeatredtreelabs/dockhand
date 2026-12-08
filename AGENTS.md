@@ -226,7 +226,13 @@ Phase 2 is under way.
 
 - The inventory agent is built (`docs/agents/inventory.md`, decision 0008): it investigates cycle counts that do not match the system (the simulator now counts shelves and sometimes misplaces a case) and proposes relocate, recount or adjust, with the approver by value and whether the brand must be told. It only reads (`get_count_history`, `get_inventory`, `get_brand_rules`). Every agent now runs through `src/dockhand/agents/common.py`; an agent is a definition (instructions, tool names, task text, knowledge limit). Evals are per agent: 7 inventory scenarios, baseline 7 of 7, 27 of 27 checks, $0.92; receiving still 8 of 8 ($0.97).
 
-Next: the fulfillment agent (the last of Phase 2), with its findings shape and its own eval scenarios. Explain the plan and ask before building.
+- The fulfillment agent is built (`docs/agents/fulfillment.md`, decision 0009): it investigates short picks (the simulator now holds about 3% of orders when the picker finds a shelf short, and six products have reserve stock) and proposes reallocate, wait for an incoming truck, or hold, with what to ask the brand under its rules. It only reads (`get_order`, `find_alternate_stock`, `get_brand_rules`). The agent user reads `orders` column by column, never the customer's name. Evals: 7 fulfillment scenarios, baseline 7 of 7, 38 of 38 checks, $0.91.
+
+Phase 2 is done.
+
+Open issue: a stalled model call ran 569 seconds past the 120-second run time limit during an eval (`docs/evals.md`, Results). The likely cause, not yet confirmed, is that on Windows `subprocess.run` with a timeout kills `claude` but then waits for its child processes. Ask the owner before fixing.
+
+Next: Phase 3, starting with component 7 (hooks and permissions, driven by a policy file; see the component note above). Explain the plan and ask before building.
 
 ## Working with the software factory
 

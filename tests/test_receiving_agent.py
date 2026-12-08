@@ -97,10 +97,16 @@ def test_agent_user_cannot_write(agent_conn):
         agent_conn.execute("UPDATE brands SET name = 'changed'")
 
 
+def test_agent_user_cannot_read_customer_names(agent_conn):
+    # Orders are readable column by column, except the customer's name
+    agent_conn.execute("SELECT order_number, ship_to_city FROM orders")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        agent_conn.execute("SELECT ship_to_name FROM orders")
+
+
 def test_agent_user_cannot_read_tables_it_does_not_need(agent_conn):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        # Orders are for the fulfillment agent; no tool reads them yet
-        agent_conn.execute("SELECT * FROM orders")
+        agent_conn.execute("SELECT * FROM simulator_clock")
 
 
 def test_load_exception_finds_the_oldest_open_shortage(busy_warehouse, agent_conn):

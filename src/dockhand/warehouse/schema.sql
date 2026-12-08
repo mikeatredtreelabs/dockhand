@@ -107,7 +107,8 @@ CREATE TABLE orders (
     ship_to_city TEXT NOT NULL,
     created_at   TIMESTAMPTZ NOT NULL,
     ship_by      TIMESTAMPTZ NOT NULL,
-    status       TEXT NOT NULL CHECK (status IN ('open', 'shipped')),
+    -- held: a picker could not find enough, and the order waits for a person
+    status       TEXT NOT NULL CHECK (status IN ('open', 'held', 'shipped')),
     shipped_at   TIMESTAMPTZ
 );
 
@@ -135,21 +136,25 @@ CREATE TABLE cycle_counts (
 );
 
 -- A problem the warehouse system flags for someone to resolve. Dockhand's agents pick
--- these up: receiving shortages (since Phase 0) and cycle count discrepancies (Phase 2).
+-- these up: receiving shortages (since Phase 0), cycle count discrepancies and short
+-- picks (Phase 2).
 CREATE TABLE exceptions (
     exception_number TEXT PRIMARY KEY
                      DEFAULT 'EXC-' || lpad(nextval('exception_number_seq')::TEXT, 6, '0'),
     threepl_id       TEXT NOT NULL REFERENCES threepls (id),
     brand_id         TEXT NOT NULL REFERENCES brands (id),
     type             TEXT NOT NULL
-                     CHECK (type IN ('receiving_shortage', 'cycle_count_discrepancy')),
+                     CHECK (type IN ('receiving_shortage', 'cycle_count_discrepancy',
+                                     'short_pick')),
     status           TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
     asn_number       TEXT REFERENCES asns (asn_number),
     receipt_number   TEXT REFERENCES receipts (receipt_number),
     count_number     TEXT REFERENCES cycle_counts (count_number),
+    order_number     TEXT REFERENCES orders (order_number),
     -- One entry per short line. Receiving: sku, expected_qty, received_qty, short_qty,
     -- short_value_cents. Cycle count: sku, location, expected_qty, counted_qty, short_qty,
-    -- short_value_cents.
+    -- short_value_cents. Short pick: sku, location, ordered_qty, found_qty, short_qty,
+    -- short_value_cents, picker_note.
     details          JSONB NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL
 );
@@ -164,8 +169,9 @@ CREATE TABLE simulator_clock (
 
 -- The database user Dockhand's agent tools log in as (least privilege).
 --
--- It can read only the tables the agents' tools need, and nothing else: no inventory,
--- no orders, and no writes anywhere. The connection is also opened read-only (db.py).
+-- It can read only the tables and columns the agents' tools need, and nothing else: not
+-- the customer's name on an order, not the simulator's clock, and no writes anywhere. The
+-- connection is also opened read-only (db.py).
 -- Roles belong to the whole PostgreSQL server, not to this schema, so the role is created
 -- once and its permissions are granted again on every reset.
 --
@@ -181,5 +187,10 @@ $$;
 
 GRANT USAGE ON SCHEMA warehouse TO dockhand_agent;
 GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exceptions,
-    inventory, cycle_counts
+    inventory, cycle_counts, order_lines
     TO dockhand_agent;
+-- Orders column by column: every column except ship_to_name. Solving a short pick does not
+-- need the customer's name, so the agent's user cannot read it, whatever it is told.
+GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship_by, status,
+              shipped_at)
+    ON orders TO dockhand_agent;

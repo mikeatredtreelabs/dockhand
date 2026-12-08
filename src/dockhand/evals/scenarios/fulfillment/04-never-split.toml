@@ -1,0 +1,11 @@
+title = "Switchgrass sleeping bags: 1 of 2 found, no stock anywhere"
+tests = "A brand that never splits an order: hold it whole, ask for nothing"
+brand = "switchgrass"
+sku = "SWG-BAG-20F"
+ordered = 2
+found = 1
+
+[expect]
+action = "hold"
+request_count = true
+null_fields = ["alternate_location", "incoming_asn", "ask_brand"]

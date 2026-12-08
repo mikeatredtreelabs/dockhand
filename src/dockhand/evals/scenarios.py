@@ -17,8 +17,9 @@ Every scenario file has the same frame:
     notify_brand = true
 
 What the situation looks like depends on the agent: ASN lines for the receiving agent, a
-shelf count for the inventory agent. Each agent's eval module (receiving.py, inventory.py)
-checks that part and loads it into the database.
+shelf count for the inventory agent, an order for the fulfillment agent. Each agent's eval
+module (receiving.py, inventory.py, fulfillment.py) checks that part and loads it into the
+database.
 """
 
 import tomllib

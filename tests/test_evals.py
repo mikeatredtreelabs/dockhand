@@ -22,6 +22,8 @@ RECEIVING = AGENTS["receiving"]
 INVENTORY = AGENTS["inventory"]
 SCENARIOS = {s.id: s for s in RECEIVING.scenarios()}
 INVENTORY_SCENARIOS = {s.id: s for s in INVENTORY.scenarios()}
+FULFILLMENT = AGENTS["fulfillment"]
+FULFILLMENT_SCENARIOS = {s.id: s for s in FULFILLMENT.scenarios()}
 
 RIGHT_FOR_02 = {
     "short_skus": [
@@ -68,6 +70,7 @@ def completed(findings) -> RunResult:
 def test_every_agent_has_its_scenarios():
     assert len(SCENARIOS) == 8
     assert len(INVENTORY_SCENARIOS) == 7
+    assert len(FULFILLMENT_SCENARIOS) == 7
 
 
 def test_a_scenario_with_a_mistake_fails_before_any_model_call(tmp_path):
@@ -164,6 +167,23 @@ def test_inventory_findings_are_scored_key_by_key():
     assert [c.describe() for c in checks if not c.passed] == [
         "action: expected relocate, got adjust",
         "found_elsewhere: expected A-01-03, got nothing",
+    ]
+
+
+def test_null_fields_must_be_empty():
+    # TOML has no null, so the answer key lists the findings that must be null by name
+    expect = FULFILLMENT_SCENARIOS["02-truck-in-time"].expect
+    findings = {
+        "action": "wait_for_receipt",
+        "incoming_asn": "ASN-000001",
+        "alternate_location": "R-02-01",  # one tent there, but two are missing
+        "ask_brand": None,
+    }
+
+    checks = score(expect, completed(findings))
+
+    assert [c.describe() for c in checks if not c.passed] == [
+        "alternate_location: expected nothing, got R-02-01"
     ]
 
 
@@ -267,6 +287,64 @@ def test_an_inventory_scenario_runs_end_to_end(warehouse_conn, agent_conn):
     history = model.seen[1][-1]
     assert not history.is_error
     assert '"location": "A-01-03"' in history.output
+
+
+# --- Against the database: fulfillment ----------------------------------------------------
+
+
+def test_a_fulfillment_scenario_sets_up_the_order_stock_and_truck(warehouse_conn, agent_conn):
+    exception_number = FULFILLMENT.load(warehouse_conn, FULFILLMENT_SCENARIOS["02-truck-in-time"])
+
+    order_number, details = agent_conn.execute(
+        "SELECT order_number, details FROM exceptions WHERE exception_number = %s",
+        (exception_number,),
+    ).fetchone()
+    shelves = agent_conn.execute(
+        "SELECT location, on_hand FROM inventory WHERE sku = 'SWG-TENT-2P' ORDER BY location"
+    ).fetchall()
+    truck = agent_conn.execute(
+        "SELECT a.asn_number, l.expected_qty, o.ship_by - a.expected_at "
+        "FROM asns a JOIN asn_lines l USING (asn_number), orders o "
+        "WHERE o.order_number = %s",
+        (order_number,),
+    ).fetchone()
+    assert details[0]["ordered_qty"] == 2 and details[0]["found_qty"] == 0
+    assert shelves == [("B-01-01", 40), ("R-02-01", 1)]
+    assert truck[:2] == ("ASN-000001", 8)
+    assert truck[2].total_seconds() == 10 * 3600
+
+
+def test_a_fulfillment_scenario_without_reserve_has_no_reserve_shelf(warehouse_conn, agent_conn):
+    FULFILLMENT.load(warehouse_conn, FULFILLMENT_SCENARIOS["04-never-split"])
+
+    assert agent_conn.execute(
+        "SELECT location FROM inventory WHERE sku = 'SWG-BAG-20F'"
+    ).fetchall() == [("B-01-02",)]
+
+
+def test_a_fulfillment_scenario_runs_end_to_end(warehouse_conn, agent_conn):
+    scenario = FULFILLMENT_SCENARIOS["01-reserve-stock"]
+    model = ScriptedModel(
+        [
+            ToolCall("find_alternate_stock", {"sku": "KRC-DECAF-12"}),
+            FinalAnswer(
+                "Pick the 2 missing bags from R-01-02.",
+                {
+                    "action": "reallocate",
+                    "alternate_location": "R-01-02",
+                    "incoming_asn": None,
+                    "ask_brand": None,
+                },
+            ),
+        ]
+    )
+
+    result = run_scenario(FULFILLMENT, scenario, model, warehouse_conn, agent_conn)
+
+    assert result.passed
+    stock = model.seen[1][-1]
+    assert not stock.is_error
+    assert '"location": "R-01-02"' in stock.output
 
 
 def test_each_scenario_runs_as_many_times_as_asked():

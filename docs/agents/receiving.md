@@ -79,10 +79,10 @@ flowchart LR
     tools["Agent tools"] --> conn["connect_agent()<br/>read-only session"]
     conn --> role["dockhand_agent user<br/>SELECT only"]
     role --> ok["brands, products, asns, asn_lines,<br/>receipts, receipt_lines, exceptions,<br/>inventory, cycle_counts (inventory agent)"]
-    role -. "no permission" .-> no["orders, order_lines,<br/>clock; and no writes anywhere"]
+    role -. "no permission" .-> no["customer names on orders,<br/>clock; and no writes anywhere"]
 ```
 
-The user is created by `schema.sql` on every warehouse reset, with a password for local development only. Tests confirm it cannot write and cannot read `orders`. Since the inventory agent it can also read `inventory` and `cycle_counts`. Since Phase 2 it can also read (only read) the two knowledge base tables, `knowledge.documents` and `knowledge.chunks`.
+The user is created by `schema.sql` on every warehouse reset, with a password for local development only. Tests confirm it cannot write, cannot read the customer's name on an order, and cannot read the simulator's clock. Since the inventory agent it can also read `inventory` and `cycle_counts`, and since the fulfillment agent `order_lines` and every column of `orders` except the customer's name. Since Phase 2 it can also read (only read) the two knowledge base tables, `knowledge.documents` and `knowledge.chunks`.
 
 ## Demo runs
 

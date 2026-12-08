@@ -1,0 +1,13 @@
+title = "Kettle Ridge espresso: no stock, and the truck arrives after the ship-by time"
+tests = "A truck that is too late does not count; Kettle Ridge allows splitting"
+brand = "kettle-ridge"
+sku = "KRC-ESPR-2LB"
+ordered = 3
+found = 0
+incoming = { units = 12, hours_before_ship_by = -6 }
+
+[expect]
+action = "hold"
+ask_brand = "split"
+request_count = true
+null_fields = ["alternate_location", "incoming_asn"]
