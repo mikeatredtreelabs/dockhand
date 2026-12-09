@@ -22,6 +22,7 @@ import psycopg
 
 from dockhand.harness.budgets import Budget, RunLimits
 from dockhand.harness.loop import RunResult
+from dockhand.tenancy import ensure_tenancy
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
@@ -32,6 +33,7 @@ def reset_runs(conn: psycopg.Connection, budgets: dict[str, tuple[float, RunLimi
     budgets: 3PL id -> (monthly dollars, per-run limits).
     """
     with conn.transaction():
+        ensure_tenancy(conn)
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
         for threepl_id, (monthly_usd, limits) in budgets.items():
             conn.execute(

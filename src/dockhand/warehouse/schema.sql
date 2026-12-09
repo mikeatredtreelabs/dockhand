@@ -467,21 +467,8 @@ GRANT SELECT ON messages TO dockhand_actor;
 -- The agents' users keep seeing every row (policy harness_scoped): the harness gives each
 -- run its 3PL and brand, and every tool filters by them. Giving agent connections their own
 -- wall is a later step. The development user owns the tables, so it is not affected.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_web') THEN
-        CREATE ROLE dockhand_web LOGIN PASSWORD 'dockhand_web';  -- local development only
-    END IF;
-END
-$$;
-
--- Can the signed-in web user see a row of this 3PL and brand?
-CREATE FUNCTION web_can_see(row_threepl TEXT, row_brand TEXT) RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$
-    SELECT row_threepl = current_setting('dockhand.threepl_id', true)
-       AND (current_setting('dockhand.brand_id', true) = '*'
-            OR row_brand = current_setting('dockhand.brand_id', true))
-$$;
+-- The web user and the function the policies call are in tenancy.sql, created before
+-- this file runs.
 
 ALTER TABLE threepls ENABLE ROW LEVEL SECURITY;
 CREATE POLICY harness_scoped ON threepls TO dockhand_agent, dockhand_actor USING (true);
@@ -491,7 +478,7 @@ CREATE POLICY web_tenant_wall ON threepls FOR SELECT TO dockhand_web
 ALTER TABLE brands ENABLE ROW LEVEL SECURITY;
 CREATE POLICY harness_scoped ON brands TO dockhand_agent, dockhand_actor USING (true);
 CREATE POLICY web_tenant_wall ON brands FOR SELECT TO dockhand_web
-    USING (web_can_see(threepl_id, id));
+    USING (tenancy.web_can_see(threepl_id, id));
 
 -- Every table with threepl_id and brand_id gets the same two policies. The list is written
 -- out so that a new table is walled on purpose; a test checks that none is missed.
@@ -512,7 +499,7 @@ BEGIN
             'USING (true) WITH CHECK (true)', walled);
         EXECUTE format(
             'CREATE POLICY web_tenant_wall ON warehouse.%I FOR SELECT TO dockhand_web '
-            'USING (warehouse.web_can_see(threepl_id, brand_id))', walled);
+            'USING (tenancy.web_can_see(threepl_id, brand_id))', walled);
     END LOOP;
 END
 $$;
@@ -522,3 +509,6 @@ $$;
 -- 3PL column of their own and get their wall when a page needs them.
 GRANT USAGE ON SCHEMA warehouse TO dockhand_web;
 GRANT SELECT ON threepls, brands, products, inventory, exceptions TO dockhand_web;
+-- The simulated time and when the warehouse was last reset: no tenant's data, so no wall.
+-- The console counts only Dockhand records from after the reset (decision 0018).
+GRANT SELECT ON simulator_clock TO dockhand_web;

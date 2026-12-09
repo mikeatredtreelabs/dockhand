@@ -1,7 +1,15 @@
 # web
 
-The frontend: marketing website, 3PL operations console and brand portal, in
-Next.js + React with TypeScript. It is built in Phase 5, styled with Tailwind CSS
-(decision 0019). The operations console comes first (step 2), on the sign-in
-and tenant walls built in step 1 (`docs/product/accounts-and-tenancy.md`).
-This folder is a placeholder until then.
+The frontend: the 3PL operations console now, and later the brand portal and
+marketing website. Next.js + React with TypeScript, styled with Tailwind CSS
+(decisions 0019 and 0020). See `docs/product/operations-console.md`.
+
+```bash
+npm install        # exact versions from package-lock.json
+npm run dev        # http://localhost:3000; needs the API on port 8000
+npm run typecheck
+npm run build
+```
+
+Requests to `/api/...` are passed through to FastAPI (`next.config.ts`, `API_URL`,
+default `http://127.0.0.1:8000`), so the browser talks to one site only.

@@ -33,6 +33,7 @@ jobs:
       TEST_RECORDER_DATABASE_URL: postgresql://dockhand_recorder:dockhand_recorder@localhost:5432/dockhand_test
       TEST_AUTH_DATABASE_URL: postgresql://dockhand_auth:dockhand_auth@localhost:5432/dockhand_test
       TEST_WEB_DATABASE_URL: postgresql://dockhand_web:dockhand_web@localhost:5432/dockhand_test
+      TEST_APPROVER_DATABASE_URL: postgresql://dockhand_approver:dockhand_approver@localhost:5432/dockhand_test
 
     steps:
       - uses: actions/checkout@v4
@@ -51,3 +52,30 @@ jobs:
 
       - name: Test
         run: uv run pytest
+
+  # The Next.js web app (Phase 5): type-check and a production build
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install exact locked versions
+        run: npm ci
+
+      - name: Check for known vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build

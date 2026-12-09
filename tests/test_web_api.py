@@ -1,7 +1,12 @@
 """The web API: sign-in, sessions, roles and tenant walls over HTTP (decision 0019)."""
 
 import pytest
-from conftest import TEST_AUTH_DATABASE_URL, TEST_PASSWORD, TEST_WEB_DATABASE_URL
+from conftest import (
+    TEST_APPROVER_DATABASE_URL,
+    TEST_AUTH_DATABASE_URL,
+    TEST_PASSWORD,
+    TEST_WEB_DATABASE_URL,
+)
 from fastapi.testclient import TestClient
 
 from dockhand.api.main import app
@@ -12,7 +17,12 @@ CSRF = {"X-Requested-With": "dockhand"}
 
 
 def _settings(secure: bool) -> Settings:
-    return Settings(TEST_AUTH_DATABASE_URL, TEST_WEB_DATABASE_URL, secure_cookies=secure)
+    return Settings(
+        TEST_AUTH_DATABASE_URL,
+        TEST_WEB_DATABASE_URL,
+        TEST_APPROVER_DATABASE_URL,
+        secure_cookies=secure,
+    )
 
 
 @pytest.fixture

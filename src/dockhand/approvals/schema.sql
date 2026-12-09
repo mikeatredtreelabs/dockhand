@@ -80,3 +80,47 @@ GRANT SELECT (approval_number, threepl_id, brand_id, agent, run_id, subject, too
     ON dockhand.approval_requests TO dockhand_agent;
 GRANT SELECT (approval_number, decision, decided_at)
     ON dockhand.approval_decisions TO dockhand_agent;
+
+-- Tenant walls on the approval queue (Phase 5, decision 0020).
+--
+-- The console reads requests, decisions and outcomes as dockhand_web, behind the same wall
+-- as the warehouse. Decisions and outcomes have no 3PL column of their own: a row is
+-- visible when its request is.
+--
+-- A person's decision is written by dockhand_approver, which can add a decision and do
+-- nothing else: no outcomes (the worker runs the approved call and records what happened),
+-- no changes, no deletes. Its policy accepts a decision only on a request it can see, so a
+-- 3PL's staff can never decide another 3PL's request, whatever the app sends. Which role
+-- may decide which tool is checked by the app (accounts/roles.py).
+ALTER TABLE dockhand.approval_requests ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.approval_requests TO dockhand_recorder, dockhand_agent
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.approval_requests FOR SELECT
+    TO dockhand_web, dockhand_approver
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+
+ALTER TABLE dockhand.approval_decisions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.approval_decisions
+    TO dockhand_recorder, dockhand_agent USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.approval_decisions FOR SELECT
+    TO dockhand_web, dockhand_approver
+    USING (EXISTS (SELECT FROM dockhand.approval_requests r
+                   WHERE r.approval_number = approval_decisions.approval_number));
+CREATE POLICY decide_own_tenant ON dockhand.approval_decisions FOR INSERT
+    TO dockhand_approver
+    WITH CHECK (EXISTS (SELECT FROM dockhand.approval_requests r
+                        WHERE r.approval_number = approval_decisions.approval_number));
+
+ALTER TABLE dockhand.approval_outcomes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.approval_outcomes TO dockhand_recorder
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.approval_outcomes FOR SELECT TO dockhand_web
+    USING (EXISTS (SELECT FROM dockhand.approval_requests r
+                   WHERE r.approval_number = approval_outcomes.approval_number));
+
+GRANT SELECT ON dockhand.approval_requests, dockhand.approval_decisions,
+    dockhand.approval_outcomes TO dockhand_web;
+GRANT SELECT ON dockhand.approval_requests, dockhand.approval_decisions
+    TO dockhand_approver;
+GRANT INSERT (approval_number, decision, decided_by, note)
+    ON dockhand.approval_decisions TO dockhand_approver;

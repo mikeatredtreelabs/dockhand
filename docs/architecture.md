@@ -18,7 +18,12 @@ flowchart LR
     subgraph local["Your computer"]
         sim["Warehouse simulator<br/>python -m dockhand.warehouse"]
         status["--status command<br/>read-only summary"]
+        web["Operations console<br/>Next.js, web/"]
         api["FastAPI app<br/>sign-in, roles, scoped data"]
+        worker["Worker<br/>carries out decisions"]
+        web -- "/api" --> api
+        api -- "reads, behind the walls" --> db
+        worker -- "runs approved calls, resumes runs" --> db
         db[("PostgreSQL in Docker<br/>port 5433<br/>schema: warehouse")]
         future["harness/ tools/ agents/<br/>receiving agent (Phase 1)"]
         sim -- writes --> db
@@ -65,7 +70,10 @@ Everything else:
 | File | What it does |
 |---|---|
 | `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, and brands, stock and exceptions for the signed-in user's 3PL and brand |
-| `src/dockhand/accounts/` | Users, roles (`roles.py`), argon2id passwords and sessions, in the `accounts` schema |
+| `src/dockhand/accounts/` | Users, roles (`roles.py`, including who may decide which held tool), argon2id passwords and sessions, in the `accounts` schema |
+| `src/dockhand/tenancy.sql` | The function every tenant wall calls, and the web's database users, in a schema no reset drops |
+| `src/dockhand/worker/` | Carries out decisions made in the console: runs approved calls, carries on paused runs |
+| `web/` | The operations console: Next.js with Tailwind CSS (see [product/operations-console.md](product/operations-console.md)) |
 | `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py`, `permissions.py`, `events.py`, `state.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
 | `src/dockhand/evals/` | Evals: scenario files (situation plus answer key), loading them into the `dockhand_eval` database, scoring the agent's structured findings, and the report (see [evals.md](evals.md)) |
 | `policies/` | The permission policy: every tool's tier and the reason for it, checked by the harness before each tool call (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |

@@ -27,6 +27,20 @@ PERMISSIONS: dict[str, frozenset[str]] = {
 }
 
 
+# Which permission a person needs to decide a held call, by the tool that was held. Warehouse
+# actions are for supervisors; what is said or paid to a brand is also for account managers.
+# A tool not listed here can be decided by nobody, like a tool missing from the policy.
+DECIDE_PERMISSION_BY_TOOL: dict[str, str] = {
+    "request_recount": "decide_approvals",
+    "create_adjustment": "decide_approvals",
+    "record_damage": "decide_approvals",
+    "open_carrier_claim": "decide_approvals",
+    "draft_credit": "decide_brand_matters",
+    "send_reply": "decide_brand_matters",
+    "escalate": "decide_brand_matters",
+}
+
+
 def allowed(role: str, permission: str) -> bool:
     """True only if the permission exists and lists the role."""
     return role in PERMISSIONS.get(permission, frozenset())
@@ -34,3 +48,9 @@ def allowed(role: str, permission: str) -> bool:
 
 def is_staff(role: str) -> bool:
     return role in STAFF_ROLES
+
+
+def may_decide(role: str, tool: str) -> bool:
+    """True if this role may approve or reject a held call to this tool."""
+    permission = DECIDE_PERMISSION_BY_TOOL.get(tool)
+    return permission is not None and allowed(role, permission)

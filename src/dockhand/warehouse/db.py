@@ -12,6 +12,7 @@ from typing import Any
 
 import psycopg
 
+from dockhand.tenancy import ensure_tenancy
 from dockhand.warehouse import catalog
 
 # Matches docker-compose.yml and .env.example
@@ -151,6 +152,7 @@ def reset_warehouse(conn: psycopg.Connection, start_time: datetime) -> None:
     with the same number.
     """
     with conn.transaction():
+        ensure_tenancy(conn)
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
         if conn.execute("SELECT to_regclass('dockhand.brand_replies')").fetchone()[0]:
             conn.execute(

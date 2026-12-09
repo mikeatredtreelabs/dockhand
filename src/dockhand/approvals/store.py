@@ -32,6 +32,7 @@ from dockhand.harness.conversation import Tool, ToolCall
 from dockhand.harness.events import EventStream
 from dockhand.harness.permissions import Decision, Policy, RequestApproval, Settings
 from dockhand.harness.tools import RunScope
+from dockhand.tenancy import ensure_tenancy
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
@@ -44,6 +45,7 @@ def reset_approvals(conn: psycopg.Connection, settings: dict[str, Settings]) -> 
     Setup, so it runs as the development user. Deletes every request and decision.
     """
     with conn.transaction():
+        ensure_tenancy(conn)
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
         for threepl_id, own in settings.items():
             for tool in sorted(own.enabled_actions):
@@ -222,26 +224,51 @@ def approve(
     """Approve a held call and run exactly it. Returns what the tool said.
 
     The decision is recorded before the call runs, so a call never runs without a recorded
-    approval, and a second approval of the same request is refused by the database. The
-    call runs through the tool system (its input is checked again) with the original run's
-    3PL, brand and exception (or message), and the tool's own checks run against the
-    warehouse as it is now, so an approval given hours later cannot apply a correction a
-    newer count has overtaken.
+    approval, and a second approval of the same request is refused by the database. Used by
+    the command line; the console records only the decision, and the worker runs the call
+    (run_approved, decision 0020).
     """
     request = _pending(queue, approval_number)
-    rule = policy.rules.get(request.tool)
-    if rule is None or rule.tier == "forbidden":
-        # The policy changed since the call was held; it can no longer run at all
-        raise ApprovalError(f"The policy no longer lets agents use '{request.tool}'.")
+    still_allowed(policy, request.tool)
     queue.decide(approval_number, "approved", decided_by, note)
-    scope = request_scope(request)
+    return run_approved(queue, queue.get(approval_number), policy, tool_for)
+
+
+def still_allowed(policy: Policy, tool: str) -> None:
+    """Refuse a call the policy no longer lets agents make (it changed since the hold)."""
+    rule = policy.rules.get(tool)
+    if rule is None or rule.tier == "forbidden":
+        raise ApprovalError(f"The policy no longer lets agents use '{tool}'.")
+
+
+def run_approved(
+    queue: ApprovalQueue, request: ApprovalRequest, policy: Policy, tool_for: ToolFor
+) -> str:
+    """Run an approved call that has not run yet, and record what happened.
+
+    The call runs through the tool system (its input is checked again) with the original
+    run's 3PL, brand and exception (or message), and the tool's own checks run against the
+    warehouse as it is now, so an approval given hours later cannot apply a correction a
+    newer count has overtaken. If the policy changed since the decision so that the tool is
+    no longer allowed, nothing runs and the outcome says so.
+    """
+    if request.decision != "approved":
+        raise ApprovalError(f"{request.approval_number} has not been approved.")
+    if request.result is not None:
+        raise ApprovalError(f"{request.approval_number} has already run.")
     try:
-        result = tool_for(request.tool, scope).run(request.tool_input)
+        still_allowed(policy, request.tool)
+    except ApprovalError:
+        result = f"The policy no longer lets agents use '{request.tool}'. Nothing ran."
+        queue.record_outcome(request.approval_number, result)
+        return result
+    try:
+        result = tool_for(request.tool, request_scope(request)).run(request.tool_input)
     except Exception:
         # The person sees a plain message; the details go to the log, as in component 6
-        logger.exception("Approved call %s failed", approval_number)
+        logger.exception("Approved call %s failed", request.approval_number)
         result = "The approved action failed with an internal error. Nothing was changed."
-    queue.record_outcome(approval_number, result)
+    queue.record_outcome(request.approval_number, result)
     return result
 
 

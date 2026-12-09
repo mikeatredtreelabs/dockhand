@@ -58,7 +58,7 @@ sequenceDiagram
 1. The session cookie is looked up by the login desk, which returns the user.
 2. The route's permission is checked against the role (`requires(...)` in `api/auth.py`); `403` if the role doesn't have it.
 3. Data is read as **`dockhand_web`**, in a read-only transaction. The first statement sets `dockhand.threepl_id` to the user's 3PL and `dockhand.brand_id` to their brand, or `*` for the 3PL's staff. The values come from the session, never from the request. They last only until the transaction ends.
-4. Every warehouse table with a `threepl_id` has row-level security. The `web_tenant_wall` policy lets `dockhand_web` see a row only if `web_can_see(threepl_id, brand_id)` is true for the values set in step 3. A value that was never set matches nothing, so a forgotten scope returns no rows rather than every row.
+4. Every warehouse table with a `threepl_id` has row-level security. The `web_tenant_wall` policy lets `dockhand_web` see a row only if `tenancy.web_can_see(threepl_id, brand_id)` is true for the values set in step 3. The function lives in its own `tenancy` schema, which no reset drops (decision 0020). A value that was never set matches nothing, so a forgotten scope returns no rows rather than every row.
 5. The query also filters by 3PL and brand in its own `WHERE` clause. That's two walls: a bug has to get past both.
 
 ### The two demo 3PLs
@@ -113,7 +113,7 @@ flowchart LR
 - **Accounts in their own schema, without foreign keys to the warehouse.** Resetting the warehouse drops and recreates its tables, which would drop the keys and the users with them. `add_user` checks that the 3PL and brand exist instead.
 - **A `*` value for "all brands", not an empty one.** Brand ids may only contain lowercase letters, digits and dashes (a check on `brands.id`), so no brand can be called `*`. A missing or empty value matches nothing, so a mistake fails closed.
 - **Agents are not yet behind the wall.** `dockhand_agent` and `dockhand_actor` have a `harness_scoped` policy that shows every row: the harness gives each run its scope and every tool filters by it (security layer 2). Giving agent connections their own row-level scope is a later hardening step.
-- **Only what step 1 shows is granted to `dockhand_web`.** Each later step adds the grants its pages need. Line tables (`order_lines`, `invoice_lines`...) and Dockhand's own records (runs, approvals, events) get their walls then.
+- **Only what the pages show is granted to `dockhand_web`.** Each step adds the grants its pages need. Step 2a added Dockhand's run ledger, events and approval tables, each behind its own wall ([operations-console.md](operations-console.md)). Line tables (`order_lines`, `invoice_lines`...) get their walls when a page needs them.
 - **One connection per request, no pool yet.** Simple and enough for the demo; a connection pool (a new library) can come with hosting.
 - **No per-IP rate limit yet.** The per-email lockout slows guessing one account; a hosting platform's firewall or a limiter can cover many accounts from one address.
 
