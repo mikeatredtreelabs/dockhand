@@ -30,7 +30,9 @@ export default function SignIn() {
         className="w-full max-w-sm space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
       >
         <div>
-          <h1 className="text-xl font-semibold">Dockhand</h1>
+          <h1 className="text-xl font-semibold">
+            <a href="/">Dockhand</a>
+          </h1>
           <p className="text-sm text-slate-500">Sign in to the operations console.</p>
         </div>
         <label className="block text-sm">

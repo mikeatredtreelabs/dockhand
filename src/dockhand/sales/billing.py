@@ -68,14 +68,19 @@ def next_month_start(day: date) -> date:
     return date(day.year + day.month // 12, day.month % 12 + 1, 1)
 
 
-def load(conn: psycopg.Connection, admin: User, today: date) -> Billing:
-    plans = {
-        row[0]: Plan(*row)
+def load_plans(conn: psycopg.Connection) -> list[Plan]:
+    """The price plans in page order. Used by the Billing page and the public website."""
+    return [
+        Plan(*row)
         for row in conn.execute(
             "SELECT id, name, price_cents, included_exceptions, overage_cents "
             "FROM sales.plans ORDER BY position"
         ).fetchall()
-    }
+    ]
+
+
+def load(conn: psycopg.Connection, admin: User, today: date) -> Billing:
+    plans = {plan.id: plan for plan in load_plans(conn)}
     rows = conn.execute(
         "SELECT effective_from, plan_id, warehouses FROM sales.subscriptions "
         "WHERE threepl_id = %s ORDER BY effective_from",
