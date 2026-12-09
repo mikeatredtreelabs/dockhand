@@ -10,6 +10,9 @@ DEFAULT_WEB_DATABASE_URL = "postgresql://dockhand_web:dockhand_web@localhost:543
 DEFAULT_APPROVER_DATABASE_URL = (
     "postgresql://dockhand_approver:dockhand_approver@localhost:5433/dockhand"  # local only
 )
+DEFAULT_PORTAL_DATABASE_URL = (
+    "postgresql://dockhand_portal:dockhand_portal@localhost:5433/dockhand"  # local only
+)
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,8 @@ class Settings:
     # Send the session cookie only over HTTPS. On unless COOKIE_SECURE=false, which only
     # local development over plain http needs.
     secure_cookies: bool
+    # The question desk: adds a brand user's question for that brand, nothing else
+    portal_database_url: str = DEFAULT_PORTAL_DATABASE_URL
 
 
 def get_settings() -> Settings:
@@ -30,4 +35,5 @@ def get_settings() -> Settings:
             "APPROVER_DATABASE_URL", DEFAULT_APPROVER_DATABASE_URL
         ),
         secure_cookies=os.environ.get("COOKIE_SECURE", "true").lower() != "false",
+        portal_database_url=os.environ.get("PORTAL_DATABASE_URL", DEFAULT_PORTAL_DATABASE_URL),
     )

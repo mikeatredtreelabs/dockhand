@@ -17,6 +17,11 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_approver') THEN
         CREATE ROLE dockhand_approver LOGIN PASSWORD 'dockhand_approver';  -- local only
     END IF;
+    -- The brand portal's question desk: adds a brand user's question for that brand,
+    -- nothing else (decision 0022)
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_portal') THEN
+        CREATE ROLE dockhand_portal LOGIN PASSWORD 'dockhand_portal';  -- local only
+    END IF;
 END
 $$;
 
@@ -33,4 +38,4 @@ LANGUAGE sql STABLE AS $$
             OR row_brand = current_setting('dockhand.brand_id', true))
 $$;
 
-GRANT USAGE ON SCHEMA tenancy TO dockhand_web, dockhand_approver;
+GRANT USAGE ON SCHEMA tenancy TO dockhand_web, dockhand_approver, dockhand_portal;

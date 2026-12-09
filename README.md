@@ -88,7 +88,7 @@ The operations console (Phase 5) runs as three programs:
 
 ```bash
 uv run --env-file .env uvicorn dockhand.api.main:app --reload   # the API, port 8000
-uv run --env-file .env python -m dockhand.worker                # carries out decisions and briefing requests from the console
+uv run --env-file .env python -m dockhand.worker                # carries out decisions, briefings and portal questions
 cd web && npm install && npm run dev                            # http://localhost:3000
 ```
 

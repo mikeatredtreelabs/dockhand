@@ -72,3 +72,32 @@ GRANT SELECT, INSERT ON dockhand.escalations, dockhand.brand_replies TO dockhand
 GRANT SELECT (message_number, threepl_id, outcome, agent, routed_at)
     ON dockhand.message_routes TO dockhand_agent;
 GRANT SELECT (message_number, threepl_id, escalated_at) ON dockhand.escalations TO dockhand_agent;
+
+-- Tenant walls (Phase 5 step 3b, decision 0022). The brand portal shows a brand what
+-- became of its questions: whether one was routed, to which agent, and the approved reply.
+-- Never the supervisor's brief or reason, which are notes inside the 3PL: the web user is
+-- granted the route column by column. A hand-off is visible when its route is.
+ALTER TABLE dockhand.message_routes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.message_routes TO dockhand_recorder, dockhand_agent
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.message_routes FOR SELECT TO dockhand_web
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+
+ALTER TABLE dockhand.message_handoffs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.message_handoffs TO dockhand_recorder
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.message_handoffs FOR SELECT TO dockhand_web
+    USING (EXISTS (SELECT FROM dockhand.message_routes r
+                   WHERE r.message_number = message_handoffs.message_number));
+
+ALTER TABLE dockhand.brand_replies ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.brand_replies TO dockhand_recorder, dockhand_actor
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.brand_replies FOR SELECT TO dockhand_web
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+
+GRANT USAGE ON SCHEMA dockhand TO dockhand_web;
+GRANT SELECT (message_number, threepl_id, brand_id, outcome, agent, routed_at)
+    ON dockhand.message_routes TO dockhand_web;
+GRANT SELECT (message_number, child_run_id) ON dockhand.message_handoffs TO dockhand_web;
+GRANT SELECT ON dockhand.brand_replies TO dockhand_web;

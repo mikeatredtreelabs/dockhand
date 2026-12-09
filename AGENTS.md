@@ -273,7 +273,11 @@ Step 3, the brand portal, is in two pull requests (decision 0022): 3a read-only 
 
 - Step 3a is built (`docs/product/brand-portal.md`, API in `src/dockhand/api/portal.py`, pages in `web/app/portal/`): brand users (`use_brand_portal`) see their own stock with shelves, orders (status filter; lines, carrier, tracking, delivery) and invoices (lines, credits, owed). `dockhand_web` reads `orders` without the customer's name, `order_lines`, `invoices`, `invoice_lines`, and `credits` without the reason or approval; the two line tables are walled through their order or invoice. Another brand's record answers 404. Brand users are sent from the console to `/portal`, staff the other way.
 
-Next: Phase 5 step 3b, portal questions: a brand user asks a question (a new database user that can add a message for its own brand only; at most 3 waiting and 10 a day per brand), the worker routes it through the supervisor, brand support drafts a reply a person approves in the console, and the reply appears in the portal. The plan is decided; build it.
+- Step 3b is built (`docs/product/brand-portal.md`, decision 0022): the portal's Questions page. A brand user's question becomes a `warehouse.messages` row (`source = 'portal'`, `asked_by`, `asked_at` set by the database), added by `dockhand_portal`, which can only add a question for the signed-in brand (1 to 1,000 characters, at most 10 per brand in a day, in its insert policy); the API also allows at most 3 waiting per brand, behind a lock. The worker routes portal questions with no route through the supervisor, like a brand email (a routing error sends it to a person, never retried); the simulator's emails stay on the command line. Brand support's reply waits for a person's approval in the console as before. The page shows each question as received, being answered, with the team, or answered with the reply; the brand never sees the supervisor's brief or reason (`message_routes` granted column by column; routes, hand-offs and replies now have row-level security). Live: one question, $0.15 in all.
+
+Step 3 is done.
+
+Next: Phase 5 step 4, tenant admin: users, roles, approval limits, enabled agent actions and the monthly AI budget, per 3PL (and whether routine brand replies may send without approval, decision 0015). Explain the plan and ask before building.
 
 ## Working with the software factory
 
