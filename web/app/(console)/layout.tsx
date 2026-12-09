@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { post } from "@/lib/api";
 import type { ApprovalRow, Me } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
@@ -17,6 +17,13 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
     15000,
   );
   const path = usePathname();
+
+  // Brand users have the brand portal instead of the console
+  useEffect(() => {
+    if (me && !canView && me.permissions.includes("use_brand_portal")) {
+      window.location.replace("/portal");
+    }
+  }, [me, canView]);
 
   async function signOut() {
     await post("/api/auth/sign-out");
@@ -64,7 +71,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
           children
         ) : (
           <p className="text-sm text-slate-600">
-            You are signed in as a brand user. The brand portal is coming soon.
+            Your login has no access to the operations console.
           </p>
         )}
       </main>

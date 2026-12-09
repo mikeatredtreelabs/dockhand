@@ -1,7 +1,7 @@
 # web
 
-The frontend: the 3PL operations console now, and later the brand portal and
-marketing website. Next.js + React with TypeScript, styled with Tailwind CSS
+The frontend: the 3PL operations console and the brand portal (`app/portal/`), and
+later the marketing website. Next.js + React with TypeScript, styled with Tailwind CSS
 (decisions 0019 and 0020); charts with Recharts (decision 0021). See `docs/product/operations-console.md`.
 
 ```bash
