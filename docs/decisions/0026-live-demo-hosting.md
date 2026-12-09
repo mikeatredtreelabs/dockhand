@@ -30,3 +30,4 @@ Made while building, without needing a decision:
 - The demo is frozen: refreshing it means reloading a new snapshot.
 - Visitors can't try approving or asking questions; the website says why and offers a demo request.
 - Demo requests from the hosted site land in the hosted database; the owner reads them with `python -m dockhand.sales`, with `DATABASE_URL` set to the hosted owner connection.
+- Both projects deploy on every merge to `main` through Vercel's GitHub connection; other branches are skipped (`ignoreCommand` in `vercel.json`), since previews would have no database settings.
