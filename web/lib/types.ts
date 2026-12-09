@@ -175,3 +175,50 @@ export type Briefing = {
   findings: Record<string, unknown> | null;
   written_at: string;
 };
+
+// --- Brand portal (src/dockhand/api/portal.py) ---
+
+export type ProductStock = {
+  sku: string;
+  description: string;
+  on_hand: number;
+  shelves: { location: string; on_hand: number }[];
+};
+
+export type PortalOrderSummary = {
+  order_number: string;
+  ship_to_city: string;
+  created_at: string;
+  ship_by: string;
+  status: "open" | "held" | "shipped";
+  shipped_at: string | null;
+  delivered_at: string | null;
+  units: number;
+};
+
+export type PortalOrder = PortalOrderSummary & {
+  carrier: string | null;
+  tracking_number: string | null;
+  lines: { sku: string; description: string; qty: number }[];
+};
+
+export type PortalInvoiceSummary = {
+  invoice_number: string;
+  period_start: string;
+  period_end: string;
+  issued_at: string;
+  total_cents: number;
+  credited_cents: number;
+};
+
+export type PortalInvoice = PortalInvoiceSummary & {
+  lines: {
+    line_no: number;
+    charge_type: string;
+    qty: number;
+    rate_cents: number;
+    amount_cents: number;
+    credited_cents: number;
+  }[];
+  credits: { credit_number: string; line_no: number; amount_cents: number; created_at: string }[];
+};

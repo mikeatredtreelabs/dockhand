@@ -512,3 +512,26 @@ GRANT SELECT ON threepls, brands, products, inventory, exceptions TO dockhand_we
 -- The simulated time and when the warehouse was last reset: no tenant's data, so no wall.
 -- The console counts only Dockhand records from after the reset (decision 0018).
 GRANT SELECT ON simulator_clock TO dockhand_web;
+
+-- The brand portal (Phase 5 step 3a, decision 0022): a brand's own orders and invoices.
+--
+-- Orders are granted column by column without the customer's name (ship_to_name), the same
+-- rule the agents follow. Credits without the agent's reason or the approval: the portal
+-- shows how much was credited on which line. The two line tables have no 3PL or brand
+-- column, so their wall goes through the row they belong to: a line is visible when its
+-- order or invoice is, and that row's own wall decides.
+GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship_by, status,
+              shipped_at, carrier, tracking_number, delivered_at) ON orders TO dockhand_web;
+GRANT SELECT ON order_lines, invoices, invoice_lines TO dockhand_web;
+GRANT SELECT (credit_number, threepl_id, brand_id, invoice_number, line_no, amount_cents,
+              created_at) ON credits TO dockhand_web;
+
+ALTER TABLE order_lines ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON order_lines TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON order_lines FOR SELECT TO dockhand_web
+    USING (EXISTS (SELECT FROM orders o WHERE o.order_number = order_lines.order_number));
+
+ALTER TABLE invoice_lines ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON invoice_lines TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON invoice_lines FOR SELECT TO dockhand_web
+    USING (EXISTS (SELECT FROM invoices i WHERE i.invoice_number = invoice_lines.invoice_number));

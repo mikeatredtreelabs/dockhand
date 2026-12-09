@@ -9,6 +9,9 @@ const COLORS: Record<string, string> = {
   approved: "bg-emerald-100 text-emerald-900",
   rejected: "bg-rose-100 text-rose-900",
   not_yet_worked: "bg-slate-200 text-slate-700",
+  held: "bg-amber-100 text-amber-900",
+  shipped: "bg-sky-100 text-sky-900",
+  delivered: "bg-emerald-100 text-emerald-900",
 };
 
 export function Badge({ value }: { value: string }) {

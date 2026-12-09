@@ -92,7 +92,7 @@ uv run --env-file .env python -m dockhand.worker                # carries out de
 cd web && npm install && npm run dev                            # http://localhost:3000
 ```
 
-Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`.
+Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`).
 
 ## Repository layout
 
@@ -107,7 +107,7 @@ Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/acc
 | `src/dockhand/accounts/` | Users, roles, passwords and sessions for the web app |
 | `src/dockhand/api/` | The FastAPI backend: sign-in, and data behind the tenant walls |
 | `src/dockhand/worker/` | Carries out decisions and briefing requests made in the console |
-| `web/` | The Next.js frontend: the operations console (Phase 5) |
+| `web/` | The Next.js frontend: the operations console and the brand portal (Phase 5) |
 | `tests/` | Tests, run in CI on every push |
 | `docs/` | How everything works; start at `docs/README.md` |
 

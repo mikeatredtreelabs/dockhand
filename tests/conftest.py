@@ -187,6 +187,8 @@ TEST_USERS = (
     ("supervisor@redclay.example", "Sam", catalog.THREEPL_ID, "supervisor", None),
     ("accounts@redclay.example", "Ava", catalog.THREEPL_ID, "account_manager", None),
     ("kettle@brands.example", "Kettle team", catalog.THREEPL_ID, "brand_user", "kettle-ridge"),
+    ("switch@brands.example", "Switch team", catalog.THREEPL_ID, "brand_user", "switchgrass"),
+    ("tide@brands.example", "Tide team", catalog.OTHER_THREEPL_ID, "brand_user", "tidewater"),
     ("admin@harborpoint.example", "Hana", catalog.OTHER_THREEPL_ID, "admin", None),
 )
 

@@ -69,11 +69,11 @@ Everything else:
 
 | File | What it does |
 |---|---|
-| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) and audit trail, dashboard and briefings (`insights.py`) |
+| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) audit trail, dashboard and briefings (`insights.py`), and the brand portal's stock, orders and invoices (`portal.py`) |
 | `src/dockhand/accounts/` | Users, roles (`roles.py`, including who may decide which held tool), argon2id passwords and sessions, in the `accounts` schema |
 | `src/dockhand/tenancy.sql` | The function every tenant wall calls, and the web's database users, in a schema no reset drops |
 | `src/dockhand/worker/` | Carries out what people ask for in the console: runs approved calls, carries on paused runs, writes requested briefings |
-| `web/` | The operations console: Next.js with Tailwind CSS (see [product/operations-console.md](product/operations-console.md)) |
+| `web/` | The operations console and the brand portal (`app/portal/`): Next.js with Tailwind CSS (see [product/operations-console.md](product/operations-console.md) and [product/brand-portal.md](product/brand-portal.md)) |
 | `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py`, `permissions.py`, `events.py`, `state.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
 | `src/dockhand/evals/` | Evals: scenario files (situation plus answer key), loading them into the `dockhand_eval` database, scoring the agent's structured findings, and the report (see [evals.md](evals.md)) |
 | `policies/` | The permission policy: every tool's tier and the reason for it, checked by the harness before each tool call (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
