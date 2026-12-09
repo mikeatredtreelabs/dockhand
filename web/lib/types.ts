@@ -11,6 +11,8 @@ export type Me = {
   permissions: string[];
   // Signed in with a temporary password: every page sends them to /change-password
   must_change_password: boolean;
+  // The read-only public live demo (decision 0026)
+  demo_mode: boolean;
 };
 
 export type WorkState = "not_yet_worked" | "worked_by_agent" | "waiting_for_person";

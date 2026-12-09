@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
+import { DemoBanner } from "@/components/DemoBanner";
 import { post } from "@/lib/api";
 import type { Me } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
@@ -21,7 +22,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
 
   async function signOut() {
     await post("/api/auth/sign-out");
-    window.location.href = "/sign-in";
+    window.location.href = me?.demo_mode ? "/demo" : "/sign-in";
   }
 
   if (!me || !isBrand || me.must_change_password) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
@@ -55,6 +56,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
           </button>
         </div>
       </header>
+      {me.demo_mode && <DemoBanner />}
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
     </div>
   );

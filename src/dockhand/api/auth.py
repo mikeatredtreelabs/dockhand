@@ -39,6 +39,7 @@ class Me(BaseModel):
     role: str
     permissions: list[str]
     must_change_password: bool
+    demo_mode: bool = False  # the read-only live demo (decision 0026)
 
 
 class ChangePassword(BaseModel):
@@ -46,7 +47,7 @@ class ChangePassword(BaseModel):
     new_password: str = Field(min_length=1, max_length=1024)
 
 
-def _me(user: User) -> Me:
+def me_response(user: User, demo_mode: bool = False) -> Me:
     return Me(
         user_number=user.user_number,
         email=user.email,
@@ -56,6 +57,7 @@ def _me(user: User) -> Me:
         role=user.role,
         permissions=sorted(p for p in PERMISSIONS if allowed(user.role, p)),
         must_change_password=user.must_change_password,
+        demo_mode=demo_mode,
     )
 
 
@@ -103,11 +105,11 @@ def sign_in(
             raise HTTPException(
                 status_code=401, detail="That email and password do not match."
             ) from None
-    _set_session_cookie(response, token, settings)
-    return _me(user)
+    set_session_cookie(response, token, settings)
+    return me_response(user)
 
 
-def _set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
         COOKIE_NAME,
         token,
@@ -136,8 +138,8 @@ def change_password(
             raise HTTPException(status_code=400, detail="Your current password is wrong.") from None
         except WeakPassword as error:
             raise HTTPException(status_code=422, detail=str(error)) from None
-    _set_session_cookie(response, token, settings)
-    return _me(replace(user, must_change_password=False))
+    set_session_cookie(response, token, settings)
+    return me_response(replace(user, must_change_password=False))
 
 
 @router.post("/auth/sign-out", status_code=204)
@@ -155,5 +157,8 @@ def sign_out(
 
 
 @router.get("/me")
-def me(user: Annotated[User, Depends(current_user)]) -> Me:
-    return _me(user)
+def me(
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Me:
+    return me_response(user, settings.demo_mode)

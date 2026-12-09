@@ -38,6 +38,12 @@ export default function Home() {
                 Request a demo
               </Link>
               <Link
+                href="/demo"
+                className="rounded-md border border-slate-300 bg-white px-4 py-2 font-medium hover:bg-slate-100"
+              >
+                Try the live demo
+              </Link>
+              <Link
                 href="/how-it-works"
                 className="rounded-md border border-slate-300 bg-white px-4 py-2 font-medium hover:bg-slate-100"
               >

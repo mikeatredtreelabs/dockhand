@@ -35,6 +35,10 @@ class Settings:
     admin_database_url: str = DEFAULT_ADMIN_DATABASE_URL
     # The public request desk: adds a "request a demo" form, nothing else
     public_database_url: str = DEFAULT_PUBLIC_DATABASE_URL
+    # The public live demo (decision 0026): visitors enter with one click and can look at
+    # everything, but every request that would change something is refused. Off unless
+    # DEMO_MODE=true; only the hosted demo turns it on.
+    demo_mode: bool = False
 
 
 def get_settings() -> Settings:
@@ -47,5 +51,8 @@ def get_settings() -> Settings:
         secure_cookies=os.environ.get("COOKIE_SECURE", "true").lower() != "false",
         portal_database_url=os.environ.get("PORTAL_DATABASE_URL", DEFAULT_PORTAL_DATABASE_URL),
         admin_database_url=os.environ.get("ADMIN_DATABASE_URL", DEFAULT_ADMIN_DATABASE_URL),
-        public_database_url=os.environ.get("PUBLIC_DATABASE_URL", DEFAULT_PUBLIC_DATABASE_URL),
+        public_database_url=os.environ.get(
+            "REQUEST_DESK_DATABASE_URL", DEFAULT_PUBLIC_DATABASE_URL
+        ),
+        demo_mode=os.environ.get("DEMO_MODE", "false").lower() == "true",
     )

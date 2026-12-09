@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
+import { DemoBanner } from "@/components/DemoBanner";
 import { post } from "@/lib/api";
 import type { ApprovalRow, Me } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
@@ -29,7 +30,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
 
   async function signOut() {
     await post("/api/auth/sign-out");
-    window.location.href = "/sign-in";
+    window.location.href = me?.demo_mode ? "/demo" : "/sign-in";
   }
 
   if (!me || me.must_change_password) {
@@ -72,6 +73,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
           </button>
         </div>
       </header>
+      {me.demo_mode && <DemoBanner />}
       <main className="mx-auto max-w-6xl px-4 py-6">
         {canView ? (
           children

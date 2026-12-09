@@ -12,6 +12,7 @@ from dockhand.api import (
     admin,
     auth,
     console,
+    demo,
     demo_requests,
     insights,
     plans,
@@ -19,6 +20,7 @@ from dockhand.api import (
     subscription,
     warehouse,
 )
+from dockhand.api.settings import get_settings
 
 app = FastAPI(title="Dockhand")
 app.include_router(auth.router)
@@ -30,6 +32,7 @@ app.include_router(admin.router)
 app.include_router(subscription.router)
 app.include_router(demo_requests.router)
 app.include_router(plans.router)
+app.include_router(demo.router)
 
 # Requests that change something must carry this header. A web page on another site cannot
 # add a custom header to a request to us without the browser first asking our permission
@@ -47,12 +50,27 @@ SECURITY_HEADERS = {
 }
 
 
+# In the live demo (decision 0026) the only requests that may change anything: entering the
+# demo, signing out, and the website's "request a demo" form. Everything else that is not a
+# read, password sign-in included, is refused here, before any route runs.
+DEMO_ALLOWED_CHANGES = {"/api/demo/enter", "/api/auth/sign-out", "/api/demo-requests"}
+DEMO_REFUSAL = "This is a read-only demo, so nothing can be changed here."
+
+
+def _demo_mode() -> bool:
+    # Tests switch settings through FastAPI's dependency overrides; read them the same way
+    return app.dependency_overrides.get(get_settings, get_settings)().demo_mode
+
+
 @app.middleware("http")
 async def protect(request: Request, call_next: Callable[[Request], Awaitable[Response]]):
-    if request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != CSRF_VALUE:
+    changes = request.method not in SAFE_METHODS
+    if changes and request.headers.get(CSRF_HEADER) != CSRF_VALUE:
         response: Response = JSONResponse(
             status_code=403, content={"detail": "Missing the X-Requested-With header."}
         )
+    elif changes and request.url.path not in DEMO_ALLOWED_CHANGES and _demo_mode():
+        response = JSONResponse(status_code=403, content={"detail": DEMO_REFUSAL})
     else:
         response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():

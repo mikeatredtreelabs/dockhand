@@ -157,6 +157,41 @@ def sign_in(conn: psycopg.Connection, email: str, password: str) -> tuple[str, U
     return token, User(*row[:7])
 
 
+class DemoBusy(Exception):
+    """Too many demo sessions were opened in the last hour."""
+
+
+# The most demo sessions opened in one hour, from everyone together, so a script cannot fill
+# the sessions table (decision 0026)
+MAX_DEMO_SESSIONS_PER_HOUR = 300
+
+
+def open_demo_session(conn: psycopg.Connection, email: str) -> tuple[str, User]:
+    """Open a session for one of the live demo's logins, with no password (decision 0026).
+
+    Only the API's demo entry calls this, and only while demo mode is on; it chooses the
+    email from a fixed list, never from the visitor. Raises DemoBusy over the hourly limit,
+    and LookupError if the login is missing, disabled or still on a temporary password.
+    """
+    with conn.transaction():
+        recent = conn.execute(
+            "SELECT count(*) FROM accounts.sessions WHERE created_at > now() - interval '1 hour'"
+        ).fetchone()[0]
+        if recent >= MAX_DEMO_SESSIONS_PER_HOUR:
+            raise DemoBusy
+        row = conn.execute(
+            "SELECT user_number, email, name, threepl_id, brand_id, role, must_change_password "
+            "FROM accounts.users "
+            "WHERE email = %s AND disabled_at IS NULL AND NOT must_change_password",
+            (email,),
+        ).fetchone()
+        if row is None:
+            raise LookupError(email)
+        token = secrets.token_urlsafe(32)  # 256 random bits, as for a normal sign-in
+        _open_session(conn, token, row[0])
+    return token, User(*row)
+
+
 def session_user(conn: psycopg.Connection, token: str) -> User | None:
     """The user a session token belongs to, or None if it is unknown, ended, expired, idle
     too long, opened before the password last changed, or its user is disabled. A valid

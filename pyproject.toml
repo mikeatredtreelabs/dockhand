@@ -41,3 +41,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.ruff.lint.per-file-ignores]
 # pytest uses plain assert statements by design
 "tests/**" = ["S101"]
+
+# The hosted live demo's backend on Vercel (decision 0026): the FastAPI app to serve
+[tool.vercel]
+entrypoint = "index:app"
