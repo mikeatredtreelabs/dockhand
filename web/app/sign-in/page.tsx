@@ -63,6 +63,12 @@ export default function SignIn() {
         >
           {busy ? "Signing in…" : "Sign in"}
         </button>
+        <p className="text-center text-sm text-slate-500">
+          New to Dockhand?{" "}
+          <a href="/request-demo" className="text-slate-800 underline">
+            Request a demo
+          </a>
+        </p>
       </form>
     </main>
   );

@@ -288,3 +288,34 @@ export type AgentSettings = {
   max_run_usd: string;
   max_run_turns: number;
 };
+
+// Pretend billing (api/subscription.py, decision 0024)
+export type PlanRow = {
+  id: string;
+  name: string;
+  price_cents: number;
+  included_exceptions: number;
+  overage_cents: number;
+};
+
+export type InvoiceRow = {
+  month: string;
+  plan: string;
+  warehouses: number;
+  handled: number;
+  included: number;
+  base_cents: number;
+  extra_exceptions: number;
+  extra_cents: number;
+  total_cents: number;
+  so_far: boolean;
+};
+
+export type BillingInfo = {
+  plans: PlanRow[];
+  current_plan: string;
+  warehouses: number;
+  next_month: string;
+  next_plan: string;
+  invoices: InvoiceRow[];
+};

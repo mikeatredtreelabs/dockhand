@@ -8,7 +8,7 @@ Dockhand is a multi-tenant SaaS platform that gives third-party logistics provid
 
 A 3PL stores and ships products for many brands. Its warehouse system handles routine inventory and orders, but the exceptions fall to people: a receipt that does not match its advance ship notice, a short pick, damaged goods, a billing dispute, or a brand asking where its order is. Today that work runs on email, phone calls, and spreadsheets, and it consumes much of a supervisor's day.
 
-Dockhand's agents investigate each exception, propose a resolution, act within limits the 3PL sets, and pause for approval above those limits. Every step is recorded in an audit trail. The product includes a public website, sign-up, a 3PL operations console, a brand portal, and a live demo driven by a simulated warehouse.
+Dockhand's agents investigate each exception, propose a resolution, act within limits the 3PL sets, and pause for approval above those limits. Every step is recorded in an audit trail. The product includes a public website, demo requests, a 3PL operations console, a brand portal, and a live demo driven by a simulated warehouse.
 
 Dockhand is also built in the open to show how every part of an AI agent platform works: an agent harness built from scratch, multi-agent orchestration, tool integration through MCP, retrieval over company knowledge, governance, observability, evals, model routing and cost control, multi-tenant security, and a software factory.
 
@@ -45,7 +45,7 @@ Dockhand's twelve core features are spread across three surfaces: the public web
 | Warehouse connector | Connects to the 3PL's warehouse system through a standard interface; the demo uses a simulated warehouse system | Platform |
 | Warehouse simulator | Generates realistic orders, receipts, shortages, and damage so the demo always has live activity | Platform |
 | MCP server | Exposes Dockhand's tools so a 3PL's own AI applications can query inventory and orders under the same permissions | Platform |
-| Sign-up and billing | Creates a new 3PL tenant and manages its subscription | Website and platform |
+| Demo requests and billing | Visitors request a demo; the owner sets up each 3PL; pretend billing shows the subscription (decision 0024) | Website and platform |
 | Marketing website | Explains the product, pricing, and security model, with a link to the live demo | Website |
 
 ## Agents
@@ -89,7 +89,7 @@ flowchart TD
     P2["Phase 2 · Robust agent<br/>Knowledge retrieval, budgets, error recovery, first evals, two more agents<br/>(Components 4 to 6)"]
     P3["Phase 3 · Governance and observability<br/>Permission tiers, approvals, audit trail, traces, cost dashboard<br/>(Components 7 and 8)"]
     P4["Phase 4 · Multi-agent<br/>Pause and resume for approvals, supervisor routing, all eight agents<br/>(Components 9 and 10)"]
-    P5["Phase 5 · SaaS product<br/>Tenants and brands, portal, admin, sign-up, billing, website, public demo"]
+    P5["Phase 5 · SaaS product<br/>Tenants and brands, portal, admin, demo requests, billing, website, public demo"]
     P6["Phase 6 · Platform extras<br/>Model routing, evals that gate releases, MCP server, full software factory"]
     P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6
 ```
@@ -103,7 +103,7 @@ The harness comes first, and the full SaaS product comes after the agents work, 
 | 2. Robust agent | Context manager with retrieval over procedures and brand rules; stop conditions and budgets; error handling; a first set of eval scenarios; inventory and fulfillment agents | Agents follow each brand's rules, stay within budget, and recover when a tool fails |
 | 3. Governance and observability | Hooks and permission tiers with approval limits; event stream feeding the audit trail, run traces, and the cost dashboard | A large write-off pauses for approval, and every step can be traced and costed |
 | 4. Multi-agent | Saved runs that pause and resume; supervisor agent routing to specialists; damage and claims, billing, brand support, and briefing agents | An exception is routed, worked by a specialist, approved hours later from a phone, and completed |
-| 5. SaaS product | Two-level tenancy with brand isolation; operations console and brand portal; tenant administration; sign-up and subscription billing; marketing website; public deployment of the demo | A visitor signs up, explores the demo 3PL, and asks the brand support agent a question |
+| 5. SaaS product | Two-level tenancy with brand isolation; operations console and brand portal; tenant administration; demo requests and pretend subscription billing; marketing website; public deployment of the demo | A visitor requests a demo, explores the demo 3PL, and asks the brand support agent a question |
 | 6. Platform extras | Model routing between fast and strong models; evals that block a release when quality drops; MCP server; the complete software factory pipeline | Cost per exception falls with routing, a bad change is caught by evals, and an outside AI tool queries Dockhand through MCP |
 
 ## Scope Limits and Open Decisions

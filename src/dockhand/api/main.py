@@ -8,7 +8,16 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from dockhand.api import admin, auth, console, insights, portal, warehouse
+from dockhand.api import (
+    admin,
+    auth,
+    console,
+    demo_requests,
+    insights,
+    portal,
+    subscription,
+    warehouse,
+)
 
 app = FastAPI(title="Dockhand")
 app.include_router(auth.router)
@@ -17,6 +26,8 @@ app.include_router(console.router)
 app.include_router(insights.router)
 app.include_router(portal.router)
 app.include_router(admin.router)
+app.include_router(subscription.router)
+app.include_router(demo_requests.router)
 
 # Requests that change something must carry this header. A web page on another site cannot
 # add a custom header to a request to us without the browser first asking our permission
