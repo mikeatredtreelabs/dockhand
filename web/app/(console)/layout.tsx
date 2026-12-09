@@ -11,16 +11,18 @@ import { usePolling } from "@/lib/usePolling";
 // users are signed in but have no console; their portal comes in step 3.
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
   const { data: me } = usePolling<Me>("/api/me", 60000);
-  const canView = me?.permissions.includes("view_console");
+  const canView = me?.permissions.includes("view_console") && !me.must_change_password;
   const { data: pending } = usePolling<ApprovalRow[]>(
     canView ? "/api/console/approvals?status=pending" : null,
     15000,
   );
   const path = usePathname();
 
-  // Brand users have the brand portal instead of the console
+  // A temporary password must be replaced first; brand users have the portal instead
   useEffect(() => {
-    if (me && !canView && me.permissions.includes("use_brand_portal")) {
+    if (me?.must_change_password) {
+      window.location.replace("/change-password");
+    } else if (me && !canView && me.permissions.includes("use_brand_portal")) {
       window.location.replace("/portal");
     }
   }, [me, canView]);
@@ -30,7 +32,9 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
     window.location.href = "/sign-in";
   }
 
-  if (!me) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
+  if (!me || me.must_change_password) {
+    return <p className="p-6 text-sm text-slate-500">Loading…</p>;
+  }
 
   const link = (href: string, label: string, count?: number) => (
     <Link
@@ -58,6 +62,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
           {canView && link("/runs", "Runs")}
           {canView && link("/dashboard", "Dashboard")}
           {canView && link("/briefings", "Briefings")}
+          {canView && me.permissions.includes("manage_tenant") && link("/admin", "Admin")}
           <span className="ml-auto text-sm text-slate-500">
             {me.name} · {me.role.replace("_", " ")}
           </span>

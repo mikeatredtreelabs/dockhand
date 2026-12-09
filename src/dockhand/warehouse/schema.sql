@@ -577,3 +577,10 @@ CREATE POLICY ask_own_brand ON messages FOR INSERT TO dockhand_portal
 
 -- The portal shows a brand its own messages, emails and portal questions alike
 GRANT SELECT ON messages TO dockhand_web;
+
+-- Tenant admin (Phase 5 step 4, decision 0023): the admin desk lists its own 3PL's brands,
+-- to give a brand user a brand. The users table's policies check the same thing.
+GRANT USAGE ON SCHEMA warehouse TO dockhand_admin;
+GRANT SELECT (id, threepl_id, name) ON brands TO dockhand_admin;
+CREATE POLICY admin_reads_brands ON brands FOR SELECT TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true));

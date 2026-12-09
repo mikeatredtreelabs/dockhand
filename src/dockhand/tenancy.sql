@@ -22,6 +22,11 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_portal') THEN
         CREATE ROLE dockhand_portal LOGIN PASSWORD 'dockhand_portal';  -- local only
     END IF;
+    -- Tenant admin's desk: changes the users (and, in step 4b, the settings) of the
+    -- signed-in admin's own 3PL, nothing else (decision 0023)
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_admin') THEN
+        CREATE ROLE dockhand_admin LOGIN PASSWORD 'dockhand_admin';  -- local only
+    END IF;
 END
 $$;
 
@@ -38,4 +43,18 @@ LANGUAGE sql STABLE AS $$
             OR row_brand = current_setting('dockhand.brand_id', true))
 $$;
 
-GRANT USAGE ON SCHEMA tenancy TO dockhand_web, dockhand_approver, dockhand_portal;
+-- Is this brand one of this 3PL's (or no brand at all)? Used by the users table's policies
+-- (accounts/schema.sql). A policy that named warehouse.brands itself would be dropped with
+-- the warehouse schema on every warehouse reset; a function's body is only looked up when
+-- it runs, so this one survives. It runs as the caller, inside the caller's walls.
+CREATE OR REPLACE FUNCTION tenancy.brand_belongs(row_brand TEXT, row_threepl TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN row_brand IS NULL
+        OR EXISTS (SELECT FROM warehouse.brands b
+                   WHERE b.id = row_brand AND b.threepl_id = row_threepl);
+END
+$$;
+
+GRANT USAGE ON SCHEMA tenancy TO dockhand_web, dockhand_approver, dockhand_portal, dockhand_admin;

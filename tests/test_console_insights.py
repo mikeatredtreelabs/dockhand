@@ -113,7 +113,9 @@ def test_a_bad_month_is_refused(insights):
 
 
 def test_another_3pl_sees_an_empty_dashboard(insights):
-    board = _client("admin@harborpoint.example").get("/api/console/dashboard").json()
+    got = _client("admin@harborpoint.example").get("/api/console/dashboard")
+    assert got.status_code == 200, got.text
+    board = got.json()
 
     assert board["agents"] == [] and board["exception_volume"] == []
     assert board["budget_usd"] is None and board["spent_this_month_usd"] == 0

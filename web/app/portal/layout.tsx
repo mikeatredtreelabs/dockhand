@@ -15,7 +15,8 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
   const isBrand = me?.permissions.includes("use_brand_portal");
 
   useEffect(() => {
-    if (me && !isBrand) window.location.replace("/exceptions");
+    if (me?.must_change_password) window.location.replace("/change-password");
+    else if (me && !isBrand) window.location.replace("/exceptions");
   }, [me, isBrand]);
 
   async function signOut() {
@@ -23,7 +24,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
     window.location.href = "/sign-in";
   }
 
-  if (!me || !isBrand) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
+  if (!me || !isBrand || me.must_change_password) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
 
   const link = (href: string, label: string) => {
     const active = href === "/portal" ? path === "/portal" : path.startsWith(href);

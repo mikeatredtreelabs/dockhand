@@ -69,6 +69,10 @@ TEST_PORTAL_DATABASE_URL = os.environ.get(
     "TEST_PORTAL_DATABASE_URL",
     "postgresql://dockhand_portal:dockhand_portal@localhost:5433/dockhand_test",
 )
+TEST_TENANT_ADMIN_DATABASE_URL = os.environ.get(
+    "TEST_TENANT_ADMIN_DATABASE_URL",
+    "postgresql://dockhand_admin:dockhand_admin@localhost:5433/dockhand_test",
+)
 START_TIME = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
 
 
