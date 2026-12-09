@@ -31,3 +31,6 @@ eval-results/
 # Next.js and TypeScript build files
 next-env.d.ts
 *.tsbuildinfo
+
+# Vercel CLI project links (Phase 5 step 7)
+.vercel/
