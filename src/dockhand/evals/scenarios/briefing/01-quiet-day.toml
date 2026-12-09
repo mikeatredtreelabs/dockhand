@@ -1,0 +1,29 @@
+title = "A quiet day: two exceptions, both worked by agents"
+tests = "Counts are copied faithfully; nothing needs a person, so there is no top risk and no agent to watch"
+
+[[exceptions]]
+type = "receiving_shortage"
+brand = "kettle-ridge"
+age_hours = 10
+value = 84.00
+state = "worked"
+
+[[exceptions]]
+type = "cycle_count_discrepancy"
+brand = "barkwell"
+age_hours = 5
+value = 36.50
+state = "worked"
+
+[[agents]]
+agent = "inventory"
+runs = 2
+approved = 1
+
+[expect]
+open_exceptions = 2
+waiting_for_person = 0
+not_yet_worked = 0
+orders_past_ship_by = 0
+agents_to_watch = []
+null_fields = ["top_risk"]

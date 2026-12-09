@@ -66,3 +66,9 @@ GRANT SELECT, INSERT ON dockhand.message_routes, dockhand.message_handoffs TO do
 -- The recorder reads escalations and replies back, to list them; only the acting user adds
 GRANT SELECT ON dockhand.escalations, dockhand.brand_replies TO dockhand_recorder;
 GRANT SELECT, INSERT ON dockhand.escalations, dockhand.brand_replies TO dockhand_actor;
+-- The briefing agent's tools (decision 0018) count messages not yet routed and those handed
+-- to a person, column by column: never the supervisor's brief or reason, or the reason a
+-- message was escalated.
+GRANT SELECT (message_number, threepl_id, outcome, agent, routed_at)
+    ON dockhand.message_routes TO dockhand_agent;
+GRANT SELECT (message_number, threepl_id, escalated_at) ON dockhand.escalations TO dockhand_agent;

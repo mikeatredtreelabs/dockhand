@@ -106,7 +106,7 @@ def test_agent_user_cannot_read_customer_names(agent_conn):
 
 def test_agent_user_cannot_read_tables_it_does_not_need(agent_conn):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        agent_conn.execute("SELECT * FROM simulator_clock")
+        agent_conn.execute("SELECT * FROM threepls")
 
 
 def test_load_exception_finds_the_oldest_open_shortage(busy_warehouse, agent_conn):

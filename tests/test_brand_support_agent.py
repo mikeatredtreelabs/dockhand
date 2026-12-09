@@ -229,8 +229,13 @@ def test_the_acting_user_can_add_replies_but_never_change_them(
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             actor_conn.execute(statement)
         actor_conn.rollback()
-    # The read-only agent user cannot reach Dockhand's tables at all
+    # The read-only agent user can neither read replies nor write them (it reads only the
+    # counts the briefing needs, decision 0018). Its session is read-only too, so the write
+    # is refused by whichever check comes first.
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        agent_conn.execute("SELECT body FROM dockhand.brand_replies")
+    agent_conn.rollback()
+    with pytest.raises(psycopg.Error):
         agent_conn.execute(
             "INSERT INTO dockhand.brand_replies (message_number, threepl_id, brand_id, body, "
             "approval_number) VALUES ('MSG-9', 'red-clay', 'kettle-ridge', 'x', 'APR-9')"

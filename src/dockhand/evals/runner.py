@@ -11,7 +11,12 @@ from typing import Any
 
 import psycopg
 
-from dockhand.agents.common import load_exception, run_exception_agent, run_message_agent
+from dockhand.agents.common import (
+    load_exception,
+    run_exception_agent,
+    run_message_agent,
+    run_warehouse_agent,
+)
 from dockhand.agents.resume import decide
 from dockhand.approvals.demo import DEMO_SETTINGS
 from dockhand.approvals.store import ApprovalQueue, reset_approvals
@@ -112,28 +117,34 @@ def run_scenario(
         scenario is scored on the finished run, every part added up.
     """
     agent = eval_agent.agent
-    # The exception's number, or for brand support the message's
-    subject = eval_agent.load(setup_conn, scenario)
+    # An empty queue first: the briefing's setup adds approvals of its own
     if approvals is not None:
         reset_approvals(setup_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
-    if agent.exception_type is None:
-        run, worked_on = run_message_agent, load_message(agent_conn, subject)
-    else:
-        run, worked_on = (
-            run_exception_agent,
-            load_exception(agent_conn, agent.exception_type, subject),
+    # The exception's number, for brand support the message's, for the briefing the 3PL's
+    subject = eval_agent.load(setup_conn, scenario)
+    if agent.works_on == "warehouse":
+        result = run_warehouse_agent(
+            agent, subject, model, tools_conn or agent_conn, ledger=ledger, fault=scenario.fault
         )
-    result = run(
-        agent,
-        worked_on,
-        model,
-        tools_conn or agent_conn,
-        knowledge,
-        ledger=ledger,
-        fault=scenario.fault,
-        actor_conn=actor_conn,
-        approvals=approvals,
-    )
+    else:
+        if agent.works_on == "message":
+            run, worked_on = run_message_agent, load_message(agent_conn, subject)
+        else:
+            run, worked_on = (
+                run_exception_agent,
+                load_exception(agent_conn, agent.exception_type, subject),
+            )
+        result = run(
+            agent,
+            worked_on,
+            model,
+            tools_conn or agent_conn,
+            knowledge,
+            ledger=ledger,
+            fault=scenario.fault,
+            actor_conn=actor_conn,
+            approvals=approvals,
+        )
     parts = [result]
     # A run can pause more than once (the damage agent: a held record, then a claim)
     while result.status == "paused" and approvals is not None and actor_conn is not None:

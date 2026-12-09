@@ -21,7 +21,8 @@ describe one as a task. Everything else is here, written once:
 
 Most agents work one exception (`run_exception_agent`). The brand support agent works one
 brand's message instead (`run_message_agent`, decision 0017): the same steps, with the
-scope set from the message record.
+scope set from the message record. The operations briefing works on the whole 3PL
+(`run_warehouse_agent`, decision 0018): its scope is the 3PL alone, no brand.
 """
 
 import argparse
@@ -59,6 +60,7 @@ from dockhand.runs.ledger import RunLedger
 from dockhand.tools.actions import action_tools, adjustment_value
 from dockhand.tools.billing import billing_tools, credit_value
 from dockhand.tools.brand_support import brand_support_tools
+from dockhand.tools.briefing import briefing_tools
 from dockhand.tools.damage import damage_tools, damage_value
 from dockhand.tools.fulfillment import fulfillment_tools
 from dockhand.tools.inventory import inventory_tools
@@ -117,8 +119,7 @@ class AgentDefinition:
     """Everything that makes one agent different from another."""
 
     name: str  # recorded in the ledger, for example "receiving"
-    # The kind of exception it handles. None for the brand support agent, which works one
-    # brand's message instead of an exception.
+    # The kind of exception it handles. None for an agent that does not work exceptions.
     exception_type: str | None
     instructions: str
     tool_names: list[str]
@@ -130,6 +131,9 @@ class AgentDefinition:
     # What to search the knowledge base for, if not the task itself. Brand support searches
     # with fixed words, so the brand's message never steers what is retrieved.
     describe_query: Callable[[Any], str] | None = None
+    # What one run works on: "exception" (most agents), "message" (brand support: one
+    # brand's message) or "warehouse" (the briefing: the whole 3PL, no brand)
+    works_on: str = "exception"
 
 
 def load_exception(
@@ -184,6 +188,7 @@ def all_tools(
         *damage_tools(conn, actor),
         *billing_tools(conn, actor),
         *brand_support_tools(conn, actor),
+        *briefing_tools(conn),
     ]
     for spec in specs:
         registry.register(spec)
@@ -264,8 +269,8 @@ def run_message_agent(
     handoff: the supervisor's hand-off. The message is already the task, so only the two
     runs' ids are taken from it.
     """
-    if agent.exception_type is not None:
-        raise ValueError(f"The {agent.name} agent works exceptions, not messages")
+    if agent.works_on != "message":
+        raise ValueError(f"The {agent.name} agent does not work messages")
     if message.sender != "brand" or message.brand_id is None:
         raise ValueError(f"{message.message_number} is not a brand's message")
     scope = RunScope(
@@ -278,6 +283,31 @@ def run_message_agent(
     return _run(
         agent, scope, message.message_number, task, query, model, tools_conn, knowledge,
         token_budget, ledger, fault, actor_conn, approvals, handoff,
+    )  # fmt: skip
+
+
+def run_warehouse_agent(
+    agent: AgentDefinition,
+    threepl_id: str,
+    model: Model,
+    tools_conn: psycopg.Connection | AgentConnection,
+    token_budget: int = DEFAULT_TOKEN_BUDGET,
+    ledger: RunLedger | None = None,
+    fault: tuple[str, Fault] | None = None,
+) -> RunResult:
+    """Run an agent on one 3PL's whole warehouse (the operations briefing, decision 0018).
+
+    The scope is the 3PL alone, with no brand, so its tools read every brand of that 3PL
+    and nothing of any other 3PL. It only reads, so it gets no acting user, no approval
+    queue and no knowledge search. The subject recorded with the run is the 3PL's id.
+    """
+    if agent.works_on != "warehouse":
+        raise ValueError(f"The {agent.name} agent does not work on a whole warehouse")
+    scope = RunScope(threepl_id=threepl_id)
+    task = agent.describe_task(threepl_id)
+    return _run(
+        agent, scope, threepl_id, task, task, model, tools_conn, None, token_budget, ledger,
+        fault, None, None, None,
     )  # fmt: skip
 
 
@@ -352,12 +382,13 @@ def _run(
     )
 
     permissions = build_permissions(policy, agent, scope, subject, tools_conn, approvals, events)
-    # Component 9: with a ledger, the run's state is saved after every step
+    # Component 9: with a ledger, the run's state is saved after every step. Not for the
+    # briefing: it only reads and can never pause, so a crashed one is simply run again.
     checkpoint = (
         CheckpointStore(ledger.conn).saver(
             scope.threepl_id, scope.brand_id, agent.name, subject, model_name
         )
-        if ledger
+        if ledger and agent.works_on != "warehouse"
         else None
     )
     result = run_agent(
@@ -390,7 +421,7 @@ def load_scope(
     """Work out a run's scope again from its subject's record, as when the run started:
     the exception, or for brand support the brand's message. Raises LookupError if there is
     no such record (used when a saved run carries on, agents/resume.py)."""
-    if agent.exception_type is None:
+    if agent.works_on == "message":
         row = conn.execute(
             "SELECT threepl_id, brand_id FROM messages "
             "WHERE message_number = %s AND sender = 'brand'",

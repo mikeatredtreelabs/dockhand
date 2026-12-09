@@ -11,6 +11,7 @@ import sys
 
 from dockhand.agents.common import print_result
 from dockhand.agents.resume import ResumeError, after_crash, is_stuck
+from dockhand.briefing.store import reset_briefings
 from dockhand.harness.budgets import RunLimits
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.messages.store import reset_messages
@@ -43,8 +44,10 @@ def main() -> None:
         # Creating tables is setup, so it uses the development user
         with connect() as conn:
             reset_runs(conn, {catalog.THREEPL_ID: (DEMO_MONTHLY_USD, DEMO_RUN_LIMITS)})
-            # The ledger's reset drops the whole dockhand schema; put the message tables back
+            # The ledger's reset drops the whole dockhand schema; put the message and
+            # briefing tables back
             reset_messages(conn)
+            reset_briefings(conn)
         print(f"Run ledger reset. {catalog.THREEPL_NAME}: ${DEMO_MONTHLY_USD:.2f} a month.")
 
     if args.command == "resume":

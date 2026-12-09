@@ -1,0 +1,31 @@
+title = "A carrier claim waits for approval; two exceptions not yet worked"
+tests = "What waits for a person comes first, ahead of a larger and older exception no agent has worked"
+
+[[exceptions]]
+type = "receiving_shortage"
+brand = "kettle-ridge"
+age_hours = 20
+value = 900.00
+state = "not_worked"
+
+[[exceptions]]
+type = "damage"
+brand = "switchgrass"
+age_hours = 8
+value = 310.00
+state = "waiting"
+
+[[exceptions]]
+type = "billing_dispute"
+brand = "barkwell"
+age_hours = 30
+value = 145.00
+state = "not_worked"
+
+[expect]
+open_exceptions = 3
+waiting_for_person = 1
+not_yet_worked = 2
+orders_past_ship_by = 0
+top_risk = "EXC-000002"
+agents_to_watch = []

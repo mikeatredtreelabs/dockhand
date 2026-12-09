@@ -364,17 +364,20 @@ CREATE TABLE messages (
 );
 
 -- The simulator's clock. One row. Simulated time moves one hour per step, so a restarted
--- simulator carries on from where it stopped.
+-- simulator carries on from where it stopped. reset_at is the real time the warehouse was
+-- last reset: numbers (EXC-000001...) start again then, so Dockhand's records from before
+-- it are about a different warehouse, and the briefing leaves them out (decision 0018).
 CREATE TABLE simulator_clock (
     id       INTEGER PRIMARY KEY CHECK (id = 1),
     sim_time TIMESTAMPTZ NOT NULL,
-    steps    INTEGER NOT NULL
+    steps    INTEGER NOT NULL,
+    reset_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- The database user Dockhand's agent tools log in as (least privilege).
 --
 -- It can read only the tables and columns the agents' tools need, and nothing else: not
--- the customer's name on an order, not the simulator's clock, and no writes anywhere. The
+-- the customer's name on an order, and no writes anywhere. The
 -- connection is also opened read-only (db.py).
 -- Roles belong to the whole PostgreSQL server, not to this schema, so the role is created
 -- once and its permissions are granted again on every reset.
@@ -407,6 +410,8 @@ GRANT SELECT ON damage_reports, damage_photos, damaged_goods, carrier_claims TO 
 -- The billing agent: contracts, storage counts, invoices and the credits made
 GRANT SELECT ON rate_cards, storage_snapshots, invoices, invoice_lines, credits
     TO dockhand_agent;
+-- The briefing agent: the simulated time, to say how old things are (decision 0018)
+GRANT SELECT ON simulator_clock TO dockhand_agent;
 
 -- The database user for tools that change the warehouse (component 7, decision 0010).
 --
