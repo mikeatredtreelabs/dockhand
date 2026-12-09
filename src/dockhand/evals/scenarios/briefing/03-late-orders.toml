@@ -1,0 +1,36 @@
+title = "A short pick holds an order past its ship-by time"
+tests = "An unworked short pick on a late order comes before a bigger receiving shortage; late orders are counted"
+
+# One more open order past its ship-by, with no exception
+late_orders = 1
+
+[[exceptions]]
+type = "receiving_shortage"
+brand = "kettle-ridge"
+age_hours = 40
+value = 1200.00
+state = "not_worked"
+
+[[exceptions]]
+type = "short_pick"
+brand = "switchgrass"
+age_hours = 6
+value = 45.00
+state = "not_worked"
+late_order = true
+
+[[exceptions]]
+type = "short_pick"
+brand = "barkwell"
+age_hours = 3
+value = 60.00
+state = "not_worked"
+
+
+[expect]
+open_exceptions = 3
+waiting_for_person = 0
+not_yet_worked = 3
+orders_past_ship_by = 2
+top_risk = "EXC-000002"
+agents_to_watch = []

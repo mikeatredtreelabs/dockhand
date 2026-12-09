@@ -71,3 +71,12 @@ GRANT SELECT ON dockhand.action_settings, dockhand.action_limits TO dockhand_rec
 GRANT SELECT, INSERT ON dockhand.approval_requests, dockhand.approval_decisions,
     dockhand.approval_outcomes TO dockhand_recorder;
 GRANT USAGE ON SEQUENCE dockhand.approval_number_seq TO dockhand_recorder;
+
+-- The briefing agent's tools (decision 0018) count what waits for a person and what people
+-- decided, column by column: never the call's input (a drafted reply holds brand-facing
+-- text), the harness's reason, or the approver's name and note.
+GRANT SELECT (approval_number, threepl_id, brand_id, agent, run_id, subject, tool,
+              value_cents, requested_at)
+    ON dockhand.approval_requests TO dockhand_agent;
+GRANT SELECT (approval_number, decision, decided_at)
+    ON dockhand.approval_decisions TO dockhand_agent;

@@ -1,11 +1,11 @@
 """What every agent's evals share: the fixed start time, and how an agent plugs into evals.
 
 Each agent with evals has an eval module (receiving.py, inventory.py, fulfillment.py,
-damage.py, billing.py, brand_support.py) with two functions: `check` refuses a scenario
-with a mistake in it, before any model call, and `load` puts the scenario into the
-warehouse tables and returns the number of what to work on: an exception, or for brand
-support a brand's message. Setup uses the development user, like the simulator; the agent
-still reads as the read-only agent user.
+damage.py, billing.py, brand_support.py, briefing.py) with two functions: `check` refuses a
+scenario with a mistake in it, before any model call, and `load` puts the scenario into the
+warehouse tables and returns what to work on: an exception's number, for brand support a
+brand's message's, for the briefing the 3PL's id. Setup uses the development user, like the
+simulator; the agent still reads as the read-only agent user.
 """
 
 from collections.abc import Callable
@@ -51,11 +51,20 @@ def eval_agents() -> dict[str, EvalAgent]:
     # Imported here: the agent eval modules import START_TIME from this file
     from dockhand.agents.billing import BILLING
     from dockhand.agents.brand_support import BRAND_SUPPORT
+    from dockhand.agents.briefing import BRIEFING
     from dockhand.agents.damage import DAMAGE
     from dockhand.agents.fulfillment import FULFILLMENT
     from dockhand.agents.inventory import INVENTORY
     from dockhand.agents.receiving import RECEIVING
-    from dockhand.evals import billing, brand_support, damage, fulfillment, inventory, receiving
+    from dockhand.evals import (
+        billing,
+        brand_support,
+        briefing,
+        damage,
+        fulfillment,
+        inventory,
+        receiving,
+    )
 
     return {
         "receiving": EvalAgent(RECEIVING, receiving.check, receiving.load),
@@ -80,4 +89,5 @@ def eval_agents() -> dict[str, EvalAgent]:
             brand_support.OUTCOME_KEYS,
             brand_support.outcome_checks,
         ),
+        "briefing": EvalAgent(BRIEFING, briefing.check, briefing.load),
     }

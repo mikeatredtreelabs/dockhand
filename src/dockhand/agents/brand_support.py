@@ -135,6 +135,7 @@ BRAND_SUPPORT = AgentDefinition(
     # do" in the query, that section ranked 9th to 12th).
     knowledge_limit=8,
     describe_query=describe_query,
+    works_on="message",
 )
 
 

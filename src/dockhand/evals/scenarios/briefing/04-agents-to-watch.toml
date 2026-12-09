@@ -1,0 +1,50 @@
+title = "People overrode the inventory agent, and limits stopped two runs"
+tests = "The rule for agents to watch: a stopped run, or half or more of at least two decided actions rejected"
+
+# A limit stopped the inventory agent's run on this one, so it waits for a person
+[[exceptions]]
+type = "cycle_count_discrepancy"
+brand = "kettle-ridge"
+age_hours = 12
+value = 240.00
+state = "stopped"
+
+[[exceptions]]
+type = "receiving_shortage"
+brand = "barkwell"
+age_hours = 4
+value = 80.00
+state = "worked"
+
+# Inventory: 2 of 3 decided actions rejected (67%), and the stopped run above: watch
+[[agents]]
+agent = "inventory"
+runs = 2
+approved = 1
+rejected = 2
+
+# Damage: 1 of 3 rejected (33%): not watched
+[[agents]]
+agent = "damage"
+runs = 3
+approved = 2
+rejected = 1
+
+# Billing: 1 of 1 rejected, but only one decided: not watched
+[[agents]]
+agent = "billing"
+runs = 1
+rejected = 1
+
+# Fulfillment: a limit stopped one run: watch
+[[agents]]
+agent = "fulfillment"
+runs = 2
+stopped = 1
+
+[expect]
+open_exceptions = 2
+waiting_for_person = 1
+not_yet_worked = 0
+top_risk = "EXC-000001"
+agents_to_watch = ["fulfillment", "inventory"]

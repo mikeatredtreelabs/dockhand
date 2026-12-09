@@ -121,3 +121,10 @@ GRANT SELECT, INSERT ON dockhand.run_events, dockhand.instruction_versions TO do
 GRANT SELECT, INSERT ON dockhand.run_checkpoints TO dockhand_recorder;
 GRANT SELECT ON dockhand.ai_budgets TO dockhand_recorder;
 GRANT SELECT, INSERT ON dockhand.agent_runs TO dockhand_recorder;
+
+-- The briefing agent's tools (decision 0018) read the ledger and the budget, as the
+-- read-only agent user, to count each agent's runs and the month's spending. Neither table
+-- holds any text from a brand or the model. The agent user still cannot read events or
+-- checkpoints, which hold whole conversations.
+GRANT USAGE ON SCHEMA dockhand TO dockhand_agent;
+GRANT SELECT ON dockhand.agent_runs, dockhand.ai_budgets TO dockhand_agent;

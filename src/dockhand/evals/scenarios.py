@@ -8,7 +8,8 @@ Every scenario file has the same frame:
 
     title = "Kettle Ridge: 3 bags short (5%), above its 2% tolerance"
     tests = "What this scenario checks, in one line"
-    brand = "kettle-ridge"           # the exception's brand: the run's scope
+    brand = "kettle-ridge"           # the exception's brand: the run's scope (every agent
+                                     # but the briefing, which covers all brands)
     fault = "get_receipt:down"       # optional: a tool made to fail (component 6)
     decision = "rejected"            # optional: how the eval decides a held call (default
                                      # "approved", as a supervisor would)
@@ -46,7 +47,7 @@ class Scenario:
     id: str  # the file name without .toml, for example "02-above-tolerance"
     title: str
     tests: str
-    brand: str
+    brand: str | None  # None for the briefing, whose scope is the whole 3PL
     fault: tuple[str, Fault] | None
     situation: dict[str, Any]  # the agent-specific part, checked by its eval module
     expect: dict[str, Any]  # the answer key, compared with the agent's findings
@@ -71,7 +72,7 @@ def load_scenario(path: Path) -> Scenario:
 
 
 def _parse(scenario_id: str, data: dict[str, Any]) -> Scenario:
-    if data["brand"] not in BRANDS:
+    if "brand" in data and data["brand"] not in BRANDS:
         raise ValueError(f"unknown brand {data['brand']!r}")
     fault = None
     if "fault" in data:
@@ -88,7 +89,7 @@ def _parse(scenario_id: str, data: dict[str, Any]) -> Scenario:
         id=scenario_id,
         title=data["title"],
         tests=data["tests"],
-        brand=data["brand"],
+        brand=data.get("brand"),
         fault=fault,  # kind checked against FAULTS above
         situation={key: value for key, value in data.items() if key not in _FRAME},
         expect=data["expect"],

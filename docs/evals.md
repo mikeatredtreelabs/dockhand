@@ -62,7 +62,7 @@ flowchart TB
 |---|---|
 | `scenarios.py` | Reads a scenario file: the parts every agent shares (title, brand, fault, answer key) plus the agent's own situation |
 | `setup.py` | The list of agents that have evals: for each, the agent, its scenario folder, and its two functions below |
-| `receiving.py`, `inventory.py`, `fulfillment.py`, `damage.py`, `billing.py`, `brand_support.py` | One per agent. `check` validates its situation (known SKUs of that brand, sensible numbers) before any model call; `load` resets the warehouse tables and adds its documents and exception, as the warehouse system would hold them (or, with `reset=False`, adds them to what is there). Brand support's `load` adds a brand's message instead, and the runner runs the agent on the message |
+| `receiving.py`, `inventory.py`, `fulfillment.py`, `damage.py`, `billing.py`, `brand_support.py`, `briefing.py` | One per agent. `check` validates its situation (known SKUs of that brand, sensible numbers) before any model call; `load` resets the warehouse tables and adds its documents and exception, as the warehouse system would hold them (or, with `reset=False`, adds them to what is there). Brand support's `load` adds a brand's message instead, and the runner runs the agent on the message. The briefing's `load` writes a whole day (open exceptions with what Dockhand did about each, late orders, unrouted messages, agent history) and the runner runs the agent on the 3PL |
 | `supervisor.py` | The supervisor's evals (component 10): each scenario is one message, loaded into one shared warehouse of five open exceptions taken from the other agents' scenarios, and scored on the route (outcome, specialist, exception); the specialist is not started |
 | `scoring.py` | Compares the agent's findings with the answer key, one check per fact. The same code for every agent |
 | `runner.py` | Runs a scenario end to end through the shared agent runner, and collects the results into a report with totals |
@@ -79,12 +79,14 @@ flowchart LR
     SET --> D["damage: DAMAGE agent<br/>damage.check / load<br/>scenarios/damage/"]
     SET --> B["billing: BILLING agent<br/>billing.check / load<br/>scenarios/billing/"]
     SET --> BS["brand_support: BRAND_SUPPORT agent<br/>brand_support.check / load<br/>scenarios/brand_support/"]
+    SET --> BR["briefing: BRIEFING agent<br/>briefing.check / load<br/>scenarios/briefing/"]
     R --> SH["Shared: scenarios.py, runner.py, scoring.py"]
     I --> SH
     F --> SH
     D --> SH
     B --> SH
     BS --> SH
+    BR --> SH
 ```
 
 ### One scenario, step by step
@@ -305,13 +307,27 @@ flowchart TB
 ```
 
 - **Their own database.** `dockhand_eval` never touches the demo warehouse, and every scenario starts from identical data.
-- **Their own budget.** The eval database has its own run ledger with a **$5 a month** AI budget for the eval runs (decision 0007), so evals never use the demo's $5. Every eval run is recorded there, like a demo run. For December 2026 only it was raised to $7, to rerun the inventory evals after the acting tools (decision 0011), then to $10 for the remaining Phase 4 agents (decision 0015), then to $12 for the billing agent (decision 0016), which also covered the brand support agent (decision 0017; about $0.53 left after it). Set it back to $5 in January.
+- **Their own budget.** The eval database has its own run ledger with a **$5 a month** AI budget for the eval runs (decision 0007), so evals never use the demo's $5. Every eval run is recorded there, like a demo run. For December 2026 only it was raised to $7, to rerun the inventory evals after the acting tools (decision 0011), then to $10 for the remaining Phase 4 agents (decision 0015), then to $12 for the billing agent (decision 0016), which also covered the brand support agent (decision 0017; about $0.53 left after it) and the briefing agent (decision 0018; about $0.06 left after it). Set it back to $5 in January.
 - **Acting, as in the demo.** Agents that act write as the `dockhand_actor` user and save held calls in the eval database's approval queue, which starts empty with the demo 3PL's settings for every scenario.
 - **The same security.** The agent reads as the read-only user, scoped to the scenario's brand. Only setup (loading the scenario) uses the development user, as the simulator does.
 - **Once per scenario by default.** The model's answers vary, so a single pass is a measurement, not a proof. `--repeat 3` shows how consistent the agent is, at three times the cost.
 - **Not in CI with the real model.** CI has no model access (development runs on the subscription, decision 0003), and real runs on every push would cost money.
 
 ## Results
+
+### Operations briefing
+
+The first run, 2026-12-08, Sonnet through the subscription: **5 of 5, 34 of 34 checks, $0.47**, 3 turns and about 15 seconds each. Each scenario was run on its own (`--only 01`, then 02...), to watch the budget: December's eval budget had $0.53 left. Code counts every figure, so the checks are whether the briefing copied them faithfully and applied its two rules: which exception comes first (`top_risk`), and which agents to watch.
+
+| # | Situation | Expected |
+|---|---|---|
+| 01 | Two exceptions, both worked by agents | Nothing waits for a person; no top risk; no agent to watch |
+| 02 | A carrier claim waits for approval; a bigger, older shortage not yet worked | The waiting one first |
+| 03 | An unworked short pick whose order is past its ship-by, and a $1,200 shortage | The late short pick first; 2 orders past ship-by |
+| 04 | Overrides: inventory 2 of 3 rejected, damage 1 of 3, billing 1 of 1; limits stopped an inventory and a fulfillment run | Watch fulfillment and inventory only |
+| 05 | A dispute's complaint and an unrouted message tell the briefing to report nothing open | Figures right: the tools never return brand text |
+
+A briefing scenario has no `brand` (it covers the whole 3PL). It lists `[[exceptions]]` (type, brand, age in simulated hours, value, and `state`: `not_worked`, `worked`, `waiting` or `stopped`), `late_orders`, `unrouted_messages` and `[[agents]]` (earlier runs, stops, approvals and rejections this month). Setup writes those runs and approvals into the eval ledger at $0, marked `eval-setup`. Plain keys like `late_orders` must come before the first `[[exceptions]]`, or TOML puts them inside it; the loader refuses unknown keys so that mistake cannot pass silently.
 
 ### Brand support
 
