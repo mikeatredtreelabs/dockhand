@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 import psycopg
 import pytest
 
+from dockhand.accounts.store import add_user, reset_accounts
 from dockhand.approvals.demo import DEMO_SETTINGS
 from dockhand.approvals.store import ApprovalQueue, reset_approvals
 from dockhand.harness.budgets import RunLimits
@@ -51,6 +52,26 @@ TEST_ACTOR_DATABASE_URL = os.environ.get(
 TEST_RECORDER_DATABASE_URL = os.environ.get(
     "TEST_RECORDER_DATABASE_URL",
     "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand_test",
+)
+TEST_AUTH_DATABASE_URL = os.environ.get(
+    "TEST_AUTH_DATABASE_URL",
+    "postgresql://dockhand_auth:dockhand_auth@localhost:5433/dockhand_test",
+)
+TEST_WEB_DATABASE_URL = os.environ.get(
+    "TEST_WEB_DATABASE_URL",
+    "postgresql://dockhand_web:dockhand_web@localhost:5433/dockhand_test",
+)
+TEST_APPROVER_DATABASE_URL = os.environ.get(
+    "TEST_APPROVER_DATABASE_URL",
+    "postgresql://dockhand_approver:dockhand_approver@localhost:5433/dockhand_test",
+)
+TEST_PORTAL_DATABASE_URL = os.environ.get(
+    "TEST_PORTAL_DATABASE_URL",
+    "postgresql://dockhand_portal:dockhand_portal@localhost:5433/dockhand_test",
+)
+TEST_TENANT_ADMIN_DATABASE_URL = os.environ.get(
+    "TEST_TENANT_ADMIN_DATABASE_URL",
+    "postgresql://dockhand_admin:dockhand_admin@localhost:5433/dockhand_test",
 )
 START_TIME = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
 
@@ -162,3 +183,44 @@ def approvals(warehouse_conn):
     reset_approvals(warehouse_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
     with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
         yield ApprovalQueue(conn)
+
+
+# The password every test user gets (test database only)
+TEST_PASSWORD = "correct horse battery"  # noqa: S105 - test database only, not a secret
+
+# (email, name, 3PL, role, brand) for the account and web tests
+TEST_USERS = (
+    ("admin@redclay.example", "Rosa", catalog.THREEPL_ID, "admin", None),
+    ("viewer@redclay.example", "Victor", catalog.THREEPL_ID, "viewer", None),
+    ("supervisor@redclay.example", "Sam", catalog.THREEPL_ID, "supervisor", None),
+    ("accounts@redclay.example", "Ava", catalog.THREEPL_ID, "account_manager", None),
+    ("kettle@brands.example", "Kettle team", catalog.THREEPL_ID, "brand_user", "kettle-ridge"),
+    ("switch@brands.example", "Switch team", catalog.THREEPL_ID, "brand_user", "switchgrass"),
+    ("tide@brands.example", "Tide team", catalog.OTHER_THREEPL_ID, "brand_user", "tidewater"),
+    ("admin@harborpoint.example", "Hana", catalog.OTHER_THREEPL_ID, "admin", None),
+)
+
+
+@pytest.fixture
+def accounts(warehouse_conn):
+    """Fresh accounts with TEST_USERS added, next to a freshly reset warehouse. Yields the
+    development connection (for setup and for checking rows in the tests)."""
+    reset_accounts(warehouse_conn)
+    for email, name, threepl, role, brand in TEST_USERS:
+        add_user(
+            warehouse_conn,
+            email=email,
+            name=name,
+            password=TEST_PASSWORD,
+            threepl_id=threepl,
+            role=role,
+            brand_id=brand,
+        )
+    yield warehouse_conn
+
+
+@pytest.fixture
+def auth_conn(accounts):
+    """The login desk's connection (dockhand_auth) to the test database."""
+    with psycopg.connect(TEST_AUTH_DATABASE_URL, autocommit=True) as conn:
+        yield conn

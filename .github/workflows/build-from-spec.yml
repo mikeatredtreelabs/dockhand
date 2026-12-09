@@ -57,6 +57,11 @@ jobs:
       TEST_AGENT_DATABASE_URL: postgresql://dockhand_agent:dockhand_agent@localhost:5432/dockhand_test
       TEST_ACTOR_DATABASE_URL: postgresql://dockhand_actor:dockhand_actor@localhost:5432/dockhand_test
       TEST_RECORDER_DATABASE_URL: postgresql://dockhand_recorder:dockhand_recorder@localhost:5432/dockhand_test
+      TEST_AUTH_DATABASE_URL: postgresql://dockhand_auth:dockhand_auth@localhost:5432/dockhand_test
+      TEST_WEB_DATABASE_URL: postgresql://dockhand_web:dockhand_web@localhost:5432/dockhand_test
+      TEST_APPROVER_DATABASE_URL: postgresql://dockhand_approver:dockhand_approver@localhost:5432/dockhand_test
+      TEST_PORTAL_DATABASE_URL: postgresql://dockhand_portal:dockhand_portal@localhost:5432/dockhand_test
+      TEST_TENANT_ADMIN_DATABASE_URL: postgresql://dockhand_admin:dockhand_admin@localhost:5432/dockhand_test
 
     steps:
       - uses: actions/checkout@v4

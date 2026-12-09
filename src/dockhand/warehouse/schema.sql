@@ -22,7 +22,9 @@ CREATE TABLE threepls (
 
 -- A brand that stores goods with the 3PL. A sub-tenant in Dockhand terms.
 CREATE TABLE brands (
-    id                     TEXT PRIMARY KEY,
+    -- Lowercase letters, digits and dashes only, so an id can never be '*', which the web's
+    -- tenant wall uses to mean "every brand of the 3PL" (row-level security, below)
+    id                     TEXT PRIMARY KEY CHECK (id ~ '^[a-z0-9-]+$'),
     threepl_id             TEXT NOT NULL REFERENCES threepls (id),
     name                   TEXT NOT NULL,
     -- Shortages at or below this percentage of the ASN quantity are accepted without
@@ -359,8 +361,15 @@ CREATE TABLE messages (
     brand_id       TEXT REFERENCES brands (id),
     sender         TEXT NOT NULL CHECK (sender IN ('floor_staff', 'brand')),
     body           TEXT NOT NULL,
-    received_at    TIMESTAMPTZ NOT NULL,
-    CHECK (sender = 'floor_staff' OR brand_id IS NOT NULL)
+    received_at    TIMESTAMPTZ NOT NULL,  -- simulated time
+    -- Where it came from: the simulator's inbox (emails and floor notes), or a brand user's
+    -- question in the brand portal (decision 0022), with who asked and when (real time,
+    -- for the portal's daily limit)
+    source         TEXT NOT NULL DEFAULT 'simulator' CHECK (source IN ('simulator', 'portal')),
+    asked_by       TEXT,
+    asked_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (sender = 'floor_staff' OR brand_id IS NOT NULL),
+    CHECK (source = 'simulator' OR (sender = 'brand' AND asked_by IS NOT NULL))
 );
 
 -- The simulator's clock. One row. Simulated time moves one hour per step, so a restarted
@@ -451,3 +460,127 @@ GRANT USAGE ON SEQUENCE credit_number_seq TO dockhand_actor;
 -- a brand's message, of the run's brand, before adding a row to Dockhand's own tables
 -- (messages/schema.sql)
 GRANT SELECT ON messages TO dockhand_actor;
+
+-- Tenant walls for the web app (Phase 5, decision 0019).
+--
+-- The web app's data queries log in as dockhand_web. Before each request's queries, the app
+-- sets two values for that transaction only, from the signed-in user's session (never from
+-- the request): dockhand.threepl_id, and dockhand.brand_id, which is the user's brand or
+-- '*' for the 3PL's own staff. Row-level security then hides every row that is not that
+-- 3PL's, and for a brand user every row that is not that brand's, even if a query forgets
+-- to filter. A missing value matches nothing, so a request that never set its scope sees no
+-- rows at all.
+--
+-- The agents' users keep seeing every row (policy harness_scoped): the harness gives each
+-- run its 3PL and brand, and every tool filters by them. Giving agent connections their own
+-- wall is a later step. The development user owns the tables, so it is not affected.
+-- The web user and the function the policies call are in tenancy.sql, created before
+-- this file runs.
+
+ALTER TABLE threepls ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON threepls TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON threepls FOR SELECT TO dockhand_web
+    USING (id = current_setting('dockhand.threepl_id', true));
+
+ALTER TABLE brands ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON brands TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON brands FOR SELECT TO dockhand_web
+    USING (tenancy.web_can_see(threepl_id, id));
+
+-- Every table with threepl_id and brand_id gets the same two policies. The list is written
+-- out so that a new table is walled on purpose; a test checks that none is missed.
+DO $$
+DECLARE
+    walled TEXT;
+BEGIN
+    FOREACH walled IN ARRAY ARRAY[
+        'products', 'inventory', 'asns', 'receipts', 'orders', 'damage_reports',
+        'rate_cards', 'storage_snapshots', 'invoices', 'cycle_counts', 'exceptions',
+        'adjustments', 'recount_requests', 'damaged_goods', 'carrier_claims', 'credits',
+        'messages'
+    ]
+    LOOP
+        EXECUTE format('ALTER TABLE warehouse.%I ENABLE ROW LEVEL SECURITY', walled);
+        EXECUTE format(
+            'CREATE POLICY harness_scoped ON warehouse.%I TO dockhand_agent, dockhand_actor '
+            'USING (true) WITH CHECK (true)', walled);
+        EXECUTE format(
+            'CREATE POLICY web_tenant_wall ON warehouse.%I FOR SELECT TO dockhand_web '
+            'USING (tenancy.web_can_see(threepl_id, brand_id))', walled);
+    END LOOP;
+END
+$$;
+
+-- What the web app may read so far: read only, and only the tables step 1 shows. Each
+-- later step grants what its pages need. Line tables (asn_lines, order_lines...) have no
+-- 3PL column of their own and get their wall when a page needs them.
+GRANT USAGE ON SCHEMA warehouse TO dockhand_web;
+GRANT SELECT ON threepls, brands, products, inventory, exceptions TO dockhand_web;
+-- The simulated time and when the warehouse was last reset: no tenant's data, so no wall.
+-- The console counts only Dockhand records from after the reset (decision 0018).
+GRANT SELECT ON simulator_clock TO dockhand_web;
+
+-- The brand portal (Phase 5 step 3a, decision 0022): a brand's own orders and invoices.
+--
+-- Orders are granted column by column without the customer's name (ship_to_name), the same
+-- rule the agents follow. Credits without the agent's reason or the approval: the portal
+-- shows how much was credited on which line. The two line tables have no 3PL or brand
+-- column, so their wall goes through the row they belong to: a line is visible when its
+-- order or invoice is, and that row's own wall decides.
+GRANT SELECT (order_number, threepl_id, brand_id, ship_to_city, created_at, ship_by, status,
+              shipped_at, carrier, tracking_number, delivered_at) ON orders TO dockhand_web;
+GRANT SELECT ON order_lines, invoices, invoice_lines TO dockhand_web;
+GRANT SELECT (credit_number, threepl_id, brand_id, invoice_number, line_no, amount_cents,
+              created_at) ON credits TO dockhand_web;
+
+ALTER TABLE order_lines ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON order_lines TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON order_lines FOR SELECT TO dockhand_web
+    USING (EXISTS (SELECT FROM orders o WHERE o.order_number = order_lines.order_number));
+
+ALTER TABLE invoice_lines ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON invoice_lines TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON invoice_lines FOR SELECT TO dockhand_web
+    USING (EXISTS (SELECT FROM invoices i WHERE i.invoice_number = invoice_lines.invoice_number));
+
+-- Questions from the brand portal (Phase 5 step 3b, decision 0022).
+--
+-- A brand user's question is a message like the brand emails the simulator writes, so the
+-- supervisor and brand support work it the same way. The portal adds it as
+-- dockhand_portal, which can add a message and nothing else: only for the signed-in brand
+-- (never as staff, never for another brand), only as a portal question, 1 to 1,000
+-- characters, and at most 10 per brand in a day. The API also allows at most 3 waiting for
+-- an answer (api/portal.py); the daily limit here is the backstop on cost. asked_at is
+-- not granted, so its default, the database's own time, cannot be faked.
+GRANT USAGE ON SCHEMA warehouse TO dockhand_portal;
+GRANT SELECT (id, sim_time) ON simulator_clock TO dockhand_portal;
+GRANT SELECT (message_number, threepl_id, brand_id, source, asked_at) ON messages
+    TO dockhand_portal;
+GRANT INSERT (threepl_id, brand_id, sender, body, received_at, source, asked_by) ON messages
+    TO dockhand_portal;
+GRANT USAGE ON SEQUENCE message_number_seq TO dockhand_portal;
+
+CREATE POLICY portal_reads_own ON messages FOR SELECT TO dockhand_portal
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+CREATE POLICY ask_own_brand ON messages FOR INSERT TO dockhand_portal
+    WITH CHECK (
+        sender = 'brand' AND source = 'portal'
+        AND brand_id = current_setting('dockhand.brand_id', true)
+        AND tenancy.web_can_see(threepl_id, brand_id)
+        AND length(body) BETWEEN 1 AND 1000
+        AND (SELECT count(*) FROM messages asked
+             WHERE asked.threepl_id = messages.threepl_id
+               AND asked.brand_id = messages.brand_id
+               AND asked.source = 'portal'
+               AND asked.asked_at > now() - interval '1 day') < 10
+    );
+
+-- The portal shows a brand its own messages, emails and portal questions alike
+GRANT SELECT ON messages TO dockhand_web;
+
+-- Tenant admin (Phase 5 step 4, decision 0023): the admin desk lists its own 3PL's brands,
+-- to give a brand user a brand. The users table's policies check the same thing.
+GRANT USAGE ON SCHEMA warehouse TO dockhand_admin;
+GRANT SELECT (id, threepl_id, name) ON brands TO dockhand_admin;
+CREATE POLICY admin_reads_brands ON brands FOR SELECT TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true));

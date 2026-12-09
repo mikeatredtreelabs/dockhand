@@ -7,7 +7,7 @@ New here? Start with [`architecture.md`](architecture.md), a tour of everything 
 | [`architecture.md`](architecture.md) | The map: every part, how they connect, the data, Docker, and the safety nets |
 | [`harness/`](harness/README.md) | One doc per harness component, numbered 01 to 10 |
 | [`agents/`](agents/) | One doc per agent: its instructions, tools and demo runs ([`receiving.md`](agents/receiving.md), [`inventory.md`](agents/inventory.md), [`fulfillment.md`](agents/fulfillment.md), [`supervisor.md`](agents/supervisor.md), [`damage.md`](agents/damage.md), [`billing.md`](agents/billing.md), [`brand-support.md`](agents/brand-support.md), [`briefing.md`](agents/briefing.md)) |
-| [`product/`](product/) | The product brief and one doc per major product area (warehouse simulator, console, portal, tenancy) |
+| [`product/`](product/) | The product brief and one doc per major product area ([warehouse simulator](product/warehouse-simulator.md), [accounts and tenancy](product/accounts-and-tenancy.md), [operations console](product/operations-console.md); portal to come) |
 | [`decisions/`](decisions/) | Short numbered records of significant decisions and why they were made |
 | [`software-factory.md`](software-factory.md) | The spec-to-pull-request workflow: specs as issues, Claude Code builds, CI checks, owner merges |
 | [`security.md`](security.md) | The security model: threats, layers of defense and the status of each |

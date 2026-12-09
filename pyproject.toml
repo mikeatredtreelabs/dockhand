@@ -5,6 +5,7 @@ description = "AI agents that resolve warehouse exceptions for 3PLs, on an agent
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "argon2-cffi>=25.1.0",
     "fastapi",
     "fastembed>=0.9.1",
     "psycopg[binary]>=3.3.9",

@@ -18,7 +18,12 @@ flowchart LR
     subgraph local["Your computer"]
         sim["Warehouse simulator<br/>python -m dockhand.warehouse"]
         status["--status command<br/>read-only summary"]
-        api["FastAPI app<br/>GET /health only"]
+        web["Operations console<br/>Next.js, web/"]
+        api["FastAPI app<br/>sign-in, roles, scoped data"]
+        worker["Worker<br/>carries out decisions"]
+        web -- "/api" --> api
+        api -- "reads, behind the walls" --> db
+        worker -- "runs approved calls, resumes runs" --> db
         db[("PostgreSQL in Docker<br/>port 5433<br/>schema: warehouse")]
         future["harness/ tools/ agents/<br/>receiving agent (Phase 1)"]
         sim -- writes --> db
@@ -42,7 +47,7 @@ flowchart LR
 |---|---|
 | Warehouse simulator | Makes believable, repeatable problems, because a real 3PL's system is not available |
 | PostgreSQL in Docker | Stores the warehouse data; Docker gives everyone, and CI, the identical database |
-| FastAPI app | A web server with a health check; the API grows from here in later phases |
+| FastAPI app | The web API: sign-in, sessions and roles, and warehouse data behind row-level security (see [product/accounts-and-tenancy.md](product/accounts-and-tenancy.md)) |
 | CI and branch protection | Every change is checked before it reaches `main`, whoever wrote it |
 | Software factory | Small specs are built by Claude Code and arrive as ordinary pull requests |
 
@@ -53,7 +58,7 @@ The warehouse folder, `src/dockhand/warehouse/`, holds almost all of the real co
 | File | What it does |
 |---|---|
 | `schema.sql` | Creates the warehouse tables. Every reset deletes and rebuilds them. |
-| `catalog.py` | The invented cast: one 3PL (Red Clay Fulfillment), three brands, twelve products, customers. Data only. |
+| `catalog.py` | The invented cast: Red Clay Fulfillment with three brands and twelve products, customers, and a quiet second 3PL (Harbor Point Logistics) for the tenant walls. Data only. |
 | `db.py` | `connect()` opens a connection; `reset_warehouse()` rebuilds the tables and loads the catalog. |
 | `matching.py` | `find_shortages()` compares what the ASN promised with what was counted. No database, so it is easy to test. |
 | `simulator.py` | The engine. `step()` is one simulated hour. |
@@ -64,7 +69,11 @@ Everything else:
 
 | File | What it does |
 |---|---|
-| `src/dockhand/api/main.py` | FastAPI app with one endpoint, `/health` |
+| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) audit trail, dashboard and briefings (`insights.py`), the brand portal's stock, orders, invoices and questions (`portal.py`), and tenant admin's users, agent settings and change log (`admin.py`) |
+| `src/dockhand/accounts/` | Users, roles (`roles.py`, including who may decide which held tool), argon2id passwords and sessions, and tenant admin (`admin.py`: adding and changing users, the change log; `agent_settings.py`: the agents' actions, approval limit and AI budget), in the `accounts` schema |
+| `src/dockhand/tenancy.sql` | The function every tenant wall calls, and the web's database users, in a schema no reset drops |
+| `src/dockhand/worker/` | Carries out what people ask for in the console and the portal: runs approved calls, carries on paused runs, writes requested briefings, routes portal questions |
+| `web/` | The operations console (with the Admin page), the brand portal (`app/portal/`) and `/change-password`: Next.js with Tailwind CSS (see [product/operations-console.md](product/operations-console.md) and [product/brand-portal.md](product/brand-portal.md) and [product/tenant-admin.md](product/tenant-admin.md)) |
 | `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py`, `permissions.py`, `events.py`, `state.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
 | `src/dockhand/evals/` | Evals: scenario files (situation plus answer key), loading them into the `dockhand_eval` database, scoring the agent's structured findings, and the report (see [evals.md](evals.md)) |
 | `policies/` | The permission policy: every tool's tier and the reason for it, checked by the harness before each tool call (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
@@ -124,7 +133,7 @@ flowchart LR
     inv -. "agent acts" .-> credits["credits"]
 ```
 
-- **Every row says whose it is.** Rows carry `threepl_id`, and brand-owned rows carry `brand_id`, so row-level security (the database itself hiding other tenants' rows) can be added in Phase 5 without reshaping tables.
+- **Every row says whose it is.** Rows carry `threepl_id`, and brand-owned rows carry `brand_id`, so row-level security (the database itself hiding other tenants' rows) was added in Phase 5 without reshaping tables (decision 0019).
 - **Messages are free text.** Notes from floor staff and emails from brands, in plain words that never quote an exception number. The supervisor routes them (see [harness/10-sub-agents.md](harness/10-sub-agents.md)). A brand's message always carries its brand. A brand's question about no open exception goes to the brand support agent, whose approved replies are kept in `dockhand.brand_replies`, the brand's outbox.
 - **Money is whole cents.** $6.50 is stored as `650`, because whole numbers are exact and decimal fractions in floating point are not.
 - **Its own schema.** The tables live in a schema (a named group of tables inside the database) called `warehouse`, because they stand in for the customer's system and are kept apart from Dockhand's own tables.

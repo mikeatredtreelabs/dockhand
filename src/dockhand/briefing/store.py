@@ -19,6 +19,7 @@ from dockhand.agents.briefing import BRIEFING, TOOL_NAMES
 from dockhand.agents.common import run_warehouse_agent
 from dockhand.harness.loop import Model, RunResult, ToolResult
 from dockhand.runs.ledger import RunLedger
+from dockhand.tenancy import ensure_tenancy
 from dockhand.warehouse.db import AgentConnection
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
@@ -28,6 +29,7 @@ def reset_briefings(conn: psycopg.Connection) -> None:
     """Drop and recreate the briefings table. Setup, so it runs as the development user.
     Needs the dockhand schema (the run ledger's reset)."""
     with conn.transaction():
+        ensure_tenancy(conn)
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
 
 

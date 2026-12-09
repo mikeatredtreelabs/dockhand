@@ -77,11 +77,22 @@ uv run python -m dockhand.evals damage          # 7 damage scenarios (about $1)
 uv run python -m dockhand.evals billing         # 7 billing scenarios (about $1.15)
 ```
 
+The web API (Phase 5) needs `.env`: copy `.env.example` and choose a `DEMO_USER_PASSWORD` (12+ characters).
+
 ```bash
-uv run uvicorn dockhand.api.main:app --reload
+uv run --env-file .env python -m dockhand.accounts --reset   # demo users for both demo 3PLs
+uv run --env-file .env uvicorn dockhand.api.main:app --reload
 ```
 
-Then open http://localhost:8000/health.
+The operations console (Phase 5) runs as three programs:
+
+```bash
+uv run --env-file .env uvicorn dockhand.api.main:app --reload   # the API, port 8000
+uv run --env-file .env python -m dockhand.worker                # carries out decisions, briefings and portal questions
+cd web && npm install && npm run dev                            # http://localhost:3000
+```
+
+Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`). Admins (`admin@redclay.example`) also have the Admin page, for users, roles and the agents' settings (`docs/product/tenant-admin.md`).
 
 ## Repository layout
 
@@ -93,8 +104,10 @@ Then open http://localhost:8000/health.
 | `src/dockhand/runs/` | Each 3PL's AI budget and the ledger of every agent run's cost |
 | `src/dockhand/knowledge/` | The knowledge base: procedures and brand rules, searched by meaning |
 | `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
-| `src/dockhand/api/` | The FastAPI backend |
-| `web/` | The Next.js frontend (Phase 5) |
+| `src/dockhand/accounts/` | Users, roles, passwords and sessions for the web app |
+| `src/dockhand/api/` | The FastAPI backend: sign-in, and data behind the tenant walls |
+| `src/dockhand/worker/` | Carries out decisions and briefing requests made in the console |
+| `web/` | The Next.js frontend: the operations console and the brand portal (Phase 5) |
 | `tests/` | Tests, run in CI on every push |
 | `docs/` | How everything works; start at `docs/README.md` |
 
