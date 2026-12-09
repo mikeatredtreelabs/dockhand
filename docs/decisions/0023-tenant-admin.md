@@ -25,9 +25,24 @@ Made while building 4a, without needing a decision:
 - **An append-only change log,** `accounts.admin_changes` (ADM- numbers), written in the same transaction as each change, with values as words and never a password. Step 4b logs settings changes in it too.
 - **An email has one login across Dockhand.** A clash answers 409, which tells an admin the address is used somewhere; no other data.
 
+Decided for 4b:
+
+| Question | Options | Choice |
+|---|---|---|
+| Highest approval limit | $1,000; $500; no cap | **$1,000.** Anything bigger always needs a person |
+| A monthly budget below this month's spending | Allow it; refuse it | **Allow it,** with a warning: new runs stop before calling the model until next month |
+
+Made while building 4b, without needing a decision:
+
+- **Four switchable actions:** request a recount, adjust stock, record damage, escalate. Off means a person approves each request (the permission hook's existing rule). The supervisor's routing tools are not switchable: holding a routing step would stall every message.
+- **Caps as CHECK constraints** on `ai_budgets` (month at most $25, run at most $1 and 10 turns) and `action_limits` (at most $1,000), so every connection is held to them.
+- **The admin desk** reads and changes only its own 3PL's settings: the four actions (named in the policy, matched by a test to the code's list), the `auto_adjust_limit`, and three budget columns. The recorder keeps reading every 3PL's settings for the harness.
+- **Settings changes go into the same change log** as user changes.
+
 ## Consequences
 
 - Admins add and manage their users without the developer. The command line (`python -m dockhand.accounts add`) still works, for setup.
-- Every user change is recorded, by whom and when.
+- Every user and settings change is recorded, by whom and when.
+- A 3PL tunes its own agents without the developer, and can never set a budget or limit above the caps.
 - An admin passes the temporary password on by hand. An invitation email can replace it when Dockhand sends email.
 - Not yet: deleting a user for good, password reset by email, two-factor sign-in.

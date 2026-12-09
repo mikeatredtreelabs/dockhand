@@ -22,7 +22,8 @@ CREATE TABLE dockhand.action_settings (
 CREATE TABLE dockhand.action_limits (
     threepl_id  TEXT NOT NULL,
     name        TEXT NOT NULL,
-    limit_cents INTEGER NOT NULL CHECK (limit_cents >= 0),
+    -- At most $1,000: anything bigger always needs a person (decision 0023)
+    limit_cents INTEGER NOT NULL CHECK (limit_cents BETWEEN 0 AND 100000),
     PRIMARY KEY (threepl_id, name)
 );
 
@@ -124,3 +125,33 @@ GRANT SELECT ON dockhand.approval_requests, dockhand.approval_decisions
     TO dockhand_approver;
 GRANT INSERT (approval_number, decision, decided_by, note)
     ON dockhand.approval_decisions TO dockhand_approver;
+
+-- Tenant admin (Phase 5 step 4b, decision 0023). The admin desk switches its own 3PL's
+-- four warehouse and brand actions on or off and sets its approval limit. It cannot touch
+-- the supervisor's routing tools (holding a routing step for a person would stall every
+-- message), another 3PL's settings, or any approval. The list of actions here matches
+-- ADJUSTABLE_ACTIONS in accounts/agent_settings.py (a test checks). The harness's recorder
+-- keeps reading every 3PL's settings.
+ALTER TABLE dockhand.action_settings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.action_settings FOR SELECT TO dockhand_recorder
+    USING (true);
+CREATE POLICY admin_own_actions ON dockhand.action_settings TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true))
+    WITH CHECK (
+        threepl_id = current_setting('dockhand.threepl_id', true)
+        AND tool IN ('request_recount', 'create_adjustment', 'record_damage', 'escalate')
+    );
+ALTER TABLE dockhand.action_limits ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.action_limits FOR SELECT TO dockhand_recorder
+    USING (true);
+CREATE POLICY admin_own_limit ON dockhand.action_limits TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true))
+    WITH CHECK (
+        threepl_id = current_setting('dockhand.threepl_id', true)
+        AND name = 'auto_adjust_limit'
+    );
+GRANT USAGE ON SCHEMA dockhand TO dockhand_admin;
+GRANT SELECT, INSERT (threepl_id, tool, enabled), UPDATE (enabled)
+    ON dockhand.action_settings TO dockhand_admin;
+GRANT SELECT, INSERT (threepl_id, name, limit_cents), UPDATE (limit_cents)
+    ON dockhand.action_limits TO dockhand_admin;

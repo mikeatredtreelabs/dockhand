@@ -12,7 +12,13 @@ Each 3PL's admins run their own logins from the console's **Admin** page, withou
 
 An admin can't change their own login, so a 3PL always keeps at least one admin. Anyone signed in can change their own password at `/change-password`.
 
-This is Phase 5 step 4a (decision 0023). Step 4b adds the agents' settings to the same page: which actions are on, the approval limit and the monthly AI budget.
+The same page holds the **agent settings** (step 4b):
+
+- **Actions agents take on their own:** request a recount, adjust stock, record damaged goods, escalate to a person. Each is on or off. Off doesn't forbid the action: every request for it waits for a person's approval.
+- **Approval limit:** a stock adjustment or damage record worth more than this waits for a person. At most $1,000 ($200 for the demo).
+- **AI budget:** the month's dollars (at most $25), and the most one run may cost (at most $1) and how many turns it may take (at most 10).
+
+Phase 5 step 4 (decision 0023): 4a users, 4b agent settings.
 
 ## How it works
 
@@ -74,6 +80,29 @@ flowchart LR
     DESK -. "cannot read" .-> H["password hashes, sessions"]
 ```
 
+### Agent settings
+
+These are the business's numbers for the harness (component 7 and component 5). The harness reads them at the start of every run and never decides them; the page is where the business sets them.
+
+```mermaid
+flowchart LR
+    PAGE["Admin page<br/>agent settings"] --> API["PATCH /api/admin/agent-settings<br/>manage_tenant"]
+    API --> DESK["dockhand_admin"]
+    DESK -->|"4 actions only"| AS["dockhand.action_settings"]
+    DESK -->|"auto_adjust_limit only<br/>≤ $1,000"| AL["dockhand.action_limits"]
+    DESK -->|"month ≤ $25, run ≤ $1,<br/>≤ 10 turns"| B["dockhand.ai_budgets"]
+    DESK -->|"same transaction"| LOG["accounts.admin_changes"]
+    AS & AL --> HOOK["permission hook<br/>(each run)"]
+    B --> BUD["budget checks<br/>(each run)"]
+```
+
+1. The page shows the current settings and the caps. Switching an action saves at once; the four numbers save together.
+2. The API checks the values and gives a clear message (`422`) for one out of range. Only values that changed are written, each with a change-log row in the same transaction.
+3. The database checks again. The caps are CHECK constraints on the tables, so they hold for every connection, setup included. The admin desk's policies limit it to its own 3PL, to the four actions (it can't switch the supervisor's routing tools, since holding a routing step for a person would stall every message) and to the `auto_adjust_limit`. It can change only the monthly budget, the run's dollars and the run's turns: not the token, time or resume limits.
+4. The next run reads the new numbers. A run already going keeps the numbers it started with.
+
+Lowering the monthly budget below what's already spent is allowed. The page warns first: new runs then stop before calling the model until next month. A 3PL with no AI budget (the quiet demo 3PL) has no agents running; its admin sees "not set up".
+
 ### API
 
 | Endpoint | Returns |
@@ -82,7 +111,9 @@ flowchart LR
 | `POST /api/admin/users` | The new user and their temporary password; `409` if the email has a login, `422` for a wrong role or brand |
 | `PATCH /api/admin/users/{USR-...}` | `role` with `brand_id`, and/or `disabled`; `422` for your own login, `404` for a user not in your 3PL |
 | `POST /api/admin/users/{USR-...}/temporary-password` | The user and their new temporary password |
-| `GET /api/admin/changes` | The newest 100 changes |
+| `GET /api/admin/changes` | The newest 100 changes, of users and settings |
+| `GET /api/admin/agent-settings` | The four actions, the approval limit, the budget and the caps; `null` if agents aren't set up |
+| `PATCH /api/admin/agent-settings` | Any of `actions` (`{tool: true/false}`), `approval_limit_cents`, `monthly_usd`, `run_max_usd`, `run_max_turns`; `422` over a cap or for another action |
 | `POST /api/auth/change-password` | Anyone signed in: `current_password`, `new_password`; a new session cookie |
 
 All need `manage_tenant`, except changing your own password.
@@ -93,8 +124,11 @@ All need `manage_tenant`, except changing your own password.
 - **No self-changes.** The simplest rule that guarantees a 3PL never loses its last admin. A second admin can change the first.
 - **An email has one login across all of Dockhand,** because sign-in is by email alone. So adding an email that another 3PL already uses answers "that email already has a login", which tells an admin that the address is a Dockhand user somewhere. That reveals no data and no tenant, and is the usual tradeoff for email sign-in.
 - **The log records values as words** ("viewer", "on", "off"), not as foreign keys, so it stays readable after a user or brand changes, and it never holds a password.
+- **Off means "ask a person", not "never".** That is how the permission hook already treats an action a 3PL hasn't switched on, so a 3PL that turns everything off still gets every proposal, just with approval each time.
+- **Caps as CHECK constraints, not just in the API.** They are simple to read in the schema and hold whatever connects. The eval and test budgets fit inside them.
+- **Only three budget numbers are editable.** Tokens, time and resume limits are technical, and the dollar and turn limits already cap what a run can do.
 - **Not yet:** removing a user for good (turning the login off keeps the history linked), password reset by email, and two-factor sign-in.
 
 ## In short
 
-A 3PL's admins add, change and turn off their own users on the Admin page. A new user gets a temporary password, shown once, which they must replace before they can do anything else. Changing a password signs out every other browser. The admin desk is a separate database user that PostgreSQL limits to its own 3PL and to other people's logins, and every change goes into an append-only log in the same transaction.
+A 3PL's admins add, change and turn off their own users on the Admin page, and set what their agents may do on their own, the approval limit and the AI budget, all within caps the database enforces. A new user gets a temporary password, shown once, which they must replace before they can do anything else. Changing a password signs out every other browser. The admin desk is a separate database user that PostgreSQL limits to its own 3PL and to other people's logins, and every change goes into an append-only log in the same transaction.

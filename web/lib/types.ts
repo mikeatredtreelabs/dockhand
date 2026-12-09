@@ -275,3 +275,16 @@ export type AdminChange = {
   new_value: string | null;
   changed_at: string;
 };
+
+// Decimals arrive as strings (exact cents); the page shows them as typed
+export type AgentSettings = {
+  actions: Record<string, boolean>;
+  approval_limit_cents: number | null;
+  monthly_usd: string;
+  run_max_usd: string;
+  run_max_turns: number;
+  max_approval_limit_cents: number;
+  max_monthly_usd: string;
+  max_run_usd: string;
+  max_run_turns: number;
+};

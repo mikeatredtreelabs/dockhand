@@ -69,8 +69,8 @@ Everything else:
 
 | File | What it does |
 |---|---|
-| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) audit trail, dashboard and briefings (`insights.py`), the brand portal's stock, orders, invoices and questions (`portal.py`), and tenant admin's users and change log (`admin.py`) |
-| `src/dockhand/accounts/` | Users, roles (`roles.py`, including who may decide which held tool), argon2id passwords and sessions, and tenant admin (`admin.py`: adding and changing users, the change log), in the `accounts` schema |
+| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) audit trail, dashboard and briefings (`insights.py`), the brand portal's stock, orders, invoices and questions (`portal.py`), and tenant admin's users, agent settings and change log (`admin.py`) |
+| `src/dockhand/accounts/` | Users, roles (`roles.py`, including who may decide which held tool), argon2id passwords and sessions, and tenant admin (`admin.py`: adding and changing users, the change log; `agent_settings.py`: the agents' actions, approval limit and AI budget), in the `accounts` schema |
 | `src/dockhand/tenancy.sql` | The function every tenant wall calls, and the web's database users, in a schema no reset drops |
 | `src/dockhand/worker/` | Carries out what people ask for in the console and the portal: runs approved calls, carries on paused runs, writes requested briefings, routes portal questions |
 | `web/` | The operations console (with the Admin page), the brand portal (`app/portal/`) and `/change-password`: Next.js with Tailwind CSS (see [product/operations-console.md](product/operations-console.md) and [product/brand-portal.md](product/brand-portal.md) and [product/tenant-admin.md](product/tenant-admin.md)) |

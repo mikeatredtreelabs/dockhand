@@ -25,13 +25,14 @@ DROP SCHEMA IF EXISTS dockhand CASCADE;
 CREATE SCHEMA dockhand;
 
 -- Each 3PL's limits: set by the business, enforced by the harness (component 5).
--- A 3PL with no row here cannot start runs.
+-- A 3PL with no row here cannot start runs. The caps (at most $25 a month, $1 and 10 turns
+-- a run) hold for every connection, including tenant admin's (decision 0023).
 CREATE TABLE dockhand.ai_budgets (
     threepl_id      TEXT PRIMARY KEY,
-    monthly_usd     NUMERIC(10, 2) NOT NULL CHECK (monthly_usd >= 0),
-    run_max_turns   INTEGER NOT NULL CHECK (run_max_turns > 0),
+    monthly_usd     NUMERIC(10, 2) NOT NULL CHECK (monthly_usd BETWEEN 0 AND 25),
+    run_max_turns   INTEGER NOT NULL CHECK (run_max_turns BETWEEN 1 AND 10),
     run_max_tokens  INTEGER NOT NULL CHECK (run_max_tokens > 0),
-    run_max_usd     NUMERIC(10, 2) NOT NULL CHECK (run_max_usd > 0),
+    run_max_usd     NUMERIC(10, 2) NOT NULL CHECK (run_max_usd > 0 AND run_max_usd <= 1),
     run_max_seconds INTEGER NOT NULL CHECK (run_max_seconds > 0),
     -- What a run gets to finish after a person decides on a held action (component 9,
     -- decision 0013). The first part of the run keeps the limits above.
@@ -163,3 +164,13 @@ GRANT SELECT ON dockhand.ai_budgets TO dockhand_web;
 -- every 3PL (they are the product's, in src/dockhand/agents/), so they hold no tenant's
 -- data and need no wall.
 GRANT SELECT ON dockhand.instruction_versions TO dockhand_web;
+
+-- Tenant admin (Phase 5 step 4b, decision 0023): the admin desk reads and changes its own
+-- 3PL's monthly budget and two run limits, nothing else in this schema. The caps above
+-- still apply. The token, time and resume limits stay as set up.
+CREATE POLICY admin_own_budget ON dockhand.ai_budgets TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true))
+    WITH CHECK (threepl_id = current_setting('dockhand.threepl_id', true));
+GRANT USAGE ON SCHEMA dockhand TO dockhand_admin;
+GRANT SELECT (threepl_id, monthly_usd, run_max_turns, run_max_usd),
+      UPDATE (monthly_usd, run_max_turns, run_max_usd) ON dockhand.ai_budgets TO dockhand_admin;

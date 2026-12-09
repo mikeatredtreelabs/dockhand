@@ -4,6 +4,7 @@ decision 0023). The rules and the change log are in accounts/admin.py."""
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated
 
 import psycopg
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from dockhand.accounts import admin as accounts_admin
+from dockhand.accounts import agent_settings
 from dockhand.accounts.store import User
 from dockhand.api.auth import requires
 from dockhand.api.db import scoped_connection
@@ -149,3 +151,56 @@ def changes(admin: Admin, settings: SettingsDep) -> list[ChangeOut]:
     with admin_desk(settings, admin) as conn:
         found = accounts_admin.list_changes(conn, admin)
     return [ChangeOut(**vars(c)) for c in found]
+
+
+# --- Agent settings (step 4b) ----------------------------------------------------------
+
+
+class AgentSettingsOut(BaseModel):
+    actions: dict[str, bool]
+    approval_limit_cents: int | None
+    monthly_usd: Decimal
+    run_max_usd: Decimal
+    run_max_turns: int
+    # The ceilings, so the page can show them; the database enforces them
+    max_approval_limit_cents: int = agent_settings.MAX_LIMIT_CENTS
+    max_monthly_usd: Decimal = agent_settings.MAX_MONTHLY_USD
+    max_run_usd: Decimal = agent_settings.MAX_RUN_USD
+    max_run_turns: int = agent_settings.MAX_RUN_TURNS
+
+
+class AgentSettingsChange(BaseModel):
+    actions: dict[str, bool] | None = None
+    approval_limit_cents: int | None = None
+    monthly_usd: Decimal | None = Field(default=None, max_digits=10, decimal_places=2)
+    run_max_usd: Decimal | None = Field(default=None, max_digits=10, decimal_places=2)
+    run_max_turns: int | None = None
+
+
+def _settings_out(found: agent_settings.AgentSettings) -> AgentSettingsOut:
+    return AgentSettingsOut(**vars(found))
+
+
+@router.get("/agent-settings")
+def get_agent_settings(admin: Admin, settings: SettingsDep) -> AgentSettingsOut | None:
+    """The 3PL's agent settings, or null if its agents are not set up (no AI budget)."""
+    with admin_desk(settings, admin) as conn:
+        try:
+            return _settings_out(agent_settings.load(conn, admin))
+        except agent_settings.NotSetUp:
+            return None
+
+
+@router.patch("/agent-settings")
+def change_agent_settings(
+    body: AgentSettingsChange, admin: Admin, settings: SettingsDep
+) -> AgentSettingsOut:
+    with admin_desk(settings, admin) as conn:
+        try:
+            changed = agent_settings.change(conn, admin, **body.model_dump())
+        except agent_settings.NotSetUp:
+            detail = "Agents are not set up for this 3PL."
+            raise HTTPException(status_code=404, detail=detail) from None
+        except accounts_admin.AdminError as error:
+            raise _refuse(error) from None
+    return _settings_out(changed)

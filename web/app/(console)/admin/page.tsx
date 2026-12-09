@@ -6,6 +6,7 @@ import { ApiError, api, post } from "@/lib/api";
 import { when } from "@/lib/format";
 import type { AdminChange, AdminUser, AdminUsers, WithPassword } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
+import { AgentSettingsCard } from "./AgentSettings";
 
 // The roles an admin can give (accounts/roles.py), in plain words
 const ROLES: Record<string, string> = {
@@ -21,11 +22,15 @@ const FIELDS: Record<string, string> = {
   role: "Role",
   login: "Login",
   password: "Password",
+  action: "Action",
+  limit: "Approval limit",
+  budget: "AI budget",
 };
 
 // Tenant admin: the 3PL's users. Add a login (it gets a temporary password, shown once),
 // change someone's role, turn a login off or on, or issue a new temporary password. You
-// cannot change your own login. Every change is in the log below (decision 0023).
+// cannot change your own login. Then the agents' settings (step 4b). Every change is in
+// the log at the bottom (decision 0023).
 export default function AdminPage() {
   const users = usePolling<AdminUsers>("/api/admin/users", 30000);
   const changes = usePolling<AdminChange[]>("/api/admin/changes", 30000);
@@ -51,11 +56,11 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold">Users</h1>
+      <h1 className="text-lg font-semibold">Admin</h1>
       <ErrorNote message={error} />
       {issued && <OneTimePassword issued={issued} onDone={() => setIssued(null)} />}
 
-      <Card>
+      <Card title="Users">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-slate-500">
@@ -76,6 +81,8 @@ export default function AdminPage() {
       </Card>
 
       <AddUser brands={brands} act={act} />
+
+      <AgentSettingsCard onSaved={changes.reload} />
 
       <Card title="Change log">
         {!changes.data?.length ? (
