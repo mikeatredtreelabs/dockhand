@@ -1,0 +1,6 @@
+# The website project builds from web/; this replaces the root .vercelignore,
+# which leaves web/ out of the backend.
+.env
+.env.*
+.next/
+node_modules/
