@@ -9,7 +9,7 @@ Two separate things decide what someone can do:
 - **Their role** decides *what kind* of thing they may do: look, approve, administer (`src/dockhand/accounts/roles.py`).
 - **Their 3PL and brand** decide *which rows* they see. PostgreSQL enforces this itself with row-level security, so a bug in a page or query still cannot show another tenant's rows.
 
-This is step 1 of Phase 5. The operations console (step 2) and brand portal (step 3) are built on it.
+This is step 1 of Phase 5. The operations console (step 2), brand portal (step 3) and tenant admin (step 4, [tenant-admin.md](tenant-admin.md)) are built on it.
 
 ## How it works
 
@@ -33,7 +33,7 @@ Permissions are listed per role in `roles.py`. Anything not listed is refused, l
 4. Every attempt is recorded in `accounts.login_attempts`. On success, a random 256-bit token is created. The browser gets the token in a cookie; the database stores only its SHA-256 fingerprint, so someone who reads `accounts.sessions` can't use the sessions.
 5. The cookie is `HttpOnly` (page scripts can't read it), `Secure` (HTTPS only, unless `COOKIE_SECURE=false` for local http) and `SameSite=Strict` (other websites can't make the browser send it).
 
-A session ends 12 hours after sign-in, after 2 hours unused, when the person signs out, or as soon as their user is disabled.
+A session ends 12 hours after sign-in, after 2 hours unused, when the person signs out, as soon as their user is disabled, or when their password changes (each session records the user's `password_version`; see [tenant-admin.md](tenant-admin.md)). Someone given a temporary password by an admin must choose their own before anything else works.
 
 ### Each request
 
@@ -83,7 +83,8 @@ Demo users: `admin@`, `supervisor@`, `accounts@` and `viewer@redclay.example`; `
 |---|---|---|
 | `POST /api/auth/sign-in` | Anyone | The user and their permissions; sets the session cookie |
 | `POST /api/auth/sign-out` | Signed in | Ends the session |
-| `GET /api/me` | Signed in | The user and their permissions |
+| `GET /api/me` | Signed in | The user, their permissions, and whether they must choose a new password |
+| `POST /api/auth/change-password` | Signed in | Replaces their password; every other session ends |
 | `GET /api/brands` | `view_warehouse` | The brands they can see |
 | `GET /api/inventory` | `view_warehouse` | Shelves and quantities |
 | `GET /api/exceptions?status=open` | `view_warehouse` | Exceptions (number, brand, type, status, time) |

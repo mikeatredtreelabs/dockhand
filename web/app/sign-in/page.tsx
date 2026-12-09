@@ -15,8 +15,8 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     try {
-      await post<Me>("/api/auth/sign-in", { email, password });
-      window.location.href = "/exceptions";
+      const me = await post<Me>("/api/auth/sign-in", { email, password });
+      window.location.href = me.must_change_password ? "/change-password" : "/exceptions";
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not sign in.");
       setBusy(false);

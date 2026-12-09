@@ -9,6 +9,8 @@ export type Me = {
   brand_id: string | null;
   role: string;
   permissions: string[];
+  // Signed in with a temporary password: every page sends them to /change-password
+  must_change_password: boolean;
 };
 
 export type WorkState = "not_yet_worked" | "worked_by_agent" | "waiting_for_person";
@@ -244,4 +246,32 @@ export type PortalQuestions = {
   max_per_day: number;
   can_ask: boolean;
   why_not: string | null;
+};
+
+// Tenant admin (api/admin.py, decision 0023)
+
+export type AdminUser = {
+  user_number: string;
+  email: string;
+  name: string;
+  brand_id: string | null;
+  role: string;
+  created_at: string;
+  disabled: boolean;
+  must_change_password: boolean;
+  is_you: boolean;
+};
+
+export type AdminUsers = { users: AdminUser[]; brands: Record<string, string> };
+
+export type WithPassword = { user: AdminUser; temporary_password: string };
+
+export type AdminChange = {
+  change_number: string;
+  changed_by: string;
+  subject: string;
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  changed_at: string;
 };

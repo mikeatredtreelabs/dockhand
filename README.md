@@ -92,7 +92,7 @@ uv run --env-file .env python -m dockhand.worker                # carries out de
 cd web && npm install && npm run dev                            # http://localhost:3000
 ```
 
-Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`).
+Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`). Admins (`admin@redclay.example`) also have the Admin page, for users and roles (`docs/product/tenant-admin.md`).
 
 ## Repository layout
 

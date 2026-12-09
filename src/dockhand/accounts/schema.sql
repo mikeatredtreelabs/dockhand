@@ -40,6 +40,13 @@ CREATE TABLE accounts.users (
                                                 'viewer', 'brand_user')),
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     disabled_at   TIMESTAMPTZ,  -- set to stop someone signing in; their sessions end too
+    -- A temporary password from tenant admin must be replaced at the next sign-in; until
+    -- then the API refuses everything but changing it (decision 0023)
+    must_change_password BOOLEAN NOT NULL DEFAULT false,
+    -- Counts password changes. A session works only under the version it was opened with,
+    -- so a new password ends every older session. A counter, not a time: a server clock
+    -- can step backwards, and a time comparison would then end brand-new sessions.
+    password_version INTEGER NOT NULL DEFAULT 1,
     CHECK ((role = 'brand_user') = (brand_id IS NOT NULL))
 );
 
@@ -48,6 +55,7 @@ CREATE TABLE accounts.users (
 CREATE TABLE accounts.sessions (
     token_hash   TEXT PRIMARY KEY,
     user_number  TEXT NOT NULL REFERENCES accounts.users (user_number),
+    password_version INTEGER NOT NULL,  -- the user's password version at sign-in
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at   TIMESTAMPTZ NOT NULL,  -- signed out at this time, however active
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),  -- signed out after a long idle time
@@ -71,3 +79,66 @@ GRANT SELECT, INSERT ON accounts.sessions TO dockhand_auth;
 -- another user or given a later expiry
 GRANT UPDATE (last_seen_at, ended_at) ON accounts.sessions TO dockhand_auth;
 GRANT SELECT, INSERT ON accounts.login_attempts TO dockhand_auth;
+-- Changing a password: the hash, the must-change flag, and the password version
+GRANT UPDATE (password_hash, must_change_password, password_version) ON accounts.users
+    TO dockhand_auth;
+
+-- Tenant admin (Phase 5 step 4, decision 0023).
+--
+-- Every change an admin makes, kept for good: who, what, from what, to what, when. Added in
+-- the same transaction as the change; never changed or deleted. A password is never
+-- written here, only that a new temporary one was issued.
+CREATE SEQUENCE accounts.admin_change_number_seq;
+CREATE TABLE accounts.admin_changes (
+    change_number TEXT PRIMARY KEY
+                  DEFAULT 'ADM-' || lpad(nextval('accounts.admin_change_number_seq')::TEXT, 6,
+                                         '0'),
+    threepl_id    TEXT NOT NULL,
+    changed_by    TEXT NOT NULL CHECK (changed_by <> ''),  -- name (USR-...) from the login
+    subject       TEXT NOT NULL,  -- what was changed: a user number, or a setting's name
+    field         TEXT NOT NULL,  -- for example "role", "login", "added"
+    old_value     TEXT,
+    new_value     TEXT,
+    changed_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX admin_changes_by_threepl ON accounts.admin_changes (threepl_id, changed_at);
+
+-- The admin desk, dockhand_admin, works on the signed-in admin's 3PL only. The API sets
+-- dockhand.threepl_id and dockhand.user_number for each request's transaction, from the
+-- session. Row-level security then lets the desk see and add only that 3PL's users, and
+-- change only other people: no admin can change, disable or demote their own login, so a
+-- 3PL always keeps at least one admin. It can never read a password hash, and can set only
+-- a new one (a temporary password, which must then be changed).
+ALTER TABLE accounts.users ENABLE ROW LEVEL SECURITY;
+CREATE POLICY login_desk ON accounts.users TO dockhand_auth USING (true) WITH CHECK (true);
+CREATE POLICY admin_reads_own ON accounts.users FOR SELECT TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true));
+CREATE POLICY admin_adds_own ON accounts.users FOR INSERT TO dockhand_admin
+    WITH CHECK (
+        threepl_id = current_setting('dockhand.threepl_id', true)
+        AND must_change_password
+        AND tenancy.brand_belongs(brand_id, threepl_id)
+    );
+CREATE POLICY admin_changes_others ON accounts.users FOR UPDATE TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true)
+           AND user_number <> current_setting('dockhand.user_number', true))
+    WITH CHECK (
+        threepl_id = current_setting('dockhand.threepl_id', true)
+        AND tenancy.brand_belongs(brand_id, threepl_id)
+    );
+
+ALTER TABLE accounts.admin_changes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY admin_own_changes ON accounts.admin_changes TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true))
+    WITH CHECK (threepl_id = current_setting('dockhand.threepl_id', true));
+
+GRANT USAGE ON SCHEMA accounts TO dockhand_admin;
+GRANT SELECT (user_number, email, name, threepl_id, brand_id, role, created_at, disabled_at,
+              must_change_password, password_version) ON accounts.users TO dockhand_admin;
+GRANT INSERT (email, name, password_hash, threepl_id, brand_id, role, must_change_password)
+    ON accounts.users TO dockhand_admin;
+GRANT UPDATE (role, brand_id, disabled_at, password_hash, must_change_password,
+              password_version) ON accounts.users TO dockhand_admin;
+GRANT USAGE ON SEQUENCE accounts.user_number_seq TO dockhand_admin;
+GRANT SELECT, INSERT ON accounts.admin_changes TO dockhand_admin;
+GRANT USAGE ON SEQUENCE accounts.admin_change_number_seq TO dockhand_admin;

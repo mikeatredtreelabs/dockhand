@@ -121,14 +121,16 @@ def test_every_table_the_web_users_can_read_has_row_level_security(approvals, wa
         FROM information_schema.table_privileges g
         JOIN pg_namespace n ON n.nspname = g.table_schema
         JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = g.table_name
-        WHERE g.grantee IN ('dockhand_web', 'dockhand_approver', 'dockhand_portal')
+        WHERE g.grantee IN ('dockhand_web', 'dockhand_approver', 'dockhand_portal',
+                            'dockhand_admin')
           AND NOT c.relrowsecurity
         UNION
         SELECT DISTINCT g.table_schema || '.' || g.table_name
         FROM information_schema.column_privileges g
         JOIN pg_namespace n ON n.nspname = g.table_schema
         JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = g.table_name
-        WHERE g.grantee IN ('dockhand_web', 'dockhand_approver', 'dockhand_portal')
+        WHERE g.grantee IN ('dockhand_web', 'dockhand_approver', 'dockhand_portal',
+                            'dockhand_admin')
           AND NOT c.relrowsecurity
         """
     ).fetchall()

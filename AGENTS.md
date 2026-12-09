@@ -277,7 +277,11 @@ Step 3, the brand portal, is in two pull requests (decision 0022): 3a read-only 
 
 Step 3 is done.
 
-Next: Phase 5 step 4, tenant admin: users, roles, approval limits, enabled agent actions and the monthly AI budget, per 3PL (and whether routine brand replies may send without approval, decision 0015). Explain the plan and ask before building.
+Step 4, tenant admin, is in two pull requests (decision 0023): 4a users, roles and the change log; 4b enabled agent actions, the approval limit and the monthly AI budget. Decided: a new user gets a temporary password, shown once, and must choose their own at first sign-in; routine brand replies still all wait for a person (not yet a per-3PL switch); hard caps in the database for 4b: monthly AI budget at most $25, a run at most $1 and 10 turns.
+
+- Step 4a is built (`docs/product/tenant-admin.md`, API in `src/dockhand/api/admin.py`, rules in `src/dockhand/accounts/admin.py`, page `web/app/(console)/admin/`): admins (`manage_tenant`) add users, change roles and brands, turn logins off and on, and issue temporary passwords, all through `dockhand_admin`, which row-level security limits to the admin's own 3PL and to other people (an admin can never change their own login). While `must_change_password` is set, every permission-checked route answers 403 and the web app sends the person to `/change-password` (`POST /api/auth/change-password`). A password change ends every other session through `users.password_version`, copied into each session at sign-in (not a time: the database container's clock can step backwards). Every change goes into the append-only `accounts.admin_changes` (ADM- numbers) in the same transaction, never with a password.
+
+Next: Phase 5 step 4b, the agents' settings on the Admin page: which agent actions are on (`dockhand.action_settings`), the approval limit (`auto_adjust_limit` in `dockhand.action_limits`), and the monthly AI budget (`dockhand.ai_budgets`), with the caps above enforced in the database and every change in `accounts.admin_changes`. Explain the plan and ask before building.
 
 ## Working with the software factory
 

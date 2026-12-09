@@ -1,8 +1,9 @@
 """Users, sign-in and sessions, in the accounts schema (schema.sql).
 
-Sign-in, sessions and sign-out run as the dockhand_auth database user, the only one that
-can read password hashes. Adding and disabling users is setup work (the command line, and
-tenant admin in a later step), done as the development user for now.
+Sign-in, sessions, sign-out and changing one's own password run as the dockhand_auth
+database user, the only one that can read password hashes. Adding and disabling users is
+done from the command line (as the development user) or by a 3PL's admin in the console
+(accounts/admin.py, as the admin desk).
 """
 
 import hashlib
@@ -13,8 +14,9 @@ from pathlib import Path
 
 import psycopg
 
-from dockhand.accounts.passwords import hash_password, verify_password
+from dockhand.accounts.passwords import WeakPassword, check_strength, hash_password, verify_password
 from dockhand.accounts.roles import ROLES
+from dockhand.tenancy import ensure_tenancy
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
@@ -37,6 +39,8 @@ class User:
     threepl_id: str
     brand_id: str | None
     role: str
+    # Signed in with a temporary password that must be replaced first (decision 0023)
+    must_change_password: bool = False
 
 
 class SignInRefused(Exception):
@@ -50,6 +54,7 @@ class TooManyAttempts(Exception):
 def reset_accounts(conn: psycopg.Connection) -> None:
     """Drop and recreate the accounts schema. Deletes every user and session."""
     with conn.transaction():
+        ensure_tenancy(conn)  # the admin desk role the file grants to
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
 
 
@@ -132,33 +137,30 @@ def sign_in(conn: psycopg.Connection, email: str, password: str) -> tuple[str, U
         if failures >= MAX_FAILED_ATTEMPTS:
             raise TooManyAttempts
         row = conn.execute(
-            "SELECT user_number, email, name, threepl_id, brand_id, role, password_hash, "
-            "disabled_at IS NULL FROM accounts.users WHERE email = %s",
+            "SELECT user_number, email, name, threepl_id, brand_id, role, must_change_password, "
+            "password_hash, disabled_at IS NULL FROM accounts.users WHERE email = %s",
             (email,),
         ).fetchone()
         # Always run the slow check, even with no such account (passwords.py)
-        matches = verify_password(row[6] if row else None, password)
-        succeeded = matches and row is not None and row[7]
+        matches = verify_password(row[7] if row else None, password)
+        succeeded = matches and row is not None and row[8]
         conn.execute(
             "INSERT INTO accounts.login_attempts (email, succeeded) VALUES (%s, %s)",
             (email, succeeded),
         )
         token = secrets.token_urlsafe(32) if succeeded else None  # 256 random bits
         if token:
-            conn.execute(
-                "INSERT INTO accounts.sessions (token_hash, user_number, expires_at) "
-                "VALUES (%s, %s, now() + %s)",
-                (_token_hash(token), row[0], SESSION_LIFETIME),
-            )
+            _open_session(conn, token, row[0])
     # Raised after the transaction is saved, so the failed attempt stays recorded
     if token is None:
         raise SignInRefused
-    return token, User(*row[:6])
+    return token, User(*row[:7])
 
 
 def session_user(conn: psycopg.Connection, token: str) -> User | None:
     """The user a session token belongs to, or None if it is unknown, ended, expired, idle
-    too long, or its user is disabled. A valid session's last-seen time is refreshed."""
+    too long, opened before the password last changed, or its user is disabled. A valid
+    session's last-seen time is refreshed."""
     with conn.transaction():
         row = conn.execute(
             """
@@ -170,7 +172,9 @@ def session_user(conn: psycopg.Connection, token: str) -> User | None:
               AND s.expires_at > now()
               AND s.last_seen_at > now() - %s
               AND u.disabled_at IS NULL
-            RETURNING u.user_number, u.email, u.name, u.threepl_id, u.brand_id, u.role
+              AND s.password_version = u.password_version
+            RETURNING u.user_number, u.email, u.name, u.threepl_id, u.brand_id, u.role,
+                      u.must_change_password
             """,
             (_token_hash(token), SESSION_IDLE_LIMIT),
         ).fetchone()
@@ -184,3 +188,45 @@ def sign_out(conn: psycopg.Connection, token: str) -> None:
             "WHERE token_hash = %s AND ended_at IS NULL",
             (_token_hash(token),),
         )
+
+
+class WrongPassword(Exception):
+    """The current password given to change it was wrong."""
+
+
+def change_password(conn: psycopg.Connection, user_number: str, current: str, new: str) -> str:
+    """Replace a user's password and open a fresh session, returning its token.
+
+    The current password must match, and the new one must be strong enough and different.
+    Every older session stops working (password_version), including those on other devices
+    and the one used to make this change, which the new session replaces.
+    """
+    check_strength(new)
+    if new == current:
+        raise WeakPassword("Choose a password different from the current one.")
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT password_hash FROM accounts.users "
+            "WHERE user_number = %s AND disabled_at IS NULL",
+            (user_number,),
+        ).fetchone()
+        if not verify_password(row[0] if row else None, current):
+            raise WrongPassword
+        conn.execute(
+            "UPDATE accounts.users SET password_hash = %s, must_change_password = false, "
+            "password_version = password_version + 1 WHERE user_number = %s",
+            (hash_password(new), user_number),
+        )
+        token = secrets.token_urlsafe(32)
+        _open_session(conn, token, user_number)
+    return token
+
+
+def _open_session(conn: psycopg.Connection, token: str, user_number: str) -> None:
+    """Store a new session's fingerprint under the user's current password version."""
+    conn.execute(
+        "INSERT INTO accounts.sessions (token_hash, user_number, password_version, expires_at) "
+        "SELECT %s, user_number, password_version, now() + %s FROM accounts.users "
+        "WHERE user_number = %s",
+        (_token_hash(token), SESSION_LIFETIME, user_number),
+    )

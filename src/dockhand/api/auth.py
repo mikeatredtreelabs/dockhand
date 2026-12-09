@@ -7,12 +7,14 @@ the database keeps only its fingerprint (accounts/store.py).
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from dockhand.accounts import store
+from dockhand.accounts.passwords import WeakPassword
 from dockhand.accounts.roles import PERMISSIONS, allowed
 from dockhand.accounts.store import User
 from dockhand.api.db import connect_auth
@@ -36,6 +38,12 @@ class Me(BaseModel):
     brand_id: str | None
     role: str
     permissions: list[str]
+    must_change_password: bool
+
+
+class ChangePassword(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=1024)
 
 
 def _me(user: User) -> Me:
@@ -47,6 +55,7 @@ def _me(user: User) -> Me:
         brand_id=user.brand_id,
         role=user.role,
         permissions=sorted(p for p in PERMISSIONS if allowed(user.role, p)),
+        must_change_password=user.must_change_password,
     )
 
 
@@ -66,9 +75,12 @@ def current_user(
 
 def requires(permission: str) -> Callable[..., User]:
     """A dependency that lets the request through only if the user's role has the
-    permission (accounts/roles.py). 403 otherwise."""
+    permission (accounts/roles.py), and the user is not still on a temporary password.
+    403 otherwise."""
 
     def check(user: Annotated[User, Depends(current_user)]) -> User:
+        if user.must_change_password:
+            raise HTTPException(status_code=403, detail="Choose a new password first.")
         if not allowed(user.role, permission):
             raise HTTPException(status_code=403, detail="Your role does not allow this.")
         return user
@@ -91,6 +103,11 @@ def sign_in(
             raise HTTPException(
                 status_code=401, detail="That email and password do not match."
             ) from None
+    _set_session_cookie(response, token, settings)
+    return _me(user)
+
+
+def _set_session_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
         COOKIE_NAME,
         token,
@@ -100,7 +117,27 @@ def sign_in(
         samesite="strict",
         path="/",
     )
-    return _me(user)
+
+
+@router.post("/auth/change-password")
+def change_password(
+    body: ChangePassword,
+    response: Response,
+    user: Annotated[User, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Me:
+    """Replace your own password. Every other session ends; this browser gets a new one."""
+    with connect_auth(settings.auth_database_url) as conn:
+        try:
+            token = store.change_password(
+                conn, user.user_number, body.current_password, body.new_password
+            )
+        except store.WrongPassword:
+            raise HTTPException(status_code=400, detail="Your current password is wrong.") from None
+        except WeakPassword as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+    _set_session_cookie(response, token, settings)
+    return _me(replace(user, must_change_password=False))
 
 
 @router.post("/auth/sign-out", status_code=204)
