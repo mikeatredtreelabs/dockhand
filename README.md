@@ -77,11 +77,14 @@ uv run python -m dockhand.evals damage          # 7 damage scenarios (about $1)
 uv run python -m dockhand.evals billing         # 7 billing scenarios (about $1.15)
 ```
 
+The web API (Phase 5) needs `.env`: copy `.env.example` and choose a `DEMO_USER_PASSWORD` (12+ characters).
+
 ```bash
-uv run uvicorn dockhand.api.main:app --reload
+uv run --env-file .env python -m dockhand.accounts --reset   # demo users for both demo 3PLs
+uv run --env-file .env uvicorn dockhand.api.main:app --reload
 ```
 
-Then open http://localhost:8000/health.
+Then open http://localhost:8000/health, or sign in with `POST /api/auth/sign-in` (see `docs/product/accounts-and-tenancy.md`).
 
 ## Repository layout
 
@@ -93,7 +96,8 @@ Then open http://localhost:8000/health.
 | `src/dockhand/runs/` | Each 3PL's AI budget and the ledger of every agent run's cost |
 | `src/dockhand/knowledge/` | The knowledge base: procedures and brand rules, searched by meaning |
 | `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
-| `src/dockhand/api/` | The FastAPI backend |
+| `src/dockhand/accounts/` | Users, roles, passwords and sessions for the web app |
+| `src/dockhand/api/` | The FastAPI backend: sign-in, and data behind the tenant walls |
 | `web/` | The Next.js frontend (Phase 5) |
 | `tests/` | Tests, run in CI on every push |
 | `docs/` | How everything works; start at `docs/README.md` |

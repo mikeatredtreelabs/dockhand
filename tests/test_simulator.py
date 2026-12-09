@@ -10,14 +10,21 @@ START_TIME = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
 
 
 def test_reset_loads_the_demo_catalog(warehouse_conn):
-    brands = warehouse_conn.execute("SELECT count(*) FROM brands").fetchone()[0]
-    products = warehouse_conn.execute("SELECT count(*) FROM products").fetchone()[0]
-    stocked = warehouse_conn.execute("SELECT count(*) FROM inventory").fetchone()[0]
+    def count(table: str, threepl: str) -> int:
+        query = sql.SQL("SELECT count(*) FROM {} WHERE threepl_id = %s").format(
+            sql.Identifier(table)
+        )
+        return warehouse_conn.execute(query, (threepl,)).fetchone()[0]
 
-    assert brands == len(catalog.BRANDS)
-    assert products == len(catalog.PRODUCTS)
+    assert count("brands", catalog.THREEPL_ID) == len(catalog.BRANDS)
+    assert count("products", catalog.THREEPL_ID) == len(catalog.PRODUCTS)
     # One home shelf per product, plus the reserve rack for some
-    assert stocked == len(catalog.PRODUCTS) + len(catalog.RESERVE_STOCK)
+    assert count("inventory", catalog.THREEPL_ID) == len(catalog.PRODUCTS) + len(
+        catalog.RESERVE_STOCK
+    )
+    # The second, quiet 3PL (Phase 5): its own brand, products and one shelf each
+    assert count("brands", catalog.OTHER_THREEPL_ID) == len(catalog.OTHER_BRANDS)
+    assert count("inventory", catalog.OTHER_THREEPL_ID) == len(catalog.OTHER_PRODUCTS)
 
 
 def test_each_step_advances_the_clock_one_hour(warehouse_conn):

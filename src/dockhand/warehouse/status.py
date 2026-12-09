@@ -12,6 +12,8 @@ from datetime import datetime
 
 import psycopg
 
+from dockhand.warehouse import catalog
+
 
 @dataclass(frozen=True)
 class BrandStatus:
@@ -46,6 +48,7 @@ SELECT
        FROM exceptions e, jsonb_array_elements(e.details) AS line
       WHERE e.brand_id = b.id AND e.status = 'open')
 FROM brands b
+WHERE b.threepl_id = %s
 ORDER BY b.id
 """
 
@@ -55,7 +58,7 @@ def warehouse_status(conn: psycopg.Connection) -> WarehouseStatus:
     clock = conn.execute("SELECT sim_time FROM simulator_clock WHERE id = 1").fetchone()
     if clock is None:
         raise RuntimeError("The warehouse has no clock yet. Run it with --reset first.")
-    rows = conn.execute(_BRANDS_SQL).fetchall()
+    rows = conn.execute(_BRANDS_SQL, (catalog.THREEPL_ID,)).fetchall()
     brands = [
         BrandStatus(
             brand_id=row[0],

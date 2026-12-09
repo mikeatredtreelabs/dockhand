@@ -165,25 +165,52 @@ def reset_warehouse(conn: psycopg.Connection, start_time: datetime) -> None:
 
 
 def _load_catalog(conn: psycopg.Connection) -> None:
-    conn.execute(
-        "INSERT INTO threepls (id, name) VALUES (%s, %s)",
-        (catalog.THREEPL_ID, catalog.THREEPL_NAME),
+    """Load both demo 3PLs: Red Clay, which the simulator runs, and the quiet Harbor Point."""
+    _load_threepl(
+        conn,
+        catalog.THREEPL_ID,
+        catalog.THREEPL_NAME,
+        catalog.BRANDS,
+        catalog.PRODUCTS,
+        catalog.RATE_CARDS,
     )
-    for brand in catalog.BRANDS:
+    _load_threepl(
+        conn,
+        catalog.OTHER_THREEPL_ID,
+        catalog.OTHER_THREEPL_NAME,
+        catalog.OTHER_BRANDS,
+        catalog.OTHER_PRODUCTS,
+        catalog.OTHER_RATE_CARDS,
+    )
+    for sku, (location, units) in catalog.RESERVE_STOCK.items():
+        brand_id = next(p.brand_id for p in catalog.PRODUCTS if p.sku == sku)
+        conn.execute(
+            """
+            INSERT INTO inventory (sku, location, threepl_id, brand_id, on_hand)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (sku, location, catalog.THREEPL_ID, brand_id, units),
+        )
+
+
+def _load_threepl(
+    conn: psycopg.Connection,
+    threepl_id: str,
+    name: str,
+    brands: tuple[catalog.Brand, ...],
+    products: tuple[catalog.Product, ...],
+    rate_cards: tuple[catalog.RateCard, ...],
+) -> None:
+    conn.execute("INSERT INTO threepls (id, name) VALUES (%s, %s)", (threepl_id, name))
+    for brand in brands:
         conn.execute(
             """
             INSERT INTO brands (id, threepl_id, name, shortage_tolerance_pct, handling_rules)
             VALUES (%s, %s, %s, %s, %s)
             """,
-            (
-                brand.id,
-                catalog.THREEPL_ID,
-                brand.name,
-                brand.shortage_tolerance_pct,
-                brand.handling_rules,
-            ),
+            (brand.id, threepl_id, brand.name, brand.shortage_tolerance_pct, brand.handling_rules),
         )
-    for product in catalog.PRODUCTS:
+    for product in products:
         conn.execute(
             """
             INSERT INTO products
@@ -192,7 +219,7 @@ def _load_catalog(conn: psycopg.Connection) -> None:
             """,
             (
                 product.sku,
-                catalog.THREEPL_ID,
+                threepl_id,
                 product.brand_id,
                 product.description,
                 product.unit_cost_cents,
@@ -208,21 +235,12 @@ def _load_catalog(conn: psycopg.Connection) -> None:
             (
                 product.sku,
                 product.home_location,
-                catalog.THREEPL_ID,
+                threepl_id,
                 product.brand_id,
                 product.starting_on_hand,
             ),
         )
-    for sku, (location, units) in catalog.RESERVE_STOCK.items():
-        brand_id = next(p.brand_id for p in catalog.PRODUCTS if p.sku == sku)
-        conn.execute(
-            """
-            INSERT INTO inventory (sku, location, threepl_id, brand_id, on_hand)
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            (sku, location, catalog.THREEPL_ID, brand_id, units),
-        )
-    for card in catalog.RATE_CARDS:
+    for card in rate_cards:
         conn.execute(
             """
             INSERT INTO rate_cards (brand_id, threepl_id, receiving_per_unit_cents,
@@ -233,7 +251,7 @@ def _load_catalog(conn: psycopg.Connection) -> None:
             """,
             (
                 card.brand_id,
-                catalog.THREEPL_ID,
+                threepl_id,
                 card.receiving_per_unit_cents,
                 card.storage_per_pallet_week_cents,
                 card.pick_per_order_cents,

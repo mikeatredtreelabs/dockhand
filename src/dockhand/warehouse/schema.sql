@@ -22,7 +22,9 @@ CREATE TABLE threepls (
 
 -- A brand that stores goods with the 3PL. A sub-tenant in Dockhand terms.
 CREATE TABLE brands (
-    id                     TEXT PRIMARY KEY,
+    -- Lowercase letters, digits and dashes only, so an id can never be '*', which the web's
+    -- tenant wall uses to mean "every brand of the 3PL" (row-level security, below)
+    id                     TEXT PRIMARY KEY CHECK (id ~ '^[a-z0-9-]+$'),
     threepl_id             TEXT NOT NULL REFERENCES threepls (id),
     name                   TEXT NOT NULL,
     -- Shortages at or below this percentage of the ASN quantity are accepted without
@@ -451,3 +453,72 @@ GRANT USAGE ON SEQUENCE credit_number_seq TO dockhand_actor;
 -- a brand's message, of the run's brand, before adding a row to Dockhand's own tables
 -- (messages/schema.sql)
 GRANT SELECT ON messages TO dockhand_actor;
+
+-- Tenant walls for the web app (Phase 5, decision 0019).
+--
+-- The web app's data queries log in as dockhand_web. Before each request's queries, the app
+-- sets two values for that transaction only, from the signed-in user's session (never from
+-- the request): dockhand.threepl_id, and dockhand.brand_id, which is the user's brand or
+-- '*' for the 3PL's own staff. Row-level security then hides every row that is not that
+-- 3PL's, and for a brand user every row that is not that brand's, even if a query forgets
+-- to filter. A missing value matches nothing, so a request that never set its scope sees no
+-- rows at all.
+--
+-- The agents' users keep seeing every row (policy harness_scoped): the harness gives each
+-- run its 3PL and brand, and every tool filters by them. Giving agent connections their own
+-- wall is a later step. The development user owns the tables, so it is not affected.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_web') THEN
+        CREATE ROLE dockhand_web LOGIN PASSWORD 'dockhand_web';  -- local development only
+    END IF;
+END
+$$;
+
+-- Can the signed-in web user see a row of this 3PL and brand?
+CREATE FUNCTION web_can_see(row_threepl TEXT, row_brand TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+    SELECT row_threepl = current_setting('dockhand.threepl_id', true)
+       AND (current_setting('dockhand.brand_id', true) = '*'
+            OR row_brand = current_setting('dockhand.brand_id', true))
+$$;
+
+ALTER TABLE threepls ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON threepls TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON threepls FOR SELECT TO dockhand_web
+    USING (id = current_setting('dockhand.threepl_id', true));
+
+ALTER TABLE brands ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON brands TO dockhand_agent, dockhand_actor USING (true);
+CREATE POLICY web_tenant_wall ON brands FOR SELECT TO dockhand_web
+    USING (web_can_see(threepl_id, id));
+
+-- Every table with threepl_id and brand_id gets the same two policies. The list is written
+-- out so that a new table is walled on purpose; a test checks that none is missed.
+DO $$
+DECLARE
+    walled TEXT;
+BEGIN
+    FOREACH walled IN ARRAY ARRAY[
+        'products', 'inventory', 'asns', 'receipts', 'orders', 'damage_reports',
+        'rate_cards', 'storage_snapshots', 'invoices', 'cycle_counts', 'exceptions',
+        'adjustments', 'recount_requests', 'damaged_goods', 'carrier_claims', 'credits',
+        'messages'
+    ]
+    LOOP
+        EXECUTE format('ALTER TABLE warehouse.%I ENABLE ROW LEVEL SECURITY', walled);
+        EXECUTE format(
+            'CREATE POLICY harness_scoped ON warehouse.%I TO dockhand_agent, dockhand_actor '
+            'USING (true) WITH CHECK (true)', walled);
+        EXECUTE format(
+            'CREATE POLICY web_tenant_wall ON warehouse.%I FOR SELECT TO dockhand_web '
+            'USING (warehouse.web_can_see(threepl_id, brand_id))', walled);
+    END LOOP;
+END
+$$;
+
+-- What the web app may read so far: read only, and only the tables step 1 shows. Each
+-- later step grants what its pages need. Line tables (asn_lines, order_lines...) have no
+-- 3PL column of their own and get their wall when a page needs them.
+GRANT USAGE ON SCHEMA warehouse TO dockhand_web;
+GRANT SELECT ON threepls, brands, products, inventory, exceptions TO dockhand_web;

@@ -151,3 +151,32 @@ RATE_CARDS = (
 
 # Cases that fit on one pallet, for the weekly storage count
 CASES_PER_PALLET = 40
+
+
+# A second, smaller 3PL (Phase 5), so the demo can show that one tenant never sees another.
+# Its brand, products, stock and rate card are loaded with the warehouse, but the simulator
+# and the agents work only for Red Clay (THREEPL_ID), so it stays quiet.
+OTHER_THREEPL_ID = "harbor-point"
+OTHER_THREEPL_NAME = "Harbor Point Logistics"
+
+OTHER_BRANDS = (
+    Brand(
+        id="tidewater",
+        name="Tidewater Candle Co.",
+        shortage_tolerance_pct=1.0,
+        handling_rules=(
+            "Shortages of 1% or less are accepted without telling the brand. Store candles "
+            "away from heat and direct sun. Report every damaged case to the brand."
+        ),
+        suppliers=("Saltmarsh Wax Supply",),
+    ),
+)
+
+OTHER_PRODUCTS = (
+    Product("TWC-SEA-8OZ", "tidewater", "Sea Salt candle, 8 oz tin", 900, 12, "D-01-01", 240),
+    Product("TWC-CEDAR-16", "tidewater", "Cedar candle, 16 oz jar", 1600, 6, "D-01-02", 90),
+)
+
+OTHER_RATE_CARDS = (
+    RateCard("tidewater", 30, 550, 325, 80, bill_damaged_receiving=True, free_pallets=0),
+)

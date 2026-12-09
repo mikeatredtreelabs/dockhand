@@ -419,7 +419,9 @@ class WarehouseSimulator:
         if rng.random() >= self.count_rate:
             return
         shelves = self.conn.execute(
-            "SELECT sku, location, brand_id, on_hand FROM inventory ORDER BY sku, location"
+            "SELECT sku, location, brand_id, on_hand FROM inventory WHERE threepl_id = %s "
+            "ORDER BY sku, location",
+            (catalog.THREEPL_ID,),
         ).fetchall()
         sku, location, brand_id, expected = rng.choice(shelves)
         counted, misplaced = expected, 0

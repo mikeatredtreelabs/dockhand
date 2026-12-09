@@ -165,6 +165,8 @@ Recorded in `docs/decisions/0001-stack.md`, with the reasons.
 | Model provider | Anthropic Claude first, behind a provider-neutral model client; a second provider later to prove it |
 | Database | PostgreSQL (row-level security for tenancy, pgvector for retrieval), run locally with Docker Compose |
 | Database access | `psycopg` with plain SQL, no ORM; warehouse tables in their own `warehouse` schema (decision 0002) |
+| Sign-in (Phase 5) | Built by us: email and password, argon2id via `argon2-cffi`, sessions in PostgreSQL; five roles (decision 0019) |
+| Styling (Phase 5) | Tailwind CSS (decision 0019) |
 | Model access (development) | Headless Claude Code (`claude -p`) on the owner's subscription, model Claude Sonnet; tests use a scripted fake model; the public demo will need an API key (decision 0003) |
 | Embeddings (retrieval) | `fastembed` running `BAAI/bge-small-en-v1.5` locally (384 numbers per vector), stored in pgvector; tests use a fake embedder (decision 0004) |
 | Tools | Ruff for linting and formatting, pytest for tests, GitHub Actions for CI |
@@ -258,7 +260,11 @@ Phase 4:
 
 Phase 4 is done: components 9 and 10 and all eight agents are built.
 
-Next: Phase 5, the SaaS product (two-level tenancy, operations console and brand portal, tenant admin, sign-up and billing, marketing website, public demo deployment). Hosting is an open decision. Explain the plan and ask before building.
+Phase 5 is under way, in seven steps, one pull request each (decision 0019): 1. logins and tenant walls; 2. operations console; 3. brand portal; 4. tenant admin; 5. sign-up and billing; 6. marketing website; 7. public demo deployment. Decided at their own step: hosting (step 7), how the public demo reaches the model (step 7; the subscription cannot serve visitors, decision 0003: an API key with a small hard cap, or replays of recorded runs), and payments (step 5: Stripe in test mode or pretend billing). The web pages use Tailwind CSS.
+
+- Step 1, logins and tenant walls, is built (`docs/product/accounts-and-tenancy.md`, decision 0019). Email and password sign-in built by us: argon2id hashes (`argon2-cffi`), sessions as random tokens in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, stored only as fingerprints (12 hours, 2 hours idle), a lockout after 5 wrong passwords per email in 15 minutes. Users, sessions and sign-in attempts live in the `accounts` schema (`src/dockhand/accounts/`, `python -m dockhand.accounts --reset` adds the demo users with `DEMO_USER_PASSWORD` from `.env`; run commands with `uv run --env-file .env`). Five roles (admin, supervisor, account manager, viewer, brand user), permissions listed in `src/dockhand/accounts/roles.py`, deny by default. The API (`src/dockhand/api/`) signs in as `dockhand_auth` (the only user that reads password hashes) and reads data as `dockhand_web`, read only, with each request's transaction scoped to the user's 3PL and brand (`*` for staff); row-level security on every warehouse table with `threepl_id` enforces it (`web_tenant_wall`), and queries filter in code too. Agent users keep seeing every row (`harness_scoped`) and rely on the run scope. Non-GET requests need `X-Requested-With: dockhand`. A second, quiet demo 3PL, Harbor Point Logistics (one brand, Tidewater Candle Co.), proves the wall; the simulator works only for Red Clay. Endpoints: sign-in, sign-out, `/api/me`, `/api/brands`, `/api/inventory`, `/api/exceptions`. Not yet: password reset, email verification, two-factor sign-in, a per-IP rate limit, a connection pool.
+
+Next: Phase 5 step 2, the operations console (Next.js with Tailwind in `web/`): exceptions queue, approvals (who may approve by role), audit trail, cost and override dashboards, briefings. Each page's data needs grants for `dockhand_web` and row-level security on Dockhand's own tables first. Explain the plan and ask before building.
 
 ## Working with the software factory
 
