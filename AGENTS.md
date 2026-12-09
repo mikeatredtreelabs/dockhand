@@ -8,7 +8,7 @@ Dockhand is a multi-tenant SaaS platform that gives third-party logistics provid
 
 A 3PL stores and ships products for many brands. Its warehouse system handles routine inventory and orders, but exceptions fall to people: a receipt that does not match its advance ship notice (ASN), a short pick, damaged goods, a billing dispute, or a brand asking where its order is. Today that work runs on email, phone, and spreadsheets. Dockhand's agents investigate each exception, propose a resolution, act within limits the 3PL sets, pause for approval above those limits, and record every step in an audit trail.
 
-The finished product has a public marketing website, sign-up, a 3PL operations console, a brand portal, and a live demo driven by a simulated warehouse.
+The finished product has a public marketing website, demo requests (no self-service sign-up, decision 0024), a 3PL operations console, a brand portal, and a live demo driven by a simulated warehouse.
 
 ## About this project and how to work on it
 
@@ -44,7 +44,7 @@ Two levels. Each 3PL is a tenant with its own users, settings, approval limits, 
 | Warehouse connector | Standard interface to the 3PL's warehouse system; the demo uses a simulated warehouse system | Platform |
 | Warehouse simulator | Generates realistic orders, receipts, shortages, and damage so the demo always has live activity | Platform |
 | MCP server | Exposes Dockhand's tools to a 3PL's own AI applications under the same permissions | Platform |
-| Sign-up and billing | Creates a 3PL tenant and manages its subscription | Website and platform |
+| Demo requests and billing | Visitors request a demo; the owner sets up each 3PL from the command line; pretend billing shows the subscription, no payment (decision 0024) | Website and platform |
 | Marketing website | Product, pricing, security model, link to the live demo | Website |
 
 ## Agents
@@ -119,7 +119,7 @@ Each phase ends with something working that can be demoed and explained.
 | 2. Robust agent | Components 4 to 6; retrieval over procedures and brand rules; first eval scenarios; inventory and fulfillment agents | Agents follow brand rules, stay in budget, recover from tool failures |
 | 3. Governance and observability | Components 7 and 8; permission tiers and approval limits; audit trail, traces, cost dashboard | A large write-off pauses for approval; every step traced and costed |
 | 4. Multi-agent | Components 9 and 10; supervisor routing; damage, billing, brand support, briefing agents | Exception routed, worked, approved later from a phone, completed |
-| 5. SaaS product | Two-level tenancy; operations console and brand portal; tenant admin; sign-up and billing; marketing website; public demo deployment | A visitor signs up, explores the demo, asks the brand support agent a question |
+| 5. SaaS product | Two-level tenancy; operations console and brand portal; tenant admin; demo requests and pretend billing; marketing website; public demo deployment | A visitor requests a demo, explores the demo, asks the brand support agent a question |
 | 6. Platform extras | Model routing; evals that block releases when quality drops; MCP server; complete software factory pipeline | Lower cost per exception, a bad change caught by evals, an outside AI tool querying Dockhand via MCP |
 
 ### Project 2: the harness in LangGraph
@@ -261,7 +261,7 @@ Phase 4:
 
 Phase 4 is done: components 9 and 10 and all eight agents are built.
 
-Phase 5 is under way, in seven steps, one pull request each (decision 0019): 1. logins and tenant walls; 2. operations console; 3. brand portal; 4. tenant admin; 5. sign-up and billing; 6. marketing website; 7. public demo deployment. Decided at their own step: hosting (step 7), how the public demo reaches the model (step 7; the subscription cannot serve visitors, decision 0003: an API key with a small hard cap, or replays of recorded runs), and payments (step 5: Stripe in test mode or pretend billing). The web pages use Tailwind CSS.
+Phase 5 is under way, in seven steps, one pull request each (decision 0019): 1. logins and tenant walls; 2. operations console; 3. brand portal; 4. tenant admin; 5. sign-up and billing (built as demo requests and pretend billing, decision 0024); 6. marketing website; 7. public demo deployment. Decided at their own step: hosting (step 7), how the public demo reaches the model (step 7; the subscription cannot serve visitors, decision 0003: an API key with a small hard cap, or replays of recorded runs), and payments (step 5: Stripe in test mode or pretend billing). The web pages use Tailwind CSS.
 
 - Step 1, logins and tenant walls, is built (`docs/product/accounts-and-tenancy.md`, decision 0019). Email and password sign-in built by us: argon2id hashes (`argon2-cffi`), sessions as random tokens in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, stored only as fingerprints (12 hours, 2 hours idle), a lockout after 5 wrong passwords per email in 15 minutes. Users, sessions and sign-in attempts live in the `accounts` schema (`src/dockhand/accounts/`, `python -m dockhand.accounts --reset` adds the demo users with `DEMO_USER_PASSWORD` from `.env`; run commands with `uv run --env-file .env`). Five roles (admin, supervisor, account manager, viewer, brand user), permissions listed in `src/dockhand/accounts/roles.py`, deny by default. The API (`src/dockhand/api/`) signs in as `dockhand_auth` (the only user that reads password hashes) and reads data as `dockhand_web`, read only, with each request's transaction scoped to the user's 3PL and brand (`*` for staff); row-level security on every warehouse table with `threepl_id` enforces it (`web_tenant_wall`), and queries filter in code too. Agent users keep seeing every row (`harness_scoped`) and rely on the run scope. Non-GET requests need `X-Requested-With: dockhand`. A second, quiet demo 3PL, Harbor Point Logistics (one brand, Tidewater Candle Co.), proves the wall; the simulator works only for Red Clay. Endpoints: sign-in, sign-out, `/api/me`, `/api/brands`, `/api/inventory`, `/api/exceptions`. Not yet: password reset, email verification, two-factor sign-in, a per-IP rate limit, a connection pool.
 
@@ -287,7 +287,9 @@ Step 4 is done.
 
 Note on pull requests: Phase 5's pull requests were stacked, and each was merged into the branch below it after that branch had already been merged, so steps 3a to 4a never reached PR #27 (`phase5/logins-and-tenancy` into `main`). The owner chose to bring steps 1 to 4b to `main` in the step 4b pull request, which makes PR #27 redundant. From now on, open each pull request against `main`, and stack only when the owner asks.
 
-Next: Phase 5 step 5, sign-up and billing (decide payments: Stripe in test mode or pretend billing). Explain the plan and ask before building.
+- Step 5 is built as demo requests and pretend billing (`docs/product/demo-requests-and-billing.md`, decision 0024). The owner decided there is no self-service sign-up and no real payment: Dockhand won't run as a service people can buy. Visitors fill in `/request-demo` (public, `POST /api/demo-requests`), added as `dockhand_public`, which can add a request and read only arrival times (its insert policy takes at most 30 an hour from everyone; a hidden `website` field catches simple bots; nothing is emailed). The owner lists requests and sets up a 3PL with `python -m dockhand.sales` (`show`, `setup DRQ-... --id ID`): one transaction creates the 3PL, a $5 budget, every action off, a $200 limit, the Starter plan for the requested warehouses, and the first admin with a temporary password printed once. Admins get a Billing page (`api/subscription.py`, `sales/billing.py`): plans per warehouse per month (Starter $499 / 300 exceptions, Growth $999 / 1,000, Scale $1,999 / 3,000; $1.50 per extra exception, invented), usage as distinct `EXC-` numbers the agents worked each month (UTC), invoices worked out and never stored, and choosing next month's plan (starts on the first of next month, same warehouses, logged in `accounts.admin_changes`). Everything is in the `sales` schema (`python -m dockhand.sales --reset`). 3PLs set up by hand disappear on a warehouse reset.
+
+Next: Phase 5 step 6, the marketing website: product, pricing (the three plans), the security model, a link to the live demo, and the demo request form. Explain the plan and ask before building.
 
 ## Working with the software factory
 

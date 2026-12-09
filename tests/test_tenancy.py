@@ -114,7 +114,9 @@ def test_every_warehouse_table_with_a_3pl_has_row_level_security(warehouse_conn)
     assert unwalled == []
 
 
-def test_every_table_the_web_users_can_read_has_row_level_security(approvals, warehouse_conn):
+def test_every_table_the_web_users_can_read_has_row_level_security(
+    approvals, sales, warehouse_conn
+):
     unwalled = warehouse_conn.execute(
         """
         SELECT DISTINCT g.table_schema || '.' || g.table_name
@@ -122,7 +124,7 @@ def test_every_table_the_web_users_can_read_has_row_level_security(approvals, wa
         JOIN pg_namespace n ON n.nspname = g.table_schema
         JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = g.table_name
         WHERE g.grantee IN ('dockhand_web', 'dockhand_approver', 'dockhand_portal',
-                            'dockhand_admin')
+                            'dockhand_admin', 'dockhand_public')
           AND NOT c.relrowsecurity
         UNION
         SELECT DISTINCT g.table_schema || '.' || g.table_name
@@ -130,14 +132,16 @@ def test_every_table_the_web_users_can_read_has_row_level_security(approvals, wa
         JOIN pg_namespace n ON n.nspname = g.table_schema
         JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = g.table_name
         WHERE g.grantee IN ('dockhand_web', 'dockhand_approver', 'dockhand_portal',
-                            'dockhand_admin')
+                            'dockhand_admin', 'dockhand_public')
           AND NOT c.relrowsecurity
         """
     ).fetchall()
 
     # The simulated clock holds no tenant's data, and an instructions version is the same
-    # text for every 3PL (it is the agent's instructions, not anything a 3PL wrote)
+    # text for every 3PL (it is the agent's instructions, not anything a 3PL wrote); the
+    # price plans are the same for every 3PL too
     assert {row[0] for row in unwalled} == {
         "warehouse.simulator_clock",
         "dockhand.instruction_versions",
+        "sales.plans",
     }

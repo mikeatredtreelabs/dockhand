@@ -13,6 +13,9 @@ DEFAULT_APPROVER_DATABASE_URL = (
 DEFAULT_ADMIN_DATABASE_URL = (
     "postgresql://dockhand_admin:dockhand_admin@localhost:5433/dockhand"  # local only
 )
+DEFAULT_PUBLIC_DATABASE_URL = (
+    "postgresql://dockhand_public:dockhand_public@localhost:5433/dockhand"  # local only
+)
 DEFAULT_PORTAL_DATABASE_URL = (
     "postgresql://dockhand_portal:dockhand_portal@localhost:5433/dockhand"  # local only
 )
@@ -30,6 +33,8 @@ class Settings:
     portal_database_url: str = DEFAULT_PORTAL_DATABASE_URL
     # The admin desk: changes the signed-in admin's own 3PL's users and settings
     admin_database_url: str = DEFAULT_ADMIN_DATABASE_URL
+    # The public request desk: adds a "request a demo" form, nothing else
+    public_database_url: str = DEFAULT_PUBLIC_DATABASE_URL
 
 
 def get_settings() -> Settings:
@@ -42,4 +47,5 @@ def get_settings() -> Settings:
         secure_cookies=os.environ.get("COOKIE_SECURE", "true").lower() != "false",
         portal_database_url=os.environ.get("PORTAL_DATABASE_URL", DEFAULT_PORTAL_DATABASE_URL),
         admin_database_url=os.environ.get("ADMIN_DATABASE_URL", DEFAULT_ADMIN_DATABASE_URL),
+        public_database_url=os.environ.get("PUBLIC_DATABASE_URL", DEFAULT_PUBLIC_DATABASE_URL),
     )

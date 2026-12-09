@@ -26,6 +26,7 @@ from dockhand.knowledge.demo import demo_documents
 from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
 from dockhand.messages.store import reset_messages
 from dockhand.runs.ledger import RunLedger, reset_runs
+from dockhand.sales.store import reset_sales
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import (
     connect,
@@ -72,6 +73,10 @@ TEST_PORTAL_DATABASE_URL = os.environ.get(
 TEST_TENANT_ADMIN_DATABASE_URL = os.environ.get(
     "TEST_TENANT_ADMIN_DATABASE_URL",
     "postgresql://dockhand_admin:dockhand_admin@localhost:5433/dockhand_test",
+)
+TEST_PUBLIC_DATABASE_URL = os.environ.get(
+    "TEST_PUBLIC_DATABASE_URL",
+    "postgresql://dockhand_public:dockhand_public@localhost:5433/dockhand_test",
 )
 START_TIME = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
 
@@ -183,6 +188,14 @@ def approvals(warehouse_conn):
     reset_approvals(warehouse_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
     with connect_recorder(TEST_RECORDER_DATABASE_URL) as conn:
         yield ApprovalQueue(conn)
+
+
+@pytest.fixture
+def sales(warehouse_conn):
+    """Fresh sales tables (demo requests, plans, subscriptions), with the demo 3PLs on the
+    Starter plan from two months before this one."""
+    reset_sales(warehouse_conn, datetime.now(UTC).date())
+    yield warehouse_conn
 
 
 # The password every test user gets (test database only)

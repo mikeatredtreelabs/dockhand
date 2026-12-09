@@ -174,3 +174,9 @@ CREATE POLICY admin_own_budget ON dockhand.ai_budgets TO dockhand_admin
 GRANT USAGE ON SCHEMA dockhand TO dockhand_admin;
 GRANT SELECT (threepl_id, monthly_usd, run_max_turns, run_max_usd),
       UPDATE (monthly_usd, run_max_turns, run_max_usd) ON dockhand.ai_budgets TO dockhand_admin;
+
+-- Pretend billing (Phase 5 step 5, decision 0024): the admin desk counts the exceptions its
+-- own 3PL's agents handled each month, from three columns of the ledger. Nothing else.
+CREATE POLICY admin_counts_own ON dockhand.agent_runs FOR SELECT TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true));
+GRANT SELECT (threepl_id, subject, started_at) ON dockhand.agent_runs TO dockhand_admin;

@@ -92,7 +92,7 @@ uv run --env-file .env python -m dockhand.worker                # carries out de
 cd web && npm install && npm run dev                            # http://localhost:3000
 ```
 
-Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`). Admins (`admin@redclay.example`) also have the Admin page, for users, roles and the agents' settings (`docs/product/tenant-admin.md`).
+Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`). Admins (`admin@redclay.example`) also have the Admin page, for users, roles and the agents' settings (`docs/product/tenant-admin.md`), and a Billing page (pretend billing). Visitors can request a demo at `/request-demo`; read requests and set up a 3PL with `python -m dockhand.sales` (`docs/product/demo-requests-and-billing.md`).
 
 ## Repository layout
 
@@ -120,7 +120,7 @@ Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/acc
 | 2. Robust agent | Context and retrieval, budgets, error handling, first evals |
 | 3. Governance and observability | Permission tiers and approvals, audit trail, traces, cost |
 | 4. Multi-agent | Saved runs that pause and resume, supervisor routing, all eight agents |
-| 5. SaaS product | Tenancy, operations console, brand portal, sign-up, website, public demo |
+| 5. SaaS product | Tenancy, operations console, brand portal, tenant admin, demo requests and pretend billing, website, public demo |
 | 6. Platform extras | Model routing, evals that gate releases, MCP server, software factory |
 
 The full product brief is in [docs/product/product-brief.md](docs/product/product-brief.md). Instructions for coding agents working in this repository are in [AGENTS.md](AGENTS.md).

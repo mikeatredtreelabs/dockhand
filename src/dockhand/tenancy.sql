@@ -27,6 +27,11 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_admin') THEN
         CREATE ROLE dockhand_admin LOGIN PASSWORD 'dockhand_admin';  -- local only
     END IF;
+    -- The public request desk: adds a "request a demo" form, nothing else; it can't read
+    -- anyone's request (decision 0024)
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dockhand_public') THEN
+        CREATE ROLE dockhand_public LOGIN PASSWORD 'dockhand_public';  -- local only
+    END IF;
 END
 $$;
 

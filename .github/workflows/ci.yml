@@ -36,6 +36,7 @@ jobs:
       TEST_APPROVER_DATABASE_URL: postgresql://dockhand_approver:dockhand_approver@localhost:5432/dockhand_test
       TEST_PORTAL_DATABASE_URL: postgresql://dockhand_portal:dockhand_portal@localhost:5432/dockhand_test
       TEST_TENANT_ADMIN_DATABASE_URL: postgresql://dockhand_admin:dockhand_admin@localhost:5432/dockhand_test
+      TEST_PUBLIC_DATABASE_URL: postgresql://dockhand_public:dockhand_public@localhost:5432/dockhand_test
 
     steps:
       - uses: actions/checkout@v4
