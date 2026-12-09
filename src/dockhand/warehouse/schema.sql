@@ -361,8 +361,15 @@ CREATE TABLE messages (
     brand_id       TEXT REFERENCES brands (id),
     sender         TEXT NOT NULL CHECK (sender IN ('floor_staff', 'brand')),
     body           TEXT NOT NULL,
-    received_at    TIMESTAMPTZ NOT NULL,
-    CHECK (sender = 'floor_staff' OR brand_id IS NOT NULL)
+    received_at    TIMESTAMPTZ NOT NULL,  -- simulated time
+    -- Where it came from: the simulator's inbox (emails and floor notes), or a brand user's
+    -- question in the brand portal (decision 0022), with who asked and when (real time,
+    -- for the portal's daily limit)
+    source         TEXT NOT NULL DEFAULT 'simulator' CHECK (source IN ('simulator', 'portal')),
+    asked_by       TEXT,
+    asked_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (sender = 'floor_staff' OR brand_id IS NOT NULL),
+    CHECK (source = 'simulator' OR (sender = 'brand' AND asked_by IS NOT NULL))
 );
 
 -- The simulator's clock. One row. Simulated time moves one hour per step, so a restarted
@@ -535,3 +542,38 @@ ALTER TABLE invoice_lines ENABLE ROW LEVEL SECURITY;
 CREATE POLICY harness_scoped ON invoice_lines TO dockhand_agent, dockhand_actor USING (true);
 CREATE POLICY web_tenant_wall ON invoice_lines FOR SELECT TO dockhand_web
     USING (EXISTS (SELECT FROM invoices i WHERE i.invoice_number = invoice_lines.invoice_number));
+
+-- Questions from the brand portal (Phase 5 step 3b, decision 0022).
+--
+-- A brand user's question is a message like the brand emails the simulator writes, so the
+-- supervisor and brand support work it the same way. The portal adds it as
+-- dockhand_portal, which can add a message and nothing else: only for the signed-in brand
+-- (never as staff, never for another brand), only as a portal question, 1 to 1,000
+-- characters, and at most 10 per brand in a day. The API also allows at most 3 waiting for
+-- an answer (api/portal.py); the daily limit here is the backstop on cost. asked_at is
+-- not granted, so its default, the database's own time, cannot be faked.
+GRANT USAGE ON SCHEMA warehouse TO dockhand_portal;
+GRANT SELECT (id, sim_time) ON simulator_clock TO dockhand_portal;
+GRANT SELECT (message_number, threepl_id, brand_id, source, asked_at) ON messages
+    TO dockhand_portal;
+GRANT INSERT (threepl_id, brand_id, sender, body, received_at, source, asked_by) ON messages
+    TO dockhand_portal;
+GRANT USAGE ON SEQUENCE message_number_seq TO dockhand_portal;
+
+CREATE POLICY portal_reads_own ON messages FOR SELECT TO dockhand_portal
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+CREATE POLICY ask_own_brand ON messages FOR INSERT TO dockhand_portal
+    WITH CHECK (
+        sender = 'brand' AND source = 'portal'
+        AND brand_id = current_setting('dockhand.brand_id', true)
+        AND tenancy.web_can_see(threepl_id, brand_id)
+        AND length(body) BETWEEN 1 AND 1000
+        AND (SELECT count(*) FROM messages asked
+             WHERE asked.threepl_id = messages.threepl_id
+               AND asked.brand_id = messages.brand_id
+               AND asked.source = 'portal'
+               AND asked.asked_at > now() - interval '1 day') < 10
+    );
+
+-- The portal shows a brand its own messages, emails and portal questions alike
+GRANT SELECT ON messages TO dockhand_web;

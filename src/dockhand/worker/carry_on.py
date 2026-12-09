@@ -1,5 +1,5 @@
-"""Carry out decisions and requests made in the operations console (Phase 5, decisions
-0020 and 0021).
+"""Carry out decisions and requests made in the operations console and the brand portal
+(Phase 5, decisions 0020, 0021 and 0022).
 
 The console only records a person's decision; it never runs a tool or calls the model, so
 a click returns at once and the web server holds no warehouse-changing user. This worker
@@ -18,6 +18,10 @@ paused and carries it on.
 It also writes the briefings people ask for with the console's button (decision 0021): a
 request with no outcome yet is written with the briefing agent, and the outcome (the saved
 briefing, or why there is none) is recorded, so each request is written once.
+
+And it routes the questions brands ask in the brand portal (decision 0022): each portal
+question with no route yet goes through the supervisor, like a brand's email. Recording the
+route is what marks it done.
 """
 
 import logging
@@ -34,6 +38,9 @@ from dockhand.harness.conversation import Model
 from dockhand.harness.loop import RunResult
 from dockhand.harness.permissions import load_policy
 from dockhand.harness.tools import RunScope
+from dockhand.knowledge.store import KnowledgeBase
+from dockhand.messages.route import route_message
+from dockhand.messages.store import load_message, record_person_route
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
@@ -187,4 +194,74 @@ def write_requested_briefings(
         written = BriefingWritten(request_number, briefing_number, text)
         report(written)
         done.append(written)
+    return done
+
+
+# --- Questions from the brand portal (decision 0022) ----------------------------------
+
+_UNROUTED_PORTAL_QUESTIONS_SQL = """
+SELECT m.message_number
+FROM messages m
+WHERE m.source = 'portal'
+  AND NOT EXISTS (SELECT FROM dockhand.message_routes r
+                  WHERE r.message_number = m.message_number)
+ORDER BY m.asked_at, m.message_number
+"""
+
+ROUTING_FAILED = "Could not be routed. The worker's log says why."
+
+
+@dataclass(frozen=True)
+class QuestionRouted:
+    """What the worker did with one portal question."""
+
+    message_number: str
+    outcome: str  # "assigned" or "person"
+    agent: str | None
+    error: str | None = None
+
+
+def unrouted_portal_questions(reader: Conn) -> list[str]:
+    """Portal questions no route has been recorded for, oldest first. Only portal
+    questions: the simulator's emails are routed from the command line, as before."""
+    return [row[0] for row in reader.execute(_UNROUTED_PORTAL_QUESTIONS_SQL)]
+
+
+def route_portal_questions(
+    reader: Conn,
+    ledger: RunLedger,
+    new_model: Callable[[], Model],
+    *,
+    knowledge: KnowledgeBase | None,
+    actor_conn: Conn,
+    approvals: ApprovalQueue,
+    report: Callable[[QuestionRouted], None] = lambda done: None,
+) -> list[QuestionRouted]:
+    """Route each new portal question through the supervisor, exactly like a brand's email
+    (messages/route.py): it hands the question to brand support, whose reply pauses for a
+    person's approval, or to a specialist, or to a person.
+
+    If routing fails with an error, the question goes to a person, so a broken question is
+    never retried (and charged for) every few seconds.
+    """
+    done = []
+    for message_number in unrouted_portal_questions(reader):
+        message = load_message(reader, message_number)
+        try:
+            routed = route_message(
+                message,
+                new_model,
+                reader,
+                ledger,
+                knowledge=knowledge,
+                actor_conn=actor_conn,
+                approvals=approvals,
+            )
+            result = QuestionRouted(message_number, routed.route.outcome, routed.route.agent)
+        except Exception as error:  # a bug or a lost connection, not the model's choice
+            logger.exception("Could not route portal question %s", message_number)
+            record_person_route(ledger.conn, message, None, ROUTING_FAILED)
+            result = QuestionRouted(message_number, "person", None, type(error).__name__)
+        report(result)
+        done.append(result)
     return done

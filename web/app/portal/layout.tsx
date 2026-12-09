@@ -47,6 +47,7 @@ export default function PortalLayout({ children }: { children: ReactNode }) {
           {link("/portal", "Stock")}
           {link("/portal/orders", "Orders")}
           {link("/portal/invoices", "Invoices")}
+          {link("/portal/questions", "Questions")}
           <span className="ml-auto text-sm text-slate-500">{me.name}</span>
           <button onClick={signOut} className="text-sm text-slate-700 underline">
             Sign out

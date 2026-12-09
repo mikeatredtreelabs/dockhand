@@ -14,6 +14,7 @@ from pathlib import Path
 import psycopg
 
 from dockhand.agents.supervisor import Message, OpenException
+from dockhand.tenancy import ensure_tenancy
 from dockhand.warehouse.db import AgentConnection
 
 Conn = psycopg.Connection | AgentConnection
@@ -28,6 +29,7 @@ def reset_messages(conn: psycopg.Connection) -> None:
     reset), and leaves the ledger and budgets alone.
     """
     with conn.transaction():
+        ensure_tenancy(conn)  # the walls in the file call tenancy.web_can_see
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
 
 

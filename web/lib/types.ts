@@ -222,3 +222,26 @@ export type PortalInvoice = PortalInvoiceSummary & {
   }[];
   credits: { credit_number: string; line_no: number; amount_cents: number; created_at: string }[];
 };
+
+export type QuestionStatus = "waiting" | "being_answered" | "with_team" | "answered";
+
+export type PortalQuestion = {
+  message_number: string;
+  body: string;
+  source: "portal" | "simulator";
+  asked_by: string | null;
+  asked_at: string;
+  status: QuestionStatus;
+  reply: string | null;
+  replied_at: string | null;
+};
+
+export type PortalQuestions = {
+  questions: PortalQuestion[];
+  waiting: number;
+  asked_today: number;
+  max_waiting: number;
+  max_per_day: number;
+  can_ask: boolean;
+  why_not: string | null;
+};
