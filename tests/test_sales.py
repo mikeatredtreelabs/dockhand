@@ -67,6 +67,33 @@ def _requests(conn) -> list[tuple]:
     ).fetchall()
 
 
+# --- The public price list (Phase 5 step 6) ----------------------------------------------
+
+
+def test_anyone_can_read_the_price_plans(api):
+    response = TestClient(app).get("/api/plans")
+    assert response.status_code == 200
+    assert [(p["id"], p["price_cents"], p["included_exceptions"]) for p in response.json()] == [
+        ("starter", 49900, 300),
+        ("growth", 99900, 1000),
+        ("scale", 199900, 3000),
+    ]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE sales.plans SET price_cents = 0",
+        "INSERT INTO sales.plans VALUES ('free', 'Free', 0, 1, 0, 9)",
+        "SELECT * FROM sales.subscriptions",
+    ],
+)
+def test_the_public_desk_only_reads_the_plans(api, statement):
+    with psycopg.connect(TEST_PUBLIC_DATABASE_URL) as public:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            public.execute(statement)
+
+
 # --- Request a demo ---------------------------------------------------------------------
 
 

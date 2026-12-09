@@ -14,6 +14,7 @@ from dockhand.api import (
     console,
     demo_requests,
     insights,
+    plans,
     portal,
     subscription,
     warehouse,
@@ -28,6 +29,7 @@ app.include_router(portal.router)
 app.include_router(admin.router)
 app.include_router(subscription.router)
 app.include_router(demo_requests.router)
+app.include_router(plans.router)
 
 # Requests that change something must carry this header. A web page on another site cannot
 # add a custom header to a request to us without the browser first asking our permission

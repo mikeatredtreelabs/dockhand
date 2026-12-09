@@ -52,7 +52,7 @@ export default function RequestDemo() {
   );
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <div className="flex justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-xl font-semibold">Request a demo</h1>
         {sent ? (
@@ -118,6 +118,6 @@ export default function RequestDemo() {
           </form>
         )}
       </div>
-    </main>
+    </div>
   );
 }

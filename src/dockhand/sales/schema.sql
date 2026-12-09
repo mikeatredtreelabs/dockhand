@@ -68,6 +68,8 @@ GRANT SELECT (requested_at) ON sales.demo_requests TO dockhand_public;
 GRANT INSERT (name, email, company, warehouses, message) ON sales.demo_requests
     TO dockhand_public;
 GRANT USAGE ON SEQUENCE sales.demo_request_number_seq TO dockhand_public;
+-- The public website's Pricing page shows the plans (the same prices for everyone).
+GRANT SELECT ON sales.plans TO dockhand_public;
 
 -- Tenant admin's desk shows its own 3PL's plan and invoices on the Billing page, and can
 -- choose the plan for next month (decision 0024). It can't change the number of

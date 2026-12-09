@@ -92,7 +92,7 @@ uv run --env-file .env python -m dockhand.worker                # carries out de
 cd web && npm install && npm run dev                            # http://localhost:3000
 ```
 
-Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`). Admins (`admin@redclay.example`) also have the Admin page, for users, roles and the agents' settings (`docs/product/tenant-admin.md`), and a Billing page (pretend billing). Visitors can request a demo at `/request-demo`; read requests and set up a 3PL with `python -m dockhand.sales` (`docs/product/demo-requests-and-billing.md`).
+Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`. Brand users (for example `kettle-ridge@brands.example`) get the brand portal instead (`docs/product/brand-portal.md`). Admins (`admin@redclay.example`) also have the Admin page, for users, roles and the agents' settings (`docs/product/tenant-admin.md`), and a Billing page (pretend billing). The public website starts at `/` (`docs/product/marketing-website.md`). Visitors can request a demo at `/request-demo`; read requests and set up a 3PL with `python -m dockhand.sales` (`docs/product/demo-requests-and-billing.md`).
 
 ## Repository layout
 
