@@ -133,5 +133,9 @@ def test_every_table_the_web_users_can_read_has_row_level_security(approvals, wa
         """
     ).fetchall()
 
-    # The simulated clock holds no tenant's data
-    assert {row[0] for row in unwalled} == {"warehouse.simulator_clock"}
+    # The simulated clock holds no tenant's data, and an instructions version is the same
+    # text for every 3PL (it is the agent's instructions, not anything a 3PL wrote)
+    assert {row[0] for row in unwalled} == {
+        "warehouse.simulator_clock",
+        "dockhand.instruction_versions",
+    }

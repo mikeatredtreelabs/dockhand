@@ -34,6 +34,19 @@ const WORDS: Record<string, string> = {
   draft_credit: "Credit the brand",
   send_reply: "Reply to the brand",
   escalate: "Escalate to a person",
+  brand_support: "Brand support",
+  run_started: "Run started",
+  knowledge_retrieved: "Knowledge retrieved",
+  model_call: "Model call",
+  tool_requested: "Tool requested",
+  permission_decision: "Permission decision",
+  tool_result: "Tool result",
+  tool_retry: "Tool retried",
+  approval_requested: "Approval requested",
+  harness_note: "Harness note",
+  run_paused: "Run paused",
+  run_resumed: "Run resumed",
+  run_ended: "Run ended",
 };
 
 export function words(value: string | null | undefined): string {

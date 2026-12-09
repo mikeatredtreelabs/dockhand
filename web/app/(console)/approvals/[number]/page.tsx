@@ -57,6 +57,15 @@ export default function ApprovalPage() {
           {a.subject}
         </Link>{" "}
         for {a.brand_id}.
+        {a.run_id && (
+          <>
+            {" "}
+            <Link href={`/runs/${a.run_id}`} className="underline">
+              See every step of its run
+            </Link>
+            .
+          </>
+        )}
       </p>
 
       <div className="grid gap-4 md:grid-cols-2">
