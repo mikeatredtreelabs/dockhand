@@ -236,7 +236,7 @@ flowchart TB
 | Data | Kept in the `dockhand-db` volume | Starts empty every time |
 | Port | 5433, because a natively installed PostgreSQL already uses 5432 | 5432 |
 
-The Python code itself is not in a container. It runs directly with `uv` on your computer and on the GitHub runner, and only the database is containerized. Packaging the app as an image is decided later, with the hosting platform.
+The Python code itself is not in a container. It runs directly with `uv` on your computer and on the GitHub runner, and only the database is containerized. The hosted live demo runs on Vercel without containers: the FastAPI app as a Python function, the website as a Next.js app, and the database on Neon (decision 0026, [product/live-demo.md](product/live-demo.md)).
 
 Why it matters:
 

@@ -171,11 +171,11 @@ Recorded in `docs/decisions/0001-stack.md`, with the reasons.
 | Model access (development) | Headless Claude Code (`claude -p`) on the owner's subscription, model Claude Sonnet; tests use a scripted fake model; the public demo will need an API key (decision 0003) |
 | Embeddings (retrieval) | `fastembed` running `BAAI/bge-small-en-v1.5` locally (384 numbers per vector), stored in pgvector; tests use a fake embedder (decision 0004) |
 | Tools | Ruff for linting and formatting, pytest for tests, GitHub Actions for CI |
+| Hosting (Phase 5) | Vercel: two projects (website from `web/`, FastAPI from the root); database on Neon through the Vercel Marketplace (decision 0026) |
 | Where the work happens | Mostly in T3 Code, a GUI that runs coding agents such as Codex and Claude Code |
 
 ## Open decisions (ask me before choosing)
 
-- Hosting platform
 - Which Claude models handle routine vs. complex work beyond Phase 1's Sonnet (check current model names and prices at the time; do not rely on remembered ones)
 - Any library beyond the ones listed in "Decisions made"
 - Which real warehouse system to integrate first
@@ -291,7 +291,11 @@ Note on pull requests: Phase 5's pull requests were stacked, and each was merged
 
 - Step 6, the marketing website, is built (`docs/product/marketing-website.md`, decision 0025): six public pages in the same Next.js app, in the route group `web/app/(site)/` (Home at `/`, How it works, For brands, Pricing, Security, Built in the open), plus the demo request form inside the site's frame. `/` is now the home page, not a redirect to `/exceptions`. Pricing reads the plans from `sales.plans` through a public `GET /api/plans` (`src/dockhand/api/plans.py`, as `dockhand_public`, which may now read that table), the same rows the Billing page charges from. Screenshots of the real console and portal on invented data are in `web/public/screenshots/` (retake them when those pages change much). Copy stays honest: everything shown is invented, no customers or quotes, Pricing says no payment is taken, Security lists what isn't built. No live demo link until step 7 (the owner's choice).
 
-Next: Phase 5 step 7, the public demo deployment, with its two open decisions: the hosting platform, and how the public demo reaches the model (the subscription cannot serve visitors, decision 0003: an API key with a small hard cap, or replays of recorded runs). Add the live demo link to the website. Explain the plan and ask before building.
+- Step 7, the public live demo, is built (`docs/product/live-demo.md`, decision 0026). Hosted on Vercel in two projects from this repository (team `red-tree-labs`): the website from `web/` at https://dockhand-nu.vercel.app and the FastAPI backend from the root at https://dockhand-api.vercel.app (`index.py` hands Vercel `dockhand.api.main:app`; `.vercelignore` keeps `private/`, `web/`, tests, docs and `.env` files out of the upload). The database is Neon (free plan, `iad1`) from the Vercel Marketplace, filled by `python -m dockhand.hosting roles` (database users with new random passwords, written to the git-ignored `.env.hosted`; writing desks read-only; agent users can't log in) and `load --replace` (a snapshot of the local demo database without sessions, sign-in attempts, demo requests or checkpoints, every password replaced). `HOSTED_OWNER_URL` in `.env` is the Neon owner connection. The owner chose: look, don't act (no model calls in the demo, no API key), Neon, and one-click roles. `DEMO_MODE=true` makes the API refuse every change except `POST /api/demo/enter` (role `supervisor`, `admin` or `brand`; at most 300 demo sessions an hour), sign-out and demo requests; password sign-in is off; `/api/me` carries `demo_mode` and the console and portal show a banner. The website's `/demo` page has the three buttons, linked from the menu and the home page. The public request desk's setting is now `REQUEST_DESK_DATABASE_URL` (Vercel refuses secrets named `PUBLIC_*`). Deploy with `npx vercel@68.9.0 deploy --prod` from the root (backend) or `web/` (website).
+
+Phase 5 is done.
+
+Next: Phase 6, platform extras (model routing, evals that block releases, the MCP server, the complete software factory pipeline). Explain the plan and ask before building; the choice of models beyond Sonnet is an open decision.
 
 ## Working with the software factory
 

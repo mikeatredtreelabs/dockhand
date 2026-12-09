@@ -51,6 +51,8 @@ def get_settings() -> Settings:
         secure_cookies=os.environ.get("COOKIE_SECURE", "true").lower() != "false",
         portal_database_url=os.environ.get("PORTAL_DATABASE_URL", DEFAULT_PORTAL_DATABASE_URL),
         admin_database_url=os.environ.get("ADMIN_DATABASE_URL", DEFAULT_ADMIN_DATABASE_URL),
-        public_database_url=os.environ.get("PUBLIC_DATABASE_URL", DEFAULT_PUBLIC_DATABASE_URL),
+        public_database_url=os.environ.get(
+            "REQUEST_DESK_DATABASE_URL", DEFAULT_PUBLIC_DATABASE_URL
+        ),
         demo_mode=os.environ.get("DEMO_MODE", "false").lower() == "true",
     )

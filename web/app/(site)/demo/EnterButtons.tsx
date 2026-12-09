@@ -4,7 +4,13 @@ import { useEffect, useState } from "react";
 import { ApiError, api, post } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
-type Role = { role: "supervisor" | "brand" | "admin"; title: string; at: string; sees: string };
+type Role = {
+  role: "supervisor" | "brand" | "admin";
+  title: string;
+  button: string;
+  at: string;
+  sees: string;
+};
 
 // One button per role. The API signs the visitor in to that role's demo login; the visitor
 // never chooses an email or types a password. Off unless the server is the live demo.
@@ -50,7 +56,7 @@ export function EnterButtons({ roles }: { roles: readonly Role[] }) {
               disabled={!enabled || busy !== null}
               className="mt-5 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40"
             >
-              {busy === r.role ? "Opening…" : `Enter as ${r.title.toLowerCase()}`}
+              {busy === r.role ? "Opening…" : r.button}
             </button>
           </div>
         ))}

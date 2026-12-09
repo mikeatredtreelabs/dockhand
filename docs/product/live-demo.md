@@ -6,7 +6,7 @@ The live demo lets anyone look around Dockhand without asking first. On the webs
 
 It is **read-only**. Approving, rejecting, asking a question, changing settings and choosing a plan are all refused. Live agents call an AI model for every visitor, and the owner's subscription can't serve the public (decision 0003), so the demo shows runs recorded in advance instead. To see agents work their own exceptions, visitors request a demo.
 
-This is Phase 5 step 7 (decision 0026). The demo is hosted on Vercel, with the database on Neon.
+This is Phase 5 step 7 (decision 0026). The demo is hosted on Vercel, with the database on Neon: the website is at https://dockhand-nu.vercel.app (live demo at `/demo`), the backend at https://dockhand-api.vercel.app.
 
 ## How it works
 
@@ -20,7 +20,7 @@ flowchart LR
 
 ### Hosting
 
-- **Two Vercel projects from one repository.** The website, console and portal (the Next.js app in `web/`) are one project. The FastAPI backend is the other, deployed from the repository root (`[tool.vercel] entrypoint` in `pyproject.toml`). The browser only ever talks to the website. Next.js passes `/api/...` through to the backend's address (`API_URL`), so the session cookie stays on one site as before.
+- **Two Vercel projects from one repository.** The website, console and portal (the Next.js app in `web/`) are one project. The FastAPI backend is the other, deployed from the repository root: `[tool.vercel] entrypoint = "index:app"` in `pyproject.toml` names `index.py`, a three-line file that adds `src/` to the import path and hands Vercel the real app. The browser only ever talks to the website. Next.js passes `/api/...` through to the backend's address (`API_URL`), so the session cookie stays on one site as before.
 - **`.vercelignore`** keeps the backend's upload to the Python code: no `web/`, tests, docs, `.env` files, and never `private/`.
 - **The database is Neon,** from the Vercel Marketplace: PostgreSQL 17 with pgvector and row-level security, like the local one. The backend uses Neon's direct connection, because Dockhand's connections set options when they open, which the pooled connection doesn't allow.
 - **No agents, worker or simulator run in the demo.** Nothing calls the model, so the demo costs nothing per visitor. The warehouse is frozen at the moment of the snapshot.
@@ -31,6 +31,10 @@ flowchart LR
 
 1. `roles` creates Dockhand's database users with new random passwords and writes the web app's six connection strings to `.env.hosted` (git-ignored), to copy into Vercel. The desks that write locally (decisions, questions, admin) are set to read-only transactions. The agent, actor and recorder users exist only so the copied grants and policies can name them; they cannot log in.
 2. `load --replace` drops the hosted schemas and copies a snapshot of the local demo database, through Docker's `pg_dump` and `psql`. Left out: sessions, sign-in attempts, demo requests and saved run conversations (checkpoints). Every login's password is replaced with an unknown one, since nobody signs in with a password in the demo.
+
+### Deploying
+
+From a signed-in Vercel command line (`npx vercel@68.9.0`): the backend deploys from the repository root (`vercel deploy --prod`), the website from `web/`. Backend settings: the six connection strings from `.env.hosted` (`AUTH_`, `WEB_`, `APPROVER_`, `PORTAL_`, `ADMIN_` and `REQUEST_DESK_DATABASE_URL`, as sensitive variables) and `DEMO_MODE=true`. Website setting: `API_URL`, the backend's address. To refresh the demo, record new runs locally, then run `python -m dockhand.hosting load --replace`; no redeploy is needed.
 
 ### Demo mode
 

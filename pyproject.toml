@@ -44,4 +44,4 @@ select = ["E", "F", "I", "B", "UP", "S"]
 
 # The hosted live demo's backend on Vercel (decision 0026): the FastAPI app to serve
 [tool.vercel]
-entrypoint = "dockhand.api.main:app"
+entrypoint = "index:app"

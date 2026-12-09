@@ -38,7 +38,7 @@ LOGIN_ROLES = {
     "dockhand_approver": ("APPROVER_DATABASE_URL", False),
     "dockhand_portal": ("PORTAL_DATABASE_URL", False),
     "dockhand_admin": ("ADMIN_DATABASE_URL", False),
-    "dockhand_public": ("PUBLIC_DATABASE_URL", True),  # "request a demo" forms
+    "dockhand_public": ("REQUEST_DESK_DATABASE_URL", True),  # "request a demo" forms
 }
 NO_LOGIN_ROLES = ("dockhand_agent", "dockhand_actor", "dockhand_recorder")
 
@@ -100,7 +100,8 @@ def roles() -> None:
     with psycopg.connect(owner, autocommit=True) as conn:
         passwords = set_up_roles(conn)
     lines = [f"{LOGIN_ROLES[r][0]}={role_url(owner, r, pw)}" for r, pw in passwords.items()]
-    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Plain line endings: on Windows a carriage return would end up inside the strings
+    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"Set new passwords for {len(passwords)} users; connection strings in {OUTPUT}.")
 
 

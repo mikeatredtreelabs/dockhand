@@ -10,18 +10,21 @@ const ROLES = [
   {
     role: "supervisor",
     title: "Warehouse supervisor",
+    button: "Enter as a supervisor",
     at: "Red Clay Fulfillment",
     sees: "The exceptions queue, actions waiting for approval, every run's audit trail, the cost dashboard and daily briefings.",
   },
   {
     role: "brand",
     title: "Brand",
+    button: "Enter as a brand",
     at: "Kettle Ridge Coffee",
     sees: "The brand portal: its own stock, orders and invoices, and questions answered by the brand support agent.",
   },
   {
     role: "admin",
     title: "3PL admin",
+    button: "Enter as an admin",
     at: "Red Clay Fulfillment",
     sees: "Everything a supervisor sees, plus users and roles, the agents' limits and AI budget, and the pretend Billing page.",
   },
