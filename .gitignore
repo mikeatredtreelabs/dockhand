@@ -27,3 +27,7 @@ private/
 
 # Eval reports (python -m dockhand.evals): local results, not committed
 eval-results/
+
+# Next.js and TypeScript build files
+next-env.d.ts
+*.tsbuildinfo

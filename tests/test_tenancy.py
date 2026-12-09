@@ -112,3 +112,26 @@ def test_every_warehouse_table_with_a_3pl_has_row_level_security(warehouse_conn)
     ).fetchall()
 
     assert unwalled == []
+
+
+def test_every_table_the_web_users_can_read_has_row_level_security(approvals, warehouse_conn):
+    unwalled = warehouse_conn.execute(
+        """
+        SELECT DISTINCT g.table_schema || '.' || g.table_name
+        FROM information_schema.table_privileges g
+        JOIN pg_namespace n ON n.nspname = g.table_schema
+        JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = g.table_name
+        WHERE g.grantee IN ('dockhand_web', 'dockhand_approver')
+          AND NOT c.relrowsecurity
+        UNION
+        SELECT DISTINCT g.table_schema || '.' || g.table_name
+        FROM information_schema.column_privileges g
+        JOIN pg_namespace n ON n.nspname = g.table_schema
+        JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = g.table_name
+        WHERE g.grantee IN ('dockhand_web', 'dockhand_approver')
+          AND NOT c.relrowsecurity
+        """
+    ).fetchall()
+
+    # The simulated clock holds no tenant's data
+    assert {row[0] for row in unwalled} == {"warehouse.simulator_clock"}

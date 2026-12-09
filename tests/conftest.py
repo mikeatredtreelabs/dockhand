@@ -61,6 +61,10 @@ TEST_WEB_DATABASE_URL = os.environ.get(
     "TEST_WEB_DATABASE_URL",
     "postgresql://dockhand_web:dockhand_web@localhost:5433/dockhand_test",
 )
+TEST_APPROVER_DATABASE_URL = os.environ.get(
+    "TEST_APPROVER_DATABASE_URL",
+    "postgresql://dockhand_approver:dockhand_approver@localhost:5433/dockhand_test",
+)
 START_TIME = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)
 
 
@@ -180,6 +184,8 @@ TEST_PASSWORD = "correct horse battery"  # noqa: S105 - test database only, not 
 TEST_USERS = (
     ("admin@redclay.example", "Rosa", catalog.THREEPL_ID, "admin", None),
     ("viewer@redclay.example", "Victor", catalog.THREEPL_ID, "viewer", None),
+    ("supervisor@redclay.example", "Sam", catalog.THREEPL_ID, "supervisor", None),
+    ("accounts@redclay.example", "Ava", catalog.THREEPL_ID, "account_manager", None),
     ("kettle@brands.example", "Kettle team", catalog.THREEPL_ID, "brand_user", "kettle-ridge"),
     ("admin@harborpoint.example", "Hana", catalog.OTHER_THREEPL_ID, "admin", None),
 )

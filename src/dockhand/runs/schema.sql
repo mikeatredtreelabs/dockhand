@@ -128,3 +128,25 @@ GRANT SELECT, INSERT ON dockhand.agent_runs TO dockhand_recorder;
 -- checkpoints, which hold whole conversations.
 GRANT USAGE ON SCHEMA dockhand TO dockhand_agent;
 GRANT SELECT ON dockhand.agent_runs, dockhand.ai_budgets TO dockhand_agent;
+
+-- Tenant walls on the run records (Phase 5, decision 0020). The operations console reads
+-- the ledger (which agent worked an exception, how it ended) and the events (what the
+-- agent looked at, its final answer) as dockhand_web, behind the same wall as the
+-- warehouse tables: only the signed-in user's 3PL, and for a brand user only their brand.
+-- A run with no brand (the briefing, a floor staff note) is visible to the 3PL's staff
+-- only. The recorder and the agent user keep every row (harness_scoped): the harness
+-- scopes each run itself.
+ALTER TABLE dockhand.agent_runs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.agent_runs TO dockhand_recorder, dockhand_agent
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.agent_runs FOR SELECT TO dockhand_web
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+
+ALTER TABLE dockhand.run_events ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.run_events TO dockhand_recorder
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.run_events FOR SELECT TO dockhand_web
+    USING (tenancy.web_can_see(threepl_id, brand_id));
+
+GRANT USAGE ON SCHEMA dockhand TO dockhand_web, dockhand_approver;
+GRANT SELECT ON dockhand.agent_runs, dockhand.run_events TO dockhand_web;

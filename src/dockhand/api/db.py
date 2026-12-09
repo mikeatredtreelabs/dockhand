@@ -33,21 +33,19 @@ def brand_scope(user: User) -> str:
 
 
 @contextmanager
-def scoped_connection(url: str, user: User) -> Iterator[psycopg.Connection]:
-    """A read-only connection whose queries see only this user's 3PL and brand.
+def scoped_connection(url: str, user: User, read_only: bool = True) -> Iterator[psycopg.Connection]:
+    """A connection whose queries see only this user's 3PL and brand, in one transaction.
 
-    The scope is set with set_config(..., true), which lasts until the transaction ends, so
-    it can never carry over to another request.
+    Read only unless asked otherwise (the decision desk writes a decision). The scope is set
+    with set_config(..., true), which lasts until the transaction ends, so it can never carry
+    over to another request.
     """
+    options = "-c search_path=warehouse,public "
+    if read_only:
+        options += "-c default_transaction_read_only=on "
+    options += f"-c statement_timeout={WEB_STATEMENT_TIMEOUT_MS}"
     with (
-        psycopg.connect(
-            url,
-            options=(
-                "-c search_path=warehouse,public -c default_transaction_read_only=on "
-                f"-c statement_timeout={WEB_STATEMENT_TIMEOUT_MS}"
-            ),
-            connect_timeout=CONNECT_TIMEOUT_S,
-        ) as conn,
+        psycopg.connect(url, options=options, connect_timeout=CONNECT_TIMEOUT_S) as conn,
         conn.transaction(),
     ):
         conn.execute(

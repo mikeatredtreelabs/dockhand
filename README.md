@@ -84,7 +84,15 @@ uv run --env-file .env python -m dockhand.accounts --reset   # demo users for bo
 uv run --env-file .env uvicorn dockhand.api.main:app --reload
 ```
 
-Then open http://localhost:8000/health, or sign in with `POST /api/auth/sign-in` (see `docs/product/accounts-and-tenancy.md`).
+The operations console (Phase 5) runs as three programs:
+
+```bash
+uv run --env-file .env uvicorn dockhand.api.main:app --reload   # the API, port 8000
+uv run --env-file .env python -m dockhand.worker                # carries out decisions made in the console
+cd web && npm install && npm run dev                            # http://localhost:3000
+```
+
+Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/accounts-and-tenancy.md`) with `DEMO_USER_PASSWORD`. See `docs/product/operations-console.md`.
 
 ## Repository layout
 
@@ -98,7 +106,8 @@ Then open http://localhost:8000/health, or sign in with `POST /api/auth/sign-in`
 | `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
 | `src/dockhand/accounts/` | Users, roles, passwords and sessions for the web app |
 | `src/dockhand/api/` | The FastAPI backend: sign-in, and data behind the tenant walls |
-| `web/` | The Next.js frontend (Phase 5) |
+| `src/dockhand/worker/` | Carries out decisions made in the console |
+| `web/` | The Next.js frontend: the operations console (Phase 5) |
 | `tests/` | Tests, run in CI on every push |
 | `docs/` | How everything works; start at `docs/README.md` |
 
