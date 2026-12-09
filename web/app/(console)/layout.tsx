@@ -48,6 +48,9 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
           <span className="mr-4 font-semibold">Dockhand</span>
           {canView && link("/exceptions", "Exceptions")}
           {canView && link("/approvals", "Approvals", pending?.length)}
+          {canView && link("/runs", "Runs")}
+          {canView && link("/dashboard", "Dashboard")}
+          {canView && link("/briefings", "Briefings")}
           <span className="ml-auto text-sm text-slate-500">
             {me.name} · {me.role.replace("_", " ")}
           </span>

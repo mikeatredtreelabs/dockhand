@@ -1,4 +1,5 @@
-"""Carry out decisions made in the operations console (Phase 5, decision 0020).
+"""Carry out decisions and requests made in the operations console (Phase 5, decisions
+0020 and 0021).
 
 The console only records a person's decision; it never runs a tool or calls the model, so
 a click returns at once and the web server holds no warehouse-changing user. This worker
@@ -13,6 +14,10 @@ A decision is waiting when it was approved and has no outcome yet, or when its r
 checkpoint is still paused on it. Once both are done, neither is true, so nothing is ever
 carried out twice. If the worker dies between the two, the next pass finds the run still
 paused and carries it on.
+
+It also writes the briefings people ask for with the console's button (decision 0021): a
+request with no outcome yet is written with the briefing agent, and the outcome (the saved
+briefing, or why there is none) is recorded, so each request is written once.
 """
 
 import logging
@@ -24,10 +29,12 @@ import psycopg
 from dockhand.agents.common import all_tools
 from dockhand.agents.resume import ResumeError, after_decision
 from dockhand.approvals.store import ApprovalError, ApprovalQueue, run_approved
+from dockhand.briefing.store import write_briefing
 from dockhand.harness.conversation import Model
 from dockhand.harness.loop import RunResult
 from dockhand.harness.permissions import load_policy
 from dockhand.harness.tools import RunScope
+from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
 logger = logging.getLogger(__name__)
@@ -125,4 +132,59 @@ def carry_out_waiting(
             result = CarriedOut(number, None, None, "internal error")
         report(result)
         done.append(result)
+    return done
+
+
+@dataclass(frozen=True)
+class BriefingWritten:
+    request_number: str
+    briefing_number: str | None  # None if the run did not finish with a briefing
+    result: str
+
+
+_OPEN_BRIEFING_REQUESTS_SQL = """
+SELECT r.request_number, r.threepl_id
+FROM dockhand.briefing_requests r
+WHERE NOT EXISTS (SELECT FROM dockhand.briefing_request_outcomes o
+                  WHERE o.request_number = r.request_number)
+ORDER BY r.requested_at, r.request_number
+"""
+
+
+def open_briefing_requests(recorder: psycopg.Connection) -> list[tuple[str, str]]:
+    """Briefing requests not yet written, oldest first: (request number, 3PL)."""
+    return [(row[0], row[1]) for row in recorder.execute(_OPEN_BRIEFING_REQUESTS_SQL)]
+
+
+def write_requested_briefings(
+    recorder: psycopg.Connection,
+    model: Model,
+    tools_conn: Conn,
+    report: Callable[[BriefingWritten], None] = lambda done: None,
+) -> list[BriefingWritten]:
+    """Write every open briefing request with the briefing agent, and record each outcome."""
+    done = []
+    for request_number, threepl_id in open_briefing_requests(recorder):
+        run_id = briefing_number = None
+        try:
+            result, briefing_number = write_briefing(
+                threepl_id, model, tools_conn, RunLedger(recorder)
+            )
+            run_id = result.run_id
+            text = (
+                f"Saved as {briefing_number}."
+                if briefing_number
+                else f"Not saved: the run {result.status} ({result.stop_reason})."
+            )
+        except Exception:
+            logger.exception("Could not write briefing request %s", request_number)
+            text = "Could not write the briefing. The worker's log says why."
+        recorder.execute(
+            "INSERT INTO dockhand.briefing_request_outcomes "
+            "(request_number, briefing_number, run_id, result) VALUES (%s, %s, %s, %s)",
+            (request_number, briefing_number, run_id, text),
+        )
+        written = BriefingWritten(request_number, briefing_number, text)
+        report(written)
+        done.append(written)
     return done

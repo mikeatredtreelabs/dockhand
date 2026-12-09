@@ -79,3 +79,99 @@ export type ApprovalDetail = {
   evidence: Evidence[];
   answer_after: string | null;
 };
+
+// --- Step 2b: audit trail, dashboards, briefings (src/dockhand/api/insights.py) ---
+
+export type RunSummary = {
+  run_id: string;
+  agent: string;
+  subject: string;
+  brand_id: string | null;
+  model: string;
+  parts: number;
+  status: string;
+  stop_reason: string;
+  turns: number;
+  cost_usd: number;
+  started_at: string;
+  ended_at: string;
+};
+
+export type RunEvent = {
+  seq: number;
+  kind: string;
+  at: string;
+  data: Record<string, unknown>;
+};
+
+export type RunTrace = {
+  run_id: string;
+  agent: string | null;
+  subject: string | null;
+  brand_id: string | null;
+  model: string | null;
+  instructions_version: string | null;
+  policy_version: string | null;
+  parts: RunSummary[];
+  events: RunEvent[];
+};
+
+export type Instructions = {
+  version: string;
+  agent: string;
+  instructions: string;
+  first_used: string;
+};
+
+export type AgentLine = {
+  agent: string;
+  runs: number;
+  stopped: number;
+  tokens: number;
+  cost_usd: number;
+  actions_held: number;
+  approved: number;
+  rejected: number;
+  override_rate_pct: number | null;
+};
+
+export type Dashboard = {
+  month: string;
+  months: string[];
+  since: string;
+  budget_usd: number | null;
+  spent_this_month_usd: number;
+  agents: AgentLine[];
+  daily_cost: { day: string; cost_usd: number }[];
+  exception_volume: { day: string; type: string; count: number }[];
+  stopped_runs: {
+    run_id: string;
+    agent: string;
+    subject: string;
+    stop_reason: string;
+    ended_at: string;
+  }[];
+};
+
+export type BriefingRequest = {
+  request_number: string;
+  requested_by: string;
+  requested_at: string;
+  result: string | null;
+  briefing_number: string | null;
+};
+
+export type Briefings = {
+  briefings: { briefing_number: string; run_id: string; headline: string; written_at: string }[];
+  latest_request: BriefingRequest | null;
+  can_request: boolean;
+};
+
+export type Briefing = {
+  briefing_number: string;
+  run_id: string;
+  body: string;
+  figures: Record<string, unknown>;
+  findings: Record<string, unknown> | null;
+  written_at: string;
+};

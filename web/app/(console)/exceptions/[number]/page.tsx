@@ -84,7 +84,9 @@ export default function ExceptionPage() {
               {data.runs.map((r) => (
                 <tr key={`${r.run_id}-${r.part}`} className="border-t border-slate-100">
                   <td className="py-1 font-mono text-xs">
-                    {r.run_id}
+                    <Link href={`/runs/${r.run_id}`} className="underline">
+                      {r.run_id}
+                    </Link>
                     {r.part > 1 && ` (part ${r.part})`}
                   </td>
                   <td>{r.agent}</td>

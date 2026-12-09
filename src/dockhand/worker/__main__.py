@@ -1,4 +1,5 @@
-"""Run the worker: carry out decisions made in the operations console (decision 0020).
+"""Run the worker: carry out decisions made in the operations console, and write the
+briefings people ask for there (decisions 0020 and 0021).
 
     uv run --env-file .env python -m dockhand.worker          # keep checking every 5 seconds
     uv run --env-file .env python -m dockhand.worker --once   # carry out what is waiting, then stop
@@ -15,7 +16,13 @@ import time
 from dockhand.approvals.store import ApprovalQueue
 from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.warehouse.db import AgentConnection, connect_actor, connect_recorder
-from dockhand.worker.carry_on import CarriedOut, carry_out_waiting, try_lock
+from dockhand.worker.carry_on import (
+    BriefingWritten,
+    CarriedOut,
+    carry_out_waiting,
+    try_lock,
+    write_requested_briefings,
+)
 
 POLL_SECONDS = 5
 
@@ -31,6 +38,10 @@ def _report(done: CarriedOut) -> None:
         else " No paused run was waiting on it."
     )
     print(f"{done.approval_number}:{ran}{run}", flush=True)
+
+
+def _report_briefing(done: BriefingWritten) -> None:
+    print(f"{done.request_number}: {done.result}", flush=True)
 
 
 def main() -> int:
@@ -53,6 +64,7 @@ def main() -> int:
         print("Worker started. Waiting for decisions from the console.", flush=True)
         while True:
             carry_out_waiting(queue, model, reader, actor, report=_report)
+            write_requested_briefings(recorder, model, reader, report=_report_briefing)
             if args.once:
                 return 0
             time.sleep(POLL_SECONDS)

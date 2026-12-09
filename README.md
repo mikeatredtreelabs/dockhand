@@ -88,7 +88,7 @@ The operations console (Phase 5) runs as three programs:
 
 ```bash
 uv run --env-file .env uvicorn dockhand.api.main:app --reload   # the API, port 8000
-uv run --env-file .env python -m dockhand.worker                # carries out decisions made in the console
+uv run --env-file .env python -m dockhand.worker                # carries out decisions and briefing requests from the console
 cd web && npm install && npm run dev                            # http://localhost:3000
 ```
 
@@ -106,7 +106,7 @@ Sign in as `supervisor@redclay.example` (or another demo user, `docs/product/acc
 | `src/dockhand/warehouse/` | The simulated warehouse system and data generator |
 | `src/dockhand/accounts/` | Users, roles, passwords and sessions for the web app |
 | `src/dockhand/api/` | The FastAPI backend: sign-in, and data behind the tenant walls |
-| `src/dockhand/worker/` | Carries out decisions made in the console |
+| `src/dockhand/worker/` | Carries out decisions and briefing requests made in the console |
 | `web/` | The Next.js frontend: the operations console (Phase 5) |
 | `tests/` | Tests, run in CI on every push |
 | `docs/` | How everything works; start at `docs/README.md` |

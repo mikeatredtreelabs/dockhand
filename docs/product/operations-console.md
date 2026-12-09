@@ -7,7 +7,11 @@ The operations console is the website a 3PL's staff use every day. Step 2a (deci
 - **Exceptions queue:** every open exception, which agent worked it, where it stands (not yet worked, worked by an agent, waiting for a person), and the start of the agent's proposed resolution. One page per exception shows what the warehouse recorded, every agent run on it, its approvals, and the full answer.
 - **Approvals:** every action an agent asked a person to approve, waiting ones first. One page per request shows what the agent asked to do, why the policy held it, and what the agent looked up first, with **Approve** and **Reject** buttons that work on a phone.
 
-The audit trail, dashboards and briefings come in step 2b.
+Step 2b (decision 0021) adds what a manager or auditor looks at:
+
+- **Audit trail:** every agent run since the warehouse's last reset, and one page per run with every step the harness recorded (component 8), in order: knowledge retrieved, each model call with tokens and cost, each tool request, the permission decision, the result, approvals, pauses and resumes, and how it ended. It names the model, the policy version and the instructions version, and shows the exact instructions text behind that version.
+- **Dashboard:** for a chosen month, the AI budget and what is spent, AI cost by agent and by day, exceptions raised per simulated day by type, runs, held actions and the override rate per agent, and the runs that stopped before finishing. Charts use Recharts.
+- **Briefings:** the saved operations briefings (decision 0018), each with the figures code counted for it, and a **Write today's briefing** button for admins and supervisors.
 
 It's a Next.js app in `web/`, styled with Tailwind CSS, on top of the FastAPI backend and the sign-in and tenant walls from step 1 ([accounts-and-tenancy.md](accounts-and-tenancy.md)).
 
@@ -23,6 +27,12 @@ It's a Next.js app in `web/`, styled with Tailwind CSS, on top of the FastAPI ba
 | `/approvals` | `GET /api/console/approvals` | 3PL staff |
 | `/approvals/APR-…` | `GET /api/console/approvals/{number}` | 3PL staff |
 | Approve or Reject button | `POST /api/console/approvals/{number}/decision` | The roles that may decide that tool |
+| `/runs` | `GET /api/console/runs` | 3PL staff |
+| `/runs/R-…` | `GET /api/console/runs/{run_id}`, and `GET /api/console/instructions/{version}` for the text | 3PL staff |
+| `/dashboard` | `GET /api/console/dashboard?month=YYYY-MM` | 3PL staff |
+| `/briefings` | `GET /api/console/briefings` | 3PL staff |
+| `/briefings/BRF-…` | `GET /api/console/briefings/{number}` | 3PL staff |
+| Write today's briefing button | `POST /api/console/briefings/request` | Admin, supervisor (`request_briefing`) |
 
 The browser only ever talks to the Next.js app. Next.js passes every `/api/...` request through to FastAPI (`web/next.config.ts`), so the session cookie stays on one site and no cross-site permissions are needed. Pages reload their data every few seconds, so the queue stays current while agents and the worker change things. Brand users can sign in but see no console; their portal is step 3.
 
@@ -67,9 +77,45 @@ sequenceDiagram
 
 The web server never changes the warehouse and never calls the model. Nothing is carried out twice: once the call has an outcome and the run has moved on, the decision no longer counts as waiting.
 
+### What the dashboard counts
+
+| Figure | Counted from | Period |
+|---|---|---|
+| Budget and spent | `ai_budgets` and every `agent_runs` row this month | The whole calendar month (UTC), even before a reset: money spent is spent |
+| Cost, tokens, runs, stopped runs by agent | `agent_runs` | The month, from the last reset if that is later |
+| Held, approved, rejected, override rate | `approval_requests` and `approval_decisions` | The same |
+| Exceptions per day by type | `warehouse.exceptions`, by simulated day | Since the last reset (a reset deletes the warehouse's exceptions) |
+
+The override rate is the share of decided held actions a person rejected. With nothing decided it shows a dash, not 0%, because no decisions is not the same as no overrides. Every figure is counted by SQL in FastAPI; the browser only draws it.
+
+### A briefing on request
+
+```mermaid
+sequenceDiagram
+    participant P as Supervisor
+    participant A as FastAPI
+    participant DD as Decision desk<br/>(dockhand_approver)
+    participant K as Worker
+    participant B as Briefing agent
+    P->>A: POST /api/console/briefings/request
+    A->>A: role has request_briefing? budget left?
+    A->>DD: lock the 3PL, any open request? if not, INSERT request
+    A-->>P: 202: being written
+    K->>K: every 5 s: requests without an outcome
+    K->>B: write_briefing for that 3PL (about $0.10)
+    B-->>K: saved as BRF-… or not saved, with why
+    K->>K: record the outcome (recorder)
+    P->>A: page reloads every 5 s
+    A-->>P: the new briefing at the top
+```
+
+The click only adds a request, like an approval decision; the worker runs the briefing agent (decision 0018) and records the outcome as the recorder user. A 3PL can have only one open request at a time, so repeated clicks cannot run up cost: FastAPI takes a lock per 3PL while it checks, and the database's insert policy refuses a second open request anyway. A request is refused when the 3PL has no budget set or none left this month, and the run itself still has its own limits.
+
 ### What the web app can read
 
 Everything the console reads is behind the tenant walls. `dockhand_web` now also reads `dockhand.agent_runs`, `dockhand.run_events` and the three approval tables, each with row-level security (`web_tenant_wall`). Decisions and outcomes have no 3PL column, so a row is visible when its request is. It also reads `warehouse.simulator_clock`, which holds no tenant's data: the console counts only Dockhand records from after the warehouse's last reset (decision 0018). A test fails if the web users can read any table without row-level security, the clock aside.
+
+Step 2b adds `dockhand.briefings`, `dockhand.briefing_requests`, `dockhand.briefing_request_outcomes` and `dockhand.ai_budgets`, all behind walls that let only the 3PL's own staff in (a briefing and a budget are about the whole 3PL, so no brand user sees them). It also adds `dockhand.instruction_versions` without a wall: each row is an agent's instructions text, the same for every 3PL, and holds nothing a 3PL or brand wrote. The wall test lists it as the second allowed exception.
 
 The function every wall calls, `tenancy.web_can_see`, now lives in its own `tenancy` schema (`src/dockhand/tenancy.sql`), which no reset drops. Before, it lived in the warehouse schema, and dropping that schema on a warehouse reset would silently have dropped every policy that uses it, including those on Dockhand's own tables.
 
@@ -89,8 +135,13 @@ cd web && npm install && npm run dev                            # the console, h
 - **Crash between the call and its outcome.** If the worker dies after running an approved call but before saving the outcome, the next pass runs the call again. The acting tools refuse repeats (one adjustment per count, one claim per damage report, one credit per line, one reply per message), except a recount request, which could be asked twice.
 - **Agent answers shown as plain text**, with `**bold**` made bold by splitting the text, never by inserting HTML, so nothing an agent or a brand wrote can run in the browser.
 - **Polling, not live updates.** Simple and enough for a demo; server-sent events can come later.
+- **Briefings through the worker** (decision 0021). Same pattern as decisions: the web server never calls the model. One open request per 3PL caps what clicking can cost.
+- **Dashboards for all 3PL staff, counted since the last reset.** Cost and override figures are not secret inside a 3PL, and a viewer may need them. Runs from before the reset are about an earlier warehouse, so they are left out, except from the budget.
+- **The trail shows the recorded data as text.** Tool results and answers can hold words a brand or the model wrote; they are shown with React's plain text, never as HTML.
 - **Next.js agent rules switched off.** Next.js 16.4 writes its own `AGENTS.md` into `web/`; the project keeps one rule file at the root (`agentRules: false`).
 
 ## In short
 
 The console shows a 3PL's staff every open exception, which agent worked it and what it proposed, and every action waiting for a person, with what the agent looked up first. A click on Approve or Reject only records the decision, through a database user that can do nothing else and only for the user's own 3PL. A separate worker then runs the approved call and lets the agent finish its run, so the web server never changes the warehouse or calls the model.
+
+Step 2b adds the audit trail (every step of every run, with the model and the exact instructions it ran on), a dashboard of cost, budget, exception volume and how often people overrule the agents, and the saved briefings, with a button that asks the worker to write a new one.

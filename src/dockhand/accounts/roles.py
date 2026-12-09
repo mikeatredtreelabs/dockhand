@@ -20,6 +20,8 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "decide_approvals": frozenset({"admin", "supervisor"}),
     # Approve brand replies and billing credits
     "decide_brand_matters": frozenset({"admin", "supervisor", "account_manager"}),
+    # Ask for a new operations briefing, which the worker writes with the model (decision 0021)
+    "request_briefing": frozenset({"admin", "supervisor"}),
     # Users, roles, limits, enabled actions and the AI budget
     "manage_tenant": frozenset({"admin"}),
     # The brand portal

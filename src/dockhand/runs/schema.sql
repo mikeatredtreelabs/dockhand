@@ -150,3 +150,16 @@ CREATE POLICY web_tenant_wall ON dockhand.run_events FOR SELECT TO dockhand_web
 
 GRANT USAGE ON SCHEMA dockhand TO dockhand_web, dockhand_approver;
 GRANT SELECT ON dockhand.agent_runs, dockhand.run_events TO dockhand_web;
+
+-- The dashboard shows the 3PL's monthly budget (decision 0021): behind the wall, staff only
+ALTER TABLE dockhand.ai_budgets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY harness_scoped ON dockhand.ai_budgets TO dockhand_recorder, dockhand_agent
+    USING (true) WITH CHECK (true);
+CREATE POLICY web_tenant_wall ON dockhand.ai_budgets FOR SELECT TO dockhand_web
+    USING (tenancy.web_can_see(threepl_id, NULL));
+GRANT SELECT ON dockhand.ai_budgets TO dockhand_web;
+
+-- The audit trail shows the exact instructions a run used. Instructions are the same for
+-- every 3PL (they are the product's, in src/dockhand/agents/), so they hold no tenant's
+-- data and need no wall.
+GRANT SELECT ON dockhand.instruction_versions TO dockhand_web;
