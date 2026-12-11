@@ -134,8 +134,13 @@ class ModelCall:
     cache_read_tokens: int
     cache_write_tokens: int
     # What the call would have cost on an API key. On the subscription nothing is billed.
+    # With model routing, worked out from the routing policy's price list (decision 0027).
     api_equivalent_cost_usd: float
     duration_ms: int
+    model: str = ""  # the model that answered, for example "claude-haiku-5-5"
+    # The client's own figure for the same call, kept beside ours as a check; None if the
+    # client reports none
+    reported_cost_usd: float | None = None
 
     @property
     def total_tokens(self) -> int:

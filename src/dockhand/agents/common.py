@@ -45,13 +45,18 @@ from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.events import EventStream
 from dockhand.harness.faults import FAULTS, Fault, inject_fault
 from dockhand.harness.loop import Model, RunResult, ToolCall, ToolResult, run_agent
-from dockhand.harness.model_client import ClaudeCodeModel
 from dockhand.harness.permissions import (
     PermissionHook,
     Policy,
     Settings,
     fingerprint,
     load_policy,
+)
+from dockhand.harness.routing import (
+    ModelRouter,
+    RoutedModel,
+    exception_value_cents,
+    pick_model,
 )
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import DEFAULT_LIMIT, KnowledgeBase
@@ -198,7 +203,7 @@ def all_tools(
 def run_exception_agent(
     agent: AgentDefinition,
     record: ExceptionRecord,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: psycopg.Connection | AgentConnection,
     knowledge: KnowledgeBase | None = None,
     token_budget: int = DEFAULT_TOKEN_BUDGET,
@@ -245,13 +250,14 @@ def run_exception_agent(
     return _run(
         agent, scope, record.exception_number, task, query, model, tools_conn, knowledge,
         token_budget, ledger, fault, actor_conn, approvals, handoff,
+        value_cents=exception_value_cents(record.details),
     )  # fmt: skip
 
 
 def run_message_agent(
     agent: AgentDefinition,
     message: Message,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: psycopg.Connection | AgentConnection,
     knowledge: KnowledgeBase | None = None,
     token_budget: int = DEFAULT_TOKEN_BUDGET,
@@ -289,7 +295,7 @@ def run_message_agent(
 def run_warehouse_agent(
     agent: AgentDefinition,
     threepl_id: str,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: psycopg.Connection | AgentConnection,
     token_budget: int = DEFAULT_TOKEN_BUDGET,
     ledger: RunLedger | None = None,
@@ -317,7 +323,7 @@ def _run(
     subject: str,
     task: str,
     query: str,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: psycopg.Connection | AgentConnection,
     knowledge: KnowledgeBase | None,
     token_budget: int,
@@ -326,9 +332,17 @@ def _run(
     actor_conn: psycopg.Connection | AgentConnection | None,
     approvals: ApprovalQueue | None,
     handoff: Handoff | None,
+    value_cents: int | None = None,
 ) -> RunResult:
     """One run, on an exception or a message: `subject` is its number, recorded with the
-    run; `query` is what the knowledge base is searched for."""
+    run; `query` is what the knowledge base is searched for. `value_cents` is what the
+    exception is worth, for model routing."""
+    # Model routing (decision 0027): the router picks this run's model from the routing
+    # policy; a scripted test model is used as it is. An exception worth more than the
+    # 3PL's approval limit may start one tier up.
+    settings = load_settings(approvals.conn, scope.threepl_id) if approvals else None
+    limit_cents = settings.limits_cents.get("auto_adjust_limit") if settings else None
+    model = pick_model(model, agent.name, value_cents, limit_cents)
     tools = all_tools(tools_conn, actor_conn).bind(scope, agent.tool_names)
     if fault:
         tools = inject_fault(tools, *fault)
@@ -373,6 +387,7 @@ def _run(
         tools=agent.tool_names,
         limits=asdict(budget.limits),
         task=task,
+        value_cents=value_cents,
         # Component 10: the supervisor run that handed this one its message
         **(
             {"parent_run_id": handoff.parent_run_id, "message": handoff.message_number}
@@ -380,6 +395,8 @@ def _run(
             else {}
         ),
     )
+    if isinstance(model, RoutedModel):
+        model.attach(events)  # records which model was chosen, and why
 
     permissions = build_permissions(policy, agent, scope, subject, tools_conn, approvals, events)
     # Component 9: with a ledger, the run's state is saved after every step. Not for the
@@ -492,7 +509,7 @@ def run_cli(agent: AgentDefinition) -> None:
     # send them to stdout so they appear in order with the rest
     logging.basicConfig(level=logging.WARNING, format="[log] %(message)s", stream=sys.stdout)
 
-    model = ClaudeCodeModel()
+    model = ModelRouter()  # picks each run's model from policies/models.toml
     # The tools get a connection that reopens if it is lost (component 6)
     with (
         connect_agent() as conn,

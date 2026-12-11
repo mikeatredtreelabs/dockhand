@@ -25,7 +25,7 @@ Each component gets its own doc here when it is built.
 | # | Component | Phase | Doc |
 |---|---|---|---|
 | 1 | Agent loop | 1 | [`01-agent-loop.md`](01-agent-loop.md) (built) |
-| 2 | Model client | 1 | [`02-model-client.md`](02-model-client.md) (built) |
+| 2 | Model client | 1 | [`02-model-client.md`](02-model-client.md) (built); which model each run uses: [`model-routing.md`](model-routing.md) (Phase 6) |
 | 3 | Tool system | 1 | [`03-tool-system.md`](03-tool-system.md) (built) |
 | 4 | Context manager | 2 | [`04-context-manager.md`](04-context-manager.md) (built) |
 | 5 | Stop conditions and budgets | 2 | [`05-stop-conditions-and-budgets.md`](05-stop-conditions-and-budgets.md) (built) |

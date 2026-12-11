@@ -41,6 +41,7 @@ from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model
 from dockhand.harness.events import EventStream, new_run_id
 from dockhand.harness.loop import Model, RunResult, run_agent
 from dockhand.harness.permissions import PermissionHook, Settings, fingerprint, load_policy
+from dockhand.harness.routing import ModelRouter, RoutedModel, pick_model
 from dockhand.harness.tools import RunScope, ToolRegistry
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.messages.store import (
@@ -74,7 +75,7 @@ class Routed:
 
 def route_message(
     message: Message,
-    new_model: Callable[[], Model],
+    new_model: Callable[[], Model | ModelRouter],
     reader: Conn,
     ledger: RunLedger,
     *,
@@ -98,7 +99,8 @@ def route_message(
     if load_route(recorder, message.message_number) is not None:
         raise RoutingError(f"{message.message_number} has already been routed.")
 
-    model = new_model()
+    # Model routing (decision 0027): the supervisor's own route picks its model
+    model = pick_model(new_model(), supervisor.NAME)
     model_name = str(getattr(model, "model", type(model).__name__))
     policy = load_policy()
     started_at = datetime.now(UTC)
@@ -138,6 +140,8 @@ def route_message(
         limits=asdict(budget.limits),
         task=task,
     )
+    if isinstance(model, RoutedModel):
+        model.attach(events)
     # No approval queue: a routing call the 3PL has not switched on is not run, and the
     # message goes to a person below
     permissions = PermissionHook(
@@ -190,7 +194,7 @@ def _hand_off(
     route: Route,
     parent: RunResult,
     events: EventStream,
-    new_model: Callable[[], Model],
+    new_model: Callable[[], Model | ModelRouter],
     reader: Conn,
     ledger: RunLedger,
     knowledge: KnowledgeBase | None,
@@ -274,7 +278,7 @@ def _hand_to_brand_support(
     route: Route,
     parent: RunResult,
     events: EventStream,
-    new_model: Callable[[], Model],
+    new_model: Callable[[], Model | ModelRouter],
     reader: Conn,
     ledger: RunLedger,
     knowledge: KnowledgeBase | None,

@@ -79,8 +79,9 @@ def describe(event: Event) -> str:
             )
         case "model_call":
             what = "summary of earlier turns" if d["purpose"] == "context" else f"turn {d['turn']}"
+            model = f" on {d['model']}" if d.get("model") else ""
             return (
-                f"{what}: {d['total_tokens']:,} tokens, ${d['cost_usd']:.3f}, "
+                f"{what}{model}: {d['total_tokens']:,} tokens, ${d['cost_usd']:.3f}, "
                 f"{d['duration_ms'] / 1000:.1f} s"
             )
         case "harness_note":
@@ -126,6 +127,15 @@ def describe(event: Event) -> str:
             return f"{d['exception']} not handed off: {d['reason']}"
         case "message_routed":
             return f"sent to a person by the harness: {d['reason']}"
+        case "model_routed":
+            effort = f", effort {d['effort']}" if d.get("effort") else ""
+            return f"{d['model']} ({d['tier']} tier{effort}, {d['rule']}): {d['reason']}"
+        case "model_escalated":
+            why = {"unusable_reply": "an unusable reply", "model_unreachable": "no reply"}
+            return (
+                f"moved up to {d['to_model']} ({d['to_tier']}) after "
+                f"{why.get(d['why'], d['why'])} from {d['from_model']}"
+            )
     return json.dumps(d, default=str)
 
 

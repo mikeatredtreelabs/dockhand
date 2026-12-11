@@ -29,7 +29,7 @@ from dockhand.approvals.store import (
     load_settings,
     reset_approvals,
 )
-from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.routing import ModelRouter
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import AgentConnection, connect, connect_actor, connect_recorder
 
@@ -67,7 +67,7 @@ def main() -> None:
                         decision,
                         args.by,
                         args.note,
-                        ClaudeCodeModel(),
+                        ModelRouter(),
                         reader,
                         actor,
                     )

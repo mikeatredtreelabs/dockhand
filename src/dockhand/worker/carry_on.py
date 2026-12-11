@@ -37,6 +37,7 @@ from dockhand.briefing.store import write_briefing
 from dockhand.harness.conversation import Model
 from dockhand.harness.loop import RunResult
 from dockhand.harness.permissions import load_policy
+from dockhand.harness.routing import ModelRouter
 from dockhand.harness.tools import RunScope
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.messages.route import route_message
@@ -94,7 +95,7 @@ Conn = psycopg.Connection | AgentConnection
 def carry_out(
     queue: ApprovalQueue,
     approval_number: str,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     actor_conn: Conn,
 ) -> CarriedOut:
@@ -123,7 +124,7 @@ def carry_out(
 
 def carry_out_waiting(
     queue: ApprovalQueue,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     actor_conn: Conn,
     report: Callable[[CarriedOut], None] = lambda done: None,
@@ -165,7 +166,7 @@ def open_briefing_requests(recorder: psycopg.Connection) -> list[tuple[str, str]
 
 def write_requested_briefings(
     recorder: psycopg.Connection,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     report: Callable[[BriefingWritten], None] = lambda done: None,
 ) -> list[BriefingWritten]:
@@ -230,7 +231,7 @@ def unrouted_portal_questions(reader: Conn) -> list[str]:
 def route_portal_questions(
     reader: Conn,
     ledger: RunLedger,
-    new_model: Callable[[], Model],
+    new_model: Callable[[], Model | ModelRouter],
     *,
     knowledge: KnowledgeBase | None,
     actor_conn: Conn,

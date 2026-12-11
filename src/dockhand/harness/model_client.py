@@ -155,11 +155,24 @@ def _end_process_tree(process: subprocess.Popen[str]) -> None:
     process.kill()  # in case the tree command missed it; harmless if it is already gone
 
 
+# A price list: a model id and its tokens (input, output, cache writes, cache reads) give
+# the cost in dollars, or None for a model the list does not have (decision 0027)
+Price = Callable[[str, int, int, int, int], float | None]
+
+
 @dataclass
 class ClaudeCodeModel:
     """A `Model` that calls Claude through headless Claude Code on the subscription."""
 
     model: str = "sonnet"
+    # How hard the model thinks: "low", "medium" or "high" (Claude Code's --effort). None
+    # leaves the model's own default, as before model routing.
+    effort: str | None = None
+    # Works out a call's cost from a price list (model routing, decision 0027): given a
+    # model id and its tokens (input, output, cache writes, cache reads), the cost in
+    # dollars, or None for a model the list does not have. Without it, Claude Code's own
+    # figure is used.
+    price: Price | None = None
     timeout_seconds: float = 180
     max_attempts: int = 3  # first try plus two retries, for failures worth retrying
     # Pause before each retry, growing each time (component 6). Never past the deadline.
@@ -198,7 +211,7 @@ class ClaudeCodeModel:
                 # Process failures and timeouts are often temporary, so try again
                 last_error = error
                 continue
-            self.calls.append(_usage(output))
+            self.calls.append(_usage(output, self.model, self.price))
             # An unusable reply raises MalformedReply. It is not retried here: the loop
             # tells the model what was wrong and gives it one more try (component 6).
             return parse_action(output)
@@ -225,6 +238,7 @@ class ClaudeCodeModel:
             "-p",  # print mode: one prompt in, one answer out
             "--model",
             self.model,
+            *(["--effort", self.effort] if self.effort else []),
             "--system-prompt",
             system,  # replaces Claude Code's own instructions
             "--tools",
@@ -324,13 +338,41 @@ def parse_action(output: dict[str, Any]) -> Action:
     raise MalformedReply('the action must be "call_tool" or "final_answer"')
 
 
-def _usage(output: dict[str, Any]) -> ModelCall:
+def _usage(output: dict[str, Any], model: str, price: Price | None = None) -> ModelCall:
+    """What one call used. Tokens come from the reply's own usage. The cost is worked out
+    from the price list when there is one: Claude Code reports each model it used for the
+    call (it sometimes makes a small helper call on another model), and each is priced from
+    the list; a model the list does not know keeps Claude Code's own figure."""
     usage = output.get("usage", {})
+    reported = output.get("total_cost_usd", 0.0)
+    cost = reported
+    if price is not None:
+        cost = 0.0
+        per_model = output.get("modelUsage") or {
+            model: {
+                "inputTokens": usage.get("input_tokens", 0),
+                "outputTokens": usage.get("output_tokens", 0),
+                "cacheCreationInputTokens": usage.get("cache_creation_input_tokens", 0),
+                "cacheReadInputTokens": usage.get("cache_read_input_tokens", 0),
+                "costUSD": reported,
+            }
+        }
+        for model_id, used in per_model.items():
+            priced = price(
+                model_id,
+                used.get("inputTokens", 0),
+                used.get("outputTokens", 0),
+                used.get("cacheCreationInputTokens", 0),
+                used.get("cacheReadInputTokens", 0),
+            )
+            cost += used.get("costUSD", 0.0) if priced is None else priced
     return ModelCall(
         input_tokens=usage.get("input_tokens", 0),
         output_tokens=usage.get("output_tokens", 0),
         cache_read_tokens=usage.get("cache_read_input_tokens", 0),
         cache_write_tokens=usage.get("cache_creation_input_tokens", 0),
-        api_equivalent_cost_usd=output.get("total_cost_usd", 0.0),
+        api_equivalent_cost_usd=cost,
         duration_ms=output.get("duration_ms", 0),
+        model=model,
+        reported_cost_usd=reported,
     )

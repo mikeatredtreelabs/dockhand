@@ -19,7 +19,7 @@ import sys
 from dockhand.agents.common import print_result
 from dockhand.approvals.store import ApprovalQueue
 from dockhand.harness.embeddings import FastEmbedEmbedder
-from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.routing import ModelRouter
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.messages.route import RoutingError, route_message
 from dockhand.messages.store import (
@@ -117,7 +117,7 @@ def route_one(message_number: str | None) -> None:
         try:
             routed = route_message(
                 message,
-                ClaudeCodeModel,
+                ModelRouter,
                 reader,
                 ledger,
                 knowledge=KnowledgeBase(conn, FastEmbedEmbedder()),
