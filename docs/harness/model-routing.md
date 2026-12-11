@@ -84,7 +84,7 @@ sequenceDiagram
 
 The conversation is plain text the harness writes (`render_conversation`), so a different model can carry it on, and nothing that already happened is repeated. Every call counts against the run's budget, whichever model made it.
 
-A run near its limit does **not** escalate. A stronger model's last turn costs more, and could push a run past its dollar limit at the moment the harness is winding it down.
+A run near its limit does **not** escalate. A stronger model's last turn costs more, and could push a run past its dollar limit at the moment the harness is winding it down. `RoutedModel` recognises that last turn by the loop's wind-down note at the end of the conversation (`winding_down`), and there it neither moves up after an unreachable model nor sends a pending repair turn up a tier.
 
 ### What each call costs
 

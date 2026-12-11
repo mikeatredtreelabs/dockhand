@@ -38,9 +38,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from dockhand.harness.budgets import WIND_DOWN_NOTE
 from dockhand.harness.conversation import (
     Action,
     Entry,
+    HarnessNote,
     MalformedReply,
     Model,
     ModelCall,
@@ -323,7 +325,9 @@ class RoutedModel:
     - the model cannot be reached after its client's own retries: the same turn is tried
       once on the stronger model before the run gives up.
 
-    It never escalates past the strongest tier, and never if the route says not to.
+    It never escalates past the strongest tier, never if the route says not to, and never
+    on a run's last turn (the loop's wind-down turn near a limit): a stronger model's turn
+    costs more and could push the run past its dollar limit.
     """
 
     def __init__(self, policy: ModelPolicy, choice: Choice, new_client: NewClient = build_client):
@@ -336,6 +340,7 @@ class RoutedModel:
         self.calls: list[ModelCall] = []
         self.escalations: list[tuple[str, str, str]] = []  # (from tier, to tier, why)
         self.events: EventStream | None = None
+        self.pending: str | None = None  # an escalation waiting for the next turn
 
     @property
     def model(self) -> str:
@@ -366,16 +371,23 @@ class RoutedModel:
         tools: list[Tool],
         seconds_left: float | None = None,
     ) -> Action:
+        last_turn = winding_down(conversation)
+        if self.pending is not None:
+            # The previous reply was unusable: the repair turn goes to the stronger model,
+            # unless it is the run's last turn
+            if not last_turn:
+                self._escalate(self.pending)
+            self.pending = None
         try:
             return self._ask(system, conversation, tools, seconds_left)
         except OutOfTime:
             raise
         except MalformedReply:
-            # The loop gives the model one repair turn; make it the stronger model's
-            self._escalate("unusable_reply")
+            # The loop gives the model one repair turn; move up a tier before it
+            self.pending = "unusable_reply"
             raise
         except ModelError:
-            if not self._escalate("model_unreachable"):
+            if last_turn or not self._escalate("model_unreachable"):
                 raise
             return self._ask(system, conversation, tools, seconds_left)
 
@@ -410,6 +422,13 @@ class RoutedModel:
                 why=why,
             )
         return True
+
+
+def winding_down(conversation: list[Entry]) -> bool:
+    """Whether this is the run's last turn: the loop has just told the model it is near a
+    limit and must answer now."""
+    last = conversation[-1] if conversation else None
+    return isinstance(last, HarnessNote) and last.text == WIND_DOWN_NOTE
 
 
 class ModelRouter:

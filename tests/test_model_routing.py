@@ -8,8 +8,10 @@ import subprocess
 import pytest
 
 from dockhand.harness import model_client
+from dockhand.harness.budgets import WIND_DOWN_NOTE
 from dockhand.harness.conversation import (
     FinalAnswer,
+    HarnessNote,
     MalformedReply,
     ModelCall,
     ModelError,
@@ -251,6 +253,28 @@ def test_an_unreachable_model_is_tried_once_on_the_next_tier(small):
 
     assert result.status == "completed" and result.answer == "done"
     assert routed.escalations == [("fast", "strong", "model_unreachable")]
+
+
+def test_no_escalation_on_a_runs_last_turn(small):
+    """Near a limit the loop gives one last turn with no tools; a stronger model's turn
+    could push the run past its dollar limit, so the model stays where it is."""
+    last_turn = [HarnessNote(WIND_DOWN_NOTE)]
+
+    new_client, made = scripted_clients({"small-1": [ModelError("down")]})
+    routed = RoutedModel(small, choose(small, "clerk"), new_client)
+    with pytest.raises(ModelError):
+        routed.next_action("instructions", last_turn, [])
+    assert routed.escalations == [] and made == [("small-1", "low")]
+
+    # An unusable reply just before the last turn: the repair stays on the same model
+    new_client, made = scripted_clients(
+        {"small-1": [MalformedReply("no action"), FinalAnswer("done")]}
+    )
+    routed = RoutedModel(small, choose(small, "clerk"), new_client)
+    with pytest.raises(MalformedReply):
+        routed.next_action("instructions", [], [])
+    assert routed.next_action("instructions", last_turn, []) == FinalAnswer("done")
+    assert routed.escalations == [] and routed.model == "small-1"
 
 
 def test_no_escalation_past_the_strongest_tier_or_when_the_route_says_no(small):
