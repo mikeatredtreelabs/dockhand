@@ -40,6 +40,7 @@ from dockhand.harness.conversation import Model, ToolResult
 from dockhand.harness.events import EventStream, capped
 from dockhand.harness.loop import RunResult, run_agent
 from dockhand.harness.permissions import load_policy
+from dockhand.harness.routing import ModelRouter, RoutedModel
 from dockhand.harness.state import RunState
 from dockhand.harness.tools import RunScope
 from dockhand.runs.checkpoints import CheckpointStore, SavedRun
@@ -76,7 +77,7 @@ def decide(
     decision: str,
     decided_by: str,
     note: str,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     actor_conn: Conn,
 ) -> tuple[str | None, RunResult | None]:
@@ -103,7 +104,7 @@ def decide(
 
 def after_decision(
     request: ApprovalRequest,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     actor_conn: Conn,
     recorder: psycopg.Connection,
@@ -155,7 +156,7 @@ def after_decision(
 
 def after_crash(
     run_id: str,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     actor_conn: Conn,
     recorder: psycopg.Connection,
@@ -218,7 +219,7 @@ def is_stuck(saved: SavedRun, now: datetime | None = None) -> bool:
 
 def _carry_on(
     saved: SavedRun,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: Conn,
     actor_conn: Conn,
     recorder: psycopg.Connection,
@@ -247,6 +248,9 @@ def _carry_on(
     # resume of the same run would save the same part and step, and the database refuses
     # it, so only one can carry on.
     old = saved.state
+    # Model routing (decision 0027): carry on on the model the run started on
+    if isinstance(model, ModelRouter):
+        model = model.for_resume(saved.agent, saved.model)
     model_name = str(getattr(model, "model", type(model).__name__))
     start = RunState(
         run_id=old.run_id,
@@ -280,6 +284,8 @@ def _carry_on(
         limits=asdict(budget.limits),
         **(capped(answer.output) if answer else {}),
     )
+    if isinstance(model, RoutedModel):
+        model.attach(events)
 
     approvals = ApprovalQueue(recorder)
     permissions = build_permissions(

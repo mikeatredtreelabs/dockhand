@@ -16,7 +16,7 @@ import time
 
 from dockhand.approvals.store import ApprovalQueue
 from dockhand.harness.embeddings import FastEmbedEmbedder
-from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.routing import ModelRouter
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection, connect_actor, connect_agent, connect_recorder
@@ -76,7 +76,7 @@ def main() -> int:
             print("Another worker is already running.", file=sys.stderr)
             return 1
         queue = ApprovalQueue(recorder)
-        model = ClaudeCodeModel()
+        model = ModelRouter()
         knowledge = KnowledgeBase(knowledge_conn, FastEmbedEmbedder())
         print("Worker started. Waiting for decisions from the console.", flush=True)
         while True:
@@ -85,7 +85,7 @@ def main() -> int:
             route_portal_questions(
                 reader,
                 RunLedger(recorder),
-                ClaudeCodeModel,
+                ModelRouter,
                 knowledge=knowledge,
                 actor_conn=actor,
                 approvals=queue,

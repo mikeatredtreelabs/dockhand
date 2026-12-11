@@ -13,7 +13,7 @@ from dockhand.agents.common import print_result
 from dockhand.agents.resume import ResumeError, after_crash, is_stuck
 from dockhand.briefing.store import reset_briefings
 from dockhand.harness.budgets import RunLimits
-from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.routing import ModelRouter
 from dockhand.messages.store import reset_messages
 from dockhand.runs.checkpoints import CheckpointStore
 from dockhand.runs.ledger import RunLedger, reset_runs
@@ -112,7 +112,7 @@ def resume_crashed(run_id: str) -> None:
         AgentConnection(connect_actor) as actor,
     ):
         try:
-            result = after_crash(run_id, ClaudeCodeModel(), reader, actor, rec)
+            result = after_crash(run_id, ModelRouter(), reader, actor, rec)
         except ResumeError as error:
             sys.exit(f"Not done: {error}")
     print(f"Run {run_id} carried on after a crash:\n")

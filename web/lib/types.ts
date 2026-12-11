@@ -146,6 +146,7 @@ export type Dashboard = {
   budget_usd: number | null;
   spent_this_month_usd: number;
   agents: AgentLine[];
+  models: { model: string; calls: number; tokens: number; cost_usd: number }[];
   daily_cost: { day: string; cost_usd: number }[];
   exception_volume: { day: string; type: string; count: number }[];
   stopped_runs: {

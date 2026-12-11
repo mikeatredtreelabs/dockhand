@@ -6,6 +6,11 @@
     uv run python -m dockhand.evals inventory              # the inventory agent's scenarios
     uv run python -m dockhand.evals fulfillment            # the fulfillment agent's scenarios
     uv run python -m dockhand.evals supervisor             # the supervisor's routing scenarios
+    uv run python -m dockhand.evals receiving --model haiku-5-5   # every run on one model
+
+Each run's model comes from the routing policy (policies/models.toml, decision 0027), as in
+the demo. --model names a catalog model that every run uses instead, with no escalation, to
+score an agent on a model before routing it there.
 
 Evals use their own database, dockhand_eval, created on first use, so they never touch the
 demo warehouse. It holds its own copy of the knowledge base and its own run ledger, with a
@@ -31,7 +36,7 @@ from dockhand.evals.runner import EvalReport, ScenarioResult, run_eval, run_scen
 from dockhand.evals.setup import START_TIME, eval_agents
 from dockhand.harness.budgets import RunLimits
 from dockhand.harness.embeddings import FastEmbedEmbedder
-from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.routing import ModelPolicyError, ModelRouter, load_model_policy
 from dockhand.knowledge.demo import demo_documents
 from dockhand.knowledge.store import KnowledgeBase, add_document, reset_knowledge
 from dockhand.messages.store import reset_messages
@@ -80,6 +85,12 @@ def main() -> None:
     parser.add_argument(
         "--reset-budget", action="store_true", help="delete the eval run ledger and start over"
     )
+    catalog_keys = sorted(load_model_policy().models)
+    parser.add_argument(
+        "--model",
+        choices=catalog_keys,
+        help="run every scenario on this catalog model, with no escalation (default: routed)",
+    )
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     # Retries and tool failures (component 6) are logged; show them in order, marked
@@ -92,7 +103,11 @@ def main() -> None:
         if not scenarios:
             parser.error(f"no scenario id starts with {args.only!r}")
 
-    model_name = ClaudeCodeModel().model
+    try:
+        router = ModelRouter(override=args.model)
+    except ModelPolicyError as error:
+        parser.error(str(error))
+    model_name = router.model
     print(f"Setting up the eval database for {len(scenarios)} scenario(s)...")
     _set_up_database(args.reset_budget)
 
@@ -111,13 +126,13 @@ def main() -> None:
         def run_one(scenario):
             if eval_agent is None:
                 return supervisor.run_scenario(
-                    scenario, ClaudeCodeModel, setup_conn, tools_conn, ledger
+                    scenario, lambda: router, setup_conn, tools_conn, ledger
                 )
-            # A fresh model client per scenario, so each run's calls are its own
+            # The router makes a fresh model client for each run, so its calls are its own
             return run_scenario(
                 eval_agent,
                 scenario,
-                ClaudeCodeModel(),
+                router,
                 setup_conn,
                 agent_conn,
                 tools_conn,
@@ -168,7 +183,7 @@ def _print_result(result: ScenarioResult) -> None:
     verdict = "PASS" if result.passed else "FAIL"
     print(
         f"  {result.scenario_id:<28} {verdict}  {result.turns} turns  "
-        f"${result.cost_usd:.2f}  {result.seconds:.0f} s"
+        f"${result.cost_usd:.3f}  {result.seconds:.0f} s  {', '.join(result.models)}"
     )
     for check in result.checks:
         if not check.passed:
