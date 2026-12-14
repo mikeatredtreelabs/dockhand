@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psycopg
+from psycopg.rows import dict_row
 
 from dockhand.agents.supervisor import Message, OpenException
 from dockhand.tenancy import ensure_tenancy
@@ -180,3 +181,75 @@ def all_answers(recorder: psycopg.Connection, threepl_id: str) -> dict[str, Answ
         (threepl_id, threepl_id),
     ).fetchall()
     return {row[0]: Answer(*row[1:]) for row in rows}
+
+
+# --- For the brand portal's Questions page (api/portal.py) ----------------------------
+#
+# Read as the data desk (dockhand_web) on a connection scoped to the signed-in brand. A
+# question is added as the question desk (dockhand_portal), which can only add one for that
+# brand, at most 10 in a day (its insert policy). Where each question stands is worked out
+# from Dockhand's records:
+#
+#   answered        a reply was approved and sent (an escalation's holding reply counts)
+#   waiting         not routed yet: the worker has not picked it up
+#   being_answered  with brand support, whose run is under way or paused for approval
+#   with_team       routed to a person, to a specialist for an open exception, or brand
+#                   support finished without a reply (its draft rejected, or a limit)
+
+_QUESTIONS_SQL = """
+SELECT m.message_number, m.body, m.source, m.asked_by, m.asked_at,
+       CASE
+           WHEN r.message_number IS NOT NULL THEN 'answered'
+           WHEN mr.message_number IS NULL THEN 'waiting'
+           WHEN mr.outcome = 'assigned' AND mr.agent = 'brand_support'
+                AND coalesce((SELECT a.status FROM dockhand.agent_runs a
+                              WHERE a.run_id = h.child_run_id
+                              ORDER BY a.part DESC LIMIT 1), 'paused') = 'paused'
+               THEN 'being_answered'
+           ELSE 'with_team'
+       END AS status,
+       r.body AS reply, r.sent_at AS replied_at
+FROM messages m
+LEFT JOIN dockhand.message_routes mr ON mr.message_number = m.message_number
+LEFT JOIN dockhand.message_handoffs h ON h.message_number = m.message_number
+LEFT JOIN dockhand.brand_replies r ON r.message_number = m.message_number
+WHERE m.threepl_id = %s AND m.brand_id = %s AND m.sender = 'brand'
+ORDER BY m.asked_at DESC, m.message_number DESC
+LIMIT 50
+"""
+
+
+def brand_questions(conn: psycopg.Connection, threepl: str, brand: str) -> list[dict]:
+    """The brand's newest 50 messages (portal questions and emails), each with its status
+    and the approved reply, if any. Never the supervisor's brief or reason."""
+    return conn.cursor(row_factory=dict_row).execute(_QUESTIONS_SQL, (threepl, brand)).fetchall()
+
+
+def asked_today(conn: psycopg.Connection, threepl: str, brand: str) -> int:
+    """Portal questions the brand asked in the last 24 hours."""
+    return conn.execute(
+        "SELECT count(*) FROM messages WHERE threepl_id = %s AND brand_id = %s "
+        "AND source = 'portal' AND asked_at > now() - interval '1 day'",
+        (threepl, brand),
+    ).fetchone()[0]
+
+
+def lock_brand_questions(desk: psycopg.Connection, threepl: str, brand: str) -> None:
+    """Make two questions sent at once wait for each other, so both cannot slip under the
+    limits. The lock lasts until the desk's transaction ends."""
+    desk.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"portal:{threepl}:{brand}",))
+
+
+def add_question(desk: psycopg.Connection, threepl: str, brand: str, body: str, asked_by: str):
+    """Add a brand's question as a message, received at the simulator's current time. The
+    database sets when it was asked. Returns (message_number, asked_at)."""
+    return desk.execute(
+        """
+        INSERT INTO messages (threepl_id, brand_id, sender, body, received_at, source,
+                              asked_by)
+        VALUES (%s, %s, 'brand', %s, (SELECT sim_time FROM simulator_clock WHERE id = 1),
+                'portal', %s)
+        RETURNING message_number, asked_at
+        """,
+        (threepl, brand, body, asked_by),
+    ).fetchone()

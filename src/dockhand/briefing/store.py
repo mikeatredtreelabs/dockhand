@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg.rows import dict_row
 
 from dockhand.agents.briefing import BRIEFING, TOOL_NAMES
 from dockhand.agents.common import run_warehouse_agent
@@ -103,3 +104,95 @@ def list_briefings(
         (threepl_id, limit),
     ).fetchall()
     return [SavedBriefing(*row) for row in rows]
+
+
+# --- For the operations console (api/insights.py) ------------------------------------
+#
+# Read as the data desk (dockhand_web) on a connection scoped to the user's 3PL, counting
+# only briefings from after the warehouse's last reset. A request is added as the decision
+# desk (dockhand_approver); the worker writes the briefing and records the outcome.
+
+
+def recent_briefings(conn: psycopg.Connection, threepl_id: str) -> list[dict[str, Any]]:
+    """The 3PL's newest 50 briefings since the last reset."""
+    return (
+        conn.cursor(row_factory=dict_row)
+        .execute(
+            """
+            SELECT briefing_number, run_id, body, written_at FROM dockhand.briefings
+            WHERE threepl_id = %s
+              AND written_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
+            ORDER BY written_at DESC LIMIT 50
+            """,
+            (threepl_id,),
+        )
+        .fetchall()
+    )
+
+
+def get_briefing(
+    conn: psycopg.Connection, threepl_id: str, briefing_number: str
+) -> dict[str, Any] | None:
+    return (
+        conn.cursor(row_factory=dict_row)
+        .execute(
+            """
+            SELECT briefing_number, run_id, body, figures, findings, written_at
+            FROM dockhand.briefings
+            WHERE briefing_number = %s AND threepl_id = %s
+              AND written_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
+            """,
+            (briefing_number, threepl_id),
+        )
+        .fetchone()
+    )
+
+
+def latest_request(conn: psycopg.Connection, threepl_id: str) -> dict[str, Any] | None:
+    """The 3PL's newest briefing request, with the worker's outcome if it has one."""
+    return (
+        conn.cursor(row_factory=dict_row)
+        .execute(
+            """
+            SELECT r.request_number, r.requested_by, r.requested_at, o.result,
+                   o.briefing_number
+            FROM dockhand.briefing_requests r
+            LEFT JOIN dockhand.briefing_request_outcomes o USING (request_number)
+            WHERE r.threepl_id = %s
+            ORDER BY r.requested_at DESC, r.request_number DESC
+            LIMIT 1
+            """,
+            (threepl_id,),
+        )
+        .fetchone()
+    )
+
+
+def add_request(
+    conn: psycopg.Connection, threepl_id: str, requested_by: str
+) -> dict[str, Any] | None:
+    """Ask the worker for a briefing, unless one is still being written. Returns the new
+    request, or None if one is open. Two clicks at once wait for each other on a lock held
+    until the transaction ends, so the second sees the first; the insert policy refuses a
+    second open request too."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (threepl_id,))
+    open_request = conn.execute(
+        """
+        SELECT 1 FROM dockhand.briefing_requests r
+        WHERE r.threepl_id = %s
+          AND NOT EXISTS (SELECT FROM dockhand.briefing_request_outcomes o
+                          WHERE o.request_number = r.request_number)
+        """,
+        (threepl_id,),
+    ).fetchone()
+    if open_request:
+        return None
+    return (
+        conn.cursor(row_factory=dict_row)
+        .execute(
+            "INSERT INTO dockhand.briefing_requests (threepl_id, requested_by) "
+            "VALUES (%s, %s) RETURNING request_number, requested_by, requested_at",
+            (threepl_id, requested_by),
+        )
+        .fetchone()
+    )

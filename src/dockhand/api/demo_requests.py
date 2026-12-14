@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from dockhand.api.settings import Settings, get_settings
+from dockhand.sales.store import add_demo_request
 
 router = APIRouter(prefix="/api")
 
@@ -39,12 +40,14 @@ def request_demo(
         return Received()  # a bot filled in the hidden field: say thanks, save nothing
     try:
         with psycopg.connect(settings.public_database_url, connect_timeout=5) as conn:
-            conn.execute(
-                "INSERT INTO sales.demo_requests (name, email, company, warehouses, message) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (body.name.strip(), body.email.strip().lower(), body.company.strip(),
-                 body.warehouses, body.message.strip()),
-            )  # fmt: skip
+            add_demo_request(
+                conn,
+                name=body.name.strip(),
+                email=body.email.strip().lower(),
+                company=body.company.strip(),
+                warehouses=body.warehouses,
+                message=body.message.strip(),
+            )
     except psycopg.errors.InsufficientPrivilege:
         # The insert policy's limit of 30 an hour
         raise HTTPException(

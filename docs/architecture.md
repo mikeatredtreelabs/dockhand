@@ -63,13 +63,14 @@ The warehouse folder, `src/dockhand/warehouse/`, holds almost all of the real co
 | `matching.py` | `find_shortages()` compares what the ASN promised with what was counted. No database, so it is easy to test. |
 | `simulator.py` | The engine. `step()` is one simulated hour. |
 | `status.py` | Read-only summary per brand. Built by the software factory. |
+| `store.py` | The website's reads of warehouse data (brands, stock, the console's exceptions queue, the brand portal's orders and invoices), for `src/dockhand/api/`. Nothing here writes. |
 | `__main__.py` | The command line: `--reset --seed --steps --delay --shortage-rate --status`. |
 
 Everything else:
 
 | File | What it does |
 |---|---|
-| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) audit trail, dashboard and briefings (`insights.py`), the brand portal's stock, orders, invoices and questions (`portal.py`), tenant admin's users, agent settings and change log (`admin.py`), pretend billing (`subscription.py`), the public demo request form (`demo_requests.py`), and the public price plans for the website (`plans.py`) |
+| `src/dockhand/api/` | The FastAPI app: `/health`, sign-in and sign-out, `/api/me`, brands, stock and exceptions, and the console's queue and approvals (`console.py`) audit trail, dashboard and briefings (`insights.py`), the brand portal's stock, orders, invoices and questions (`portal.py`), tenant admin's users, agent settings and change log (`admin.py`), pretend billing (`subscription.py`), the public demo request form (`demo_requests.py`), and the public price plans for the website (`plans.py`). The endpoints hold no SQL: they call the store modules (`warehouse/store.py`, `runs/store.py`, `approvals/store.py`, `briefing/store.py`, `messages/store.py`, `sales/store.py`, `accounts/store.py`) on a connection scoped to the signed-in user, and turn the rows into answers |
 | `src/dockhand/accounts/` | Users, roles (`roles.py`, including who may decide which held tool), argon2id passwords and sessions, and tenant admin (`admin.py`: adding and changing users, the change log; `agent_settings.py`: the agents' actions, approval limit and AI budget), in the `accounts` schema |
 | `src/dockhand/tenancy.sql` | The function every tenant wall calls, and the web's database users, in a schema no reset drops |
 | `src/dockhand/sales/` | Dockhand's own business with 3PLs, in the `sales` schema: demo requests and setting up a 3PL from one (`python -m dockhand.sales`), the price plans, and pretend billing (`billing.py`; see [product/demo-requests-and-billing.md](product/demo-requests-and-billing.md)) |
@@ -78,7 +79,7 @@ Everything else:
 | `src/dockhand/harness/` | The agent harness, one file per component: `loop.py`, `model_client.py`, `tools.py`, `context.py`, `budgets.py`, `errors.py`, `permissions.py`, `events.py`, `state.py` (with `conversation.py`, `embeddings.py`, and `faults.py` for the demo). See [harness/](harness/README.md) |
 | `src/dockhand/evals/` | Evals: scenario files (situation plus answer key), loading them into the `dockhand_eval` database, scoring the agent's structured findings, and the report (see [evals.md](evals.md)) |
 | `policies/` | The permission policy: every tool's tier and the reason for it, checked by the harness before each tool call (see [harness/07-hooks-and-permissions.md](harness/07-hooks-and-permissions.md)) |
-| `src/dockhand/runs/` | Dockhand's own `dockhand` schema: each 3PL's AI budget and the append-only ledger of agent runs, written by the `dockhand_recorder` user (see [harness/05-stop-conditions-and-budgets.md](harness/05-stop-conditions-and-budgets.md)) |
+| `src/dockhand/runs/` | Dockhand's own `dockhand` schema: each 3PL's AI budget and the append-only ledger of agent runs, written by the `dockhand_recorder` user (see [harness/05-stop-conditions-and-budgets.md](harness/05-stop-conditions-and-budgets.md)); `store.py` holds the website's reads of runs: the audit trail and the dashboard's figures |
 | `src/dockhand/knowledge/` | The knowledge base: the 3PL's procedures and brand rules as embedded chunks in their own `knowledge` schema, the demo documents, and the loader (see [harness/04-context-manager.md](harness/04-context-manager.md)) |
 | `src/dockhand/tools/warehouse.py` | The receiving agent's read-only tools: `get_asn`, `get_receipt`, `get_brand_rules` |
 | `src/dockhand/tools/inventory.py` | The inventory agent's read-only tools: `get_count_history`, `get_inventory` |

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from dockhand.harness.conversation import Tool, ToolCall
@@ -308,3 +309,76 @@ def _pending(queue: ApprovalQueue, approval_number: str) -> ApprovalRequest:
 
 def describe_input(tool_input: dict[str, Any]) -> str:
     return json.dumps(tool_input, sort_keys=True)
+
+
+# --- For the operations console (api/console.py) -------------------------------------
+#
+# The console reads requests as the data desk (dockhand_web), on a connection scoped to the
+# user's 3PL, and records a decision as the decision desk (dockhand_approver), which can only
+# add a decision on its own 3PL's request. Running the approved call is the worker's job.
+
+_CONSOLE_SQL = """
+SELECT r.approval_number, r.brand_id, r.agent, r.subject, r.run_id, r.tool, r.value_cents,
+       r.reason, r.requested_at, d.decision, d.decided_by, d.decided_at, d.note,
+       o.result AS outcome,
+       -- The run carried on from this decision and has since ended or paused again
+       EXISTS (SELECT FROM dockhand.run_events resumed
+               JOIN dockhand.run_events later
+                 ON later.run_id = resumed.run_id AND later.seq > resumed.seq
+                AND later.kind IN ('run_ended', 'run_paused')
+               WHERE resumed.run_id = r.run_id AND resumed.kind = 'run_resumed'
+                 AND resumed.data ->> 'approval_number' = r.approval_number) AS resumed,
+       r.tool_input, r.rule
+FROM dockhand.approval_requests r
+LEFT JOIN dockhand.approval_decisions d USING (approval_number)
+LEFT JOIN dockhand.approval_outcomes o USING (approval_number)
+WHERE r.threepl_id = %(threepl)s
+  AND r.requested_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
+  AND (%(number)s::TEXT IS NULL OR r.approval_number = %(number)s)
+  AND (%(subject)s::TEXT IS NULL OR r.subject = %(subject)s)
+  AND (%(status)s = 'all'
+       OR (%(status)s = 'pending') = (d.approval_number IS NULL))
+ORDER BY (d.approval_number IS NULL) DESC, r.requested_at DESC, r.approval_number DESC
+LIMIT 200
+"""
+
+
+def console_requests(
+    conn: psycopg.Connection,
+    threepl: str,
+    status: str = "all",
+    number: str | None = None,
+    subject: str | None = None,
+) -> list[dict[str, Any]]:
+    """A 3PL's approval requests since the warehouse's last reset, waiting ones first: each
+    with its decision, its outcome, and whether its run has carried on since. status is
+    "pending", "decided" or "all"; number or subject narrow it to one request or exception."""
+    params = {"threepl": threepl, "status": status, "number": number, "subject": subject}
+    return conn.cursor(row_factory=dict_row).execute(_CONSOLE_SQL, params).fetchall()
+
+
+def tool_and_decision(
+    conn: psycopg.Connection, threepl: str, approval_number: str
+) -> tuple[str, str | None] | None:
+    """The held tool and any decision on it, or None if the 3PL has no such request."""
+    return conn.execute(
+        """
+        SELECT r.tool, d.decision
+        FROM dockhand.approval_requests r
+        LEFT JOIN dockhand.approval_decisions d USING (approval_number)
+        WHERE r.approval_number = %s AND r.threepl_id = %s
+        """,
+        (approval_number, threepl),
+    ).fetchone()
+
+
+def add_decision(
+    conn: psycopg.Connection, approval_number: str, decision: str, decided_by: str, note: str
+) -> None:
+    """Record a person's decision. A second decision on the same request raises
+    psycopg.errors.UniqueViolation: one decision per request, by primary key."""
+    conn.execute(
+        "INSERT INTO dockhand.approval_decisions "
+        "(approval_number, decision, decided_by, note) VALUES (%s, %s, %s, %s)",
+        (approval_number, decision, decided_by, note),
+    )

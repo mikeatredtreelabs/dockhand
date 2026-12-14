@@ -3,8 +3,10 @@
 
 Everything here is for the 3PL's own staff (the view_console permission). Reads use the
 data desk (dockhand_web), behind row-level security, and filter by 3PL in their own WHERE
-too. A decision is written by the decision desk (dockhand_approver), which can only add a
-decision on a request of the user's own 3PL. Running the approved call and carrying on the
+too; the SQL lives in the store modules (warehouse/store.py, approvals/store.py,
+runs/store.py), and this file turns their rows into the API's answers. A decision is
+written by the decision desk (dockhand_approver), which can only add a decision on a
+request of the user's own 3PL. Running the approved call and carrying on the
 paused run is the worker's job (worker/carry_on.py): the web app never changes the
 warehouse or calls the model.
 """
@@ -21,8 +23,11 @@ from dockhand.accounts.store import User
 from dockhand.api.auth import requires
 from dockhand.api.db import scoped_connection
 from dockhand.api.settings import Settings, get_settings
+from dockhand.approvals import store as approvals_store
 from dockhand.approvals.store import ApprovalError, still_allowed
 from dockhand.harness.permissions import load_policy
+from dockhand.runs import store as runs_store
+from dockhand.warehouse import store as warehouse_store
 
 router = APIRouter(prefix="/api/console")
 
@@ -110,42 +115,6 @@ class DecisionIn(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-_EXCEPTIONS_SQL = """
-WITH latest AS (
-    SELECT DISTINCT ON (subject) subject, run_id, agent, status, stop_reason
-    FROM dockhand.agent_runs
-    WHERE threepl_id = %(threepl)s
-      AND ended_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
-    ORDER BY subject, ended_at DESC, part DESC
-),
-pending AS (
-    SELECT r.subject, min(r.approval_number) AS approval_number
-    FROM dockhand.approval_requests r
-    WHERE r.threepl_id = %(threepl)s
-      AND r.requested_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
-      AND NOT EXISTS (SELECT FROM dockhand.approval_decisions d
-                      WHERE d.approval_number = r.approval_number)
-    GROUP BY r.subject
-)
-SELECT e.exception_number, e.brand_id, e.type, e.status, e.created_at,
-       (SELECT COALESCE(sum(COALESCE((line ->> 'short_value_cents')::BIGINT,
-                                     (line ->> 'damaged_value_cents')::BIGINT, 0)), 0)
-          FROM jsonb_array_elements(e.details) AS line),
-       l.agent, l.status, l.stop_reason, l.run_id, p.approval_number,
-       (SELECT ev.data ->> 'answer' FROM dockhand.run_events ev
-         WHERE ev.run_id = l.run_id AND ev.kind = 'run_ended'
-         ORDER BY ev.seq DESC LIMIT 1),
-       e.details
-FROM exceptions e
-LEFT JOIN latest l ON l.subject = e.exception_number
-LEFT JOIN pending p ON p.subject = e.exception_number
-WHERE e.threepl_id = %(threepl)s AND e.status = %(status)s
-  AND (%(number)s::TEXT IS NULL OR e.exception_number = %(number)s)
-ORDER BY e.created_at DESC, e.exception_number DESC
-LIMIT 200
-"""
-
-
 def _state(run_status: str | None, pending: str | None) -> str:
     if pending or run_status in ("paused", "stopped"):
         return "waiting_for_person"
@@ -157,28 +126,25 @@ def _state(run_status: str | None, pending: str | None) -> str:
 def _exception_rows(
     conn: psycopg.Connection, user: User, status: str, number: str | None = None
 ) -> list[tuple[ExceptionRow, str | None, list]]:
-    rows = conn.execute(
-        _EXCEPTIONS_SQL, {"threepl": user.threepl_id, "status": status, "number": number}
-    ).fetchall()
     result = []
-    for r in rows:
-        answer = r[11]
+    for r in warehouse_store.exception_queue(conn, user.threepl_id, status, number):
+        answer = r["answer"]
         row = ExceptionRow(
-            exception_number=r[0],
-            brand_id=r[1],
-            type=r[2],
-            status=r[3],
-            created_at=r[4],
-            value_cents=int(r[5]),
-            state=_state(r[7], r[10]),
-            agent=r[6],
-            run_status=r[7],
-            stop_reason=r[8],
-            run_id=r[9],
-            pending_approval=r[10],
+            exception_number=r["exception_number"],
+            brand_id=r["brand_id"],
+            type=r["type"],
+            status=r["status"],
+            created_at=r["created_at"],
+            value_cents=int(r["value_cents"]),
+            state=_state(r["run_status"], r["pending_approval"]),
+            agent=r["agent"],
+            run_status=r["run_status"],
+            stop_reason=r["stop_reason"],
+            run_id=r["run_id"],
+            pending_approval=r["pending_approval"],
             summary=answer[:SUMMARY_LENGTH] if answer else None,
         )
-        result.append((row, answer, r[12]))
+        result.append((row, answer, r["details"]))
     return result
 
 
@@ -188,31 +154,6 @@ def exceptions(
 ) -> list[ExceptionRow]:
     with scoped_connection(settings.web_database_url, user) as conn:
         return [row for row, _, _ in _exception_rows(conn, user, status)]
-
-
-_APPROVALS_SQL = """
-SELECT r.approval_number, r.brand_id, r.agent, r.subject, r.run_id, r.tool, r.value_cents,
-       r.reason, r.requested_at, d.decision, d.decided_by, d.decided_at, d.note, o.result,
-       -- The run carried on from this decision and has since ended or paused again
-       EXISTS (SELECT FROM dockhand.run_events resumed
-               JOIN dockhand.run_events later
-                 ON later.run_id = resumed.run_id AND later.seq > resumed.seq
-                AND later.kind IN ('run_ended', 'run_paused')
-               WHERE resumed.run_id = r.run_id AND resumed.kind = 'run_resumed'
-                 AND resumed.data ->> 'approval_number' = r.approval_number),
-       r.tool_input, r.rule
-FROM dockhand.approval_requests r
-LEFT JOIN dockhand.approval_decisions d USING (approval_number)
-LEFT JOIN dockhand.approval_outcomes o USING (approval_number)
-WHERE r.threepl_id = %(threepl)s
-  AND r.requested_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
-  AND (%(number)s::TEXT IS NULL OR r.approval_number = %(number)s)
-  AND (%(subject)s::TEXT IS NULL OR r.subject = %(subject)s)
-  AND (%(status)s = 'all'
-       OR (%(status)s = 'pending') = (d.approval_number IS NULL))
-ORDER BY (d.approval_number IS NULL) DESC, r.requested_at DESC, r.approval_number DESC
-LIMIT 200
-"""
 
 
 def _progress(decision: str | None, outcome: str | None, run_id: str | None, resumed: bool):
@@ -231,32 +172,29 @@ def _approval_rows(
     number: str | None = None,
     subject: str | None = None,
 ) -> list[tuple[ApprovalRow, dict, str]]:
-    rows = conn.execute(
-        _APPROVALS_SQL,
-        {"threepl": user.threepl_id, "status": status, "number": number, "subject": subject},
-    ).fetchall()
+    rows = approvals_store.console_requests(conn, user.threepl_id, status, number, subject)
     return [
         (
             ApprovalRow(
-                approval_number=r[0],
-                brand_id=r[1],
-                agent=r[2],
-                subject=r[3],
-                run_id=r[4],
-                tool=r[5],
-                value_cents=r[6],
-                reason=r[7],
-                requested_at=r[8],
-                decision=r[9],
-                decided_by=r[10],
-                decided_at=r[11],
-                note=r[12],
-                outcome=r[13],
-                progress=_progress(r[9], r[13], r[4], r[14]),
-                can_decide=r[9] is None and may_decide(user.role, r[5]),
+                approval_number=r["approval_number"],
+                brand_id=r["brand_id"],
+                agent=r["agent"],
+                subject=r["subject"],
+                run_id=r["run_id"],
+                tool=r["tool"],
+                value_cents=r["value_cents"],
+                reason=r["reason"],
+                requested_at=r["requested_at"],
+                decision=r["decision"],
+                decided_by=r["decided_by"],
+                decided_at=r["decided_at"],
+                note=r["note"],
+                outcome=r["outcome"],
+                progress=_progress(r["decision"], r["outcome"], r["run_id"], r["resumed"]),
+                can_decide=r["decision"] is None and may_decide(user.role, r["tool"]),
             ),
-            r[15],
-            r[16],
+            r["tool_input"],
+            r["rule"],
         )
         for r in rows
     ]
@@ -271,41 +209,13 @@ def exception_detail(exception_number: str, user: Staff, settings: SettingsDep) 
         if not found:
             raise HTTPException(status_code=404, detail="No such exception.")
         row, answer, details = found[0]
-        runs = conn.execute(
-            """
-            SELECT run_id, part, agent, status, stop_reason, turns, cost_usd, ended_at
-            FROM dockhand.agent_runs
-            WHERE threepl_id = %s AND subject = %s
-              AND ended_at >= (SELECT reset_at FROM simulator_clock WHERE id = 1)
-            ORDER BY ended_at, part
-            """,
-            (user.threepl_id, exception_number),
-        ).fetchall()
-        findings = None
-        if row.run_id:
-            ended = conn.execute(
-                "SELECT data -> 'findings' FROM dockhand.run_events "
-                "WHERE run_id = %s AND kind = 'run_ended' ORDER BY seq DESC LIMIT 1",
-                (row.run_id,),
-            ).fetchone()
-            findings = ended[0] if ended else None
+        runs = runs_store.run_parts(conn, user.threepl_id, exception_number)
+        findings = runs_store.final_findings(conn, row.run_id) if row.run_id else None
         approvals = [a for a, _, _ in _approval_rows(conn, user, subject=exception_number)]
     return ExceptionDetail(
         exception=row,
         details=details,
-        runs=[
-            RunPart(
-                run_id=r[0],
-                part=r[1],
-                agent=r[2],
-                status=r[3],
-                stop_reason=r[4],
-                turns=r[5],
-                cost_usd=float(r[6]),
-                ended_at=r[7],
-            )
-            for r in runs
-        ],
+        runs=[RunPart(**{**r, "cost_usd": float(r["cost_usd"])}) for r in runs],
         approvals=approvals,
         answer=answer,
         findings=findings,
@@ -332,10 +242,7 @@ def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) ->
         evidence: list[Evidence] = []
         answer_after = None
         if row.run_id:
-            events = conn.execute(
-                "SELECT kind, data FROM dockhand.run_events WHERE run_id = %s ORDER BY seq",
-                (row.run_id,),
-            ).fetchall()
+            events = runs_store.events_in_order(conn, row.run_id)
             evidence, answer_after = _read_events(events, approval_number)
     return ApprovalDetail(
         approval=row,
@@ -375,15 +282,7 @@ def decide(
     """Record a person's decision. The worker then runs an approved call and carries on the
     paused run; the response says the decision is being carried out."""
     with scoped_connection(settings.approver_database_url, user, read_only=False) as conn:
-        found = conn.execute(
-            """
-            SELECT r.tool, d.decision
-            FROM dockhand.approval_requests r
-            LEFT JOIN dockhand.approval_decisions d USING (approval_number)
-            WHERE r.approval_number = %s AND r.threepl_id = %s
-            """,
-            (approval_number, user.threepl_id),
-        ).fetchone()
+        found = approvals_store.tool_and_decision(conn, user.threepl_id, approval_number)
         if found is None:
             raise HTTPException(status_code=404, detail="No such approval request.")
         tool, decided = found
@@ -397,10 +296,12 @@ def decide(
             except ApprovalError as error:
                 raise HTTPException(status_code=409, detail=str(error)) from None
         try:
-            conn.execute(
-                "INSERT INTO dockhand.approval_decisions "
-                "(approval_number, decision, decided_by, note) VALUES (%s, %s, %s, %s)",
-                (approval_number, body.decision, f"{user.name} ({user.user_number})", body.note),
+            approvals_store.add_decision(
+                conn,
+                approval_number,
+                body.decision,
+                f"{user.name} ({user.user_number})",
+                body.note,
             )
         except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="Already decided.") from None
