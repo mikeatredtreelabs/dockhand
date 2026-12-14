@@ -8,6 +8,8 @@ The agent loop (component 1) asks a `Model` for the next action. The model clien
 
 The first client, `ClaudeCodeModel`, reaches Claude through headless Claude Code (`claude -p`), signed in with the owner's Claude subscription. This is how development runs without a separate API bill (decision 0003). The public demo will add an API-key client behind the same interface.
 
+**Which model each run uses** is decided by model routing ([model-routing.md](model-routing.md), decision 0027): a policy file names, per agent, a tier (fast, standard, strong), and a catalog maps each tier to a pinned model id and its prices. The router builds a `ClaudeCodeModel` for the chosen model, with the route's `--effort` if it sets one and the catalog's prices, so each call's cost is worked out from the catalog. Each `ModelCall` records the model that answered and Claude Code's own cost figure beside the harness's.
+
 ## How it works
 
 One call to `next_action(system, conversation, tools)`:

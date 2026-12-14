@@ -1,0 +1,137 @@
+# Dockhand's model routing policy (decision 0027).
+#
+# Which model each agent runs on, and what each model costs. Agents never name a model in
+# code: each agent's route names a TIER (fast, standard, strong), and the catalog below says
+# which model fills each tier today and what it costs. Swapping a model, or updating a
+# price, is an edit to this file, not a code change.
+#
+#   A new model comes out:  add it under [models], run its evals with
+#                           `python -m dockhand.evals AGENT --model KEY`, and if they hold,
+#                           point a tier (or one agent's route) at it.
+#   A price changes:        edit its numbers. Run costs are worked out from these prices, so
+#                           budgets and dashboards follow.
+#
+# Model ids are pinned to exact versions (claude-sonnet-5-5, not the "sonnet" alias), so a
+# new release never changes an agent's behaviour until someone tests it and edits this file.
+#
+# The harness checks this file when it is loaded: every route must name a known tier, every
+# tier a known model, and every model must have prices. An agent with no route gets the
+# [default] route.
+
+version = 1
+
+# --- The catalog: models and their prices ---------------------------------------------------
+#
+# Prices are US dollars per million tokens, from Anthropic's price list (checked 2026-12-11).
+# Claude Code caches prompts for an hour, and an hour-long cache write costs twice the input
+# price; reading from the cache costs a fraction of it.
+# provider: how the harness reaches the model. "claude_code" is headless Claude Code on the
+# owner's subscription (decision 0003). Another provider would be added here and in
+# harness/routing.py, with no change to any agent.
+
+[models.haiku-5-5]
+provider = "claude_code"
+model_id = "claude-haiku-5-5"
+input_per_million = 0.10
+output_per_million = 0.50
+cache_write_per_million = 0.20
+cache_read_per_million = 0.01
+note = "Fast and cheapest. Above 100,000 prompt tokens it costs $0.50 / $2.50; Dockhand's runs stay far below that."
+
+[models.sonnet-5-5]
+provider = "claude_code"
+model_id = "claude-sonnet-5-5"
+input_per_million = 2.00
+output_per_million = 10.00
+cache_write_per_million = 4.00
+cache_read_per_million = 0.10
+note = "The model every agent was built and first evaluated on (Phase 1 to 5)."
+
+[models.opus-5-5]
+provider = "claude_code"
+model_id = "claude-opus-5-5"
+input_per_million = 4.00
+output_per_million = 20.00
+cache_write_per_million = 8.00
+cache_read_per_million = 0.20
+note = "The strongest of the three; used only when a run escalates past standard."
+
+# --- Tiers: what kind of model, and which model fills it today ------------------------------
+
+[tiers]
+fast = "haiku-5-5"
+standard = "sonnet-5-5"
+strong = "opus-5-5"
+
+# The order a run escalates in: a run that struggles moves one step up, never down.
+[escalation]
+order = ["fast", "standard", "strong"]
+
+# --- Routes: one per agent ------------------------------------------------------------------
+#
+# tier:        where the agent's runs start.
+# effort:      optional: how hard the model thinks before answering, "low", "medium" or
+#              "high" (Claude Code's --effort). Lower is faster and cheaper. Left out, the
+#              model's own default applies, as in every run before routing.
+# escalate:    whether a struggling run may move up a tier (an unusable reply, or a model
+#              that could not be reached).
+# step_up_above_limit: start one tier up when the exception is worth more than the 3PL's
+#              approval limit (auto_adjust_limit), so the costliest decisions get the
+#              stronger model from the first turn.
+# reason:      why, in words. Required, like every rule in the permission policy.
+#
+# A route moves to a cheaper tier only after its evals pass there (docs/evals.md).
+
+[default]
+tier = "standard"
+escalate = true
+step_up_above_limit = false
+reason = "An agent without its own route runs on the model the agents were built on."
+
+[routes.supervisor]
+tier = "fast"
+escalate = true
+step_up_above_limit = false
+reason = "Routes one message with one tool call. Evals on fast (2026-12-11): 8 of 8, 30 of 30 checks, $0.01 (standard: $0.23)."
+
+[routes.receiving]
+tier = "fast"
+escalate = true
+step_up_above_limit = true
+reason = "Applies tolerances and the recount rule. Evals on fast (2026-12-11): 8 of 8, 48 of 48 checks, $0.06 (standard: $0.97). Shortages worth more than the approval limit start on standard."
+
+[routes.inventory]
+tier = "standard"
+escalate = true
+step_up_above_limit = true
+reason = "Acts on stock (adjustments, recounts). Evals on fast (2026-12-11): 4 of 7; it missed an adjustment and a recount it should have made, and one run hit its token limit. Stays on standard."
+
+[routes.fulfillment]
+tier = "fast"
+escalate = true
+step_up_above_limit = true
+reason = "Chooses between reserve stock, an incoming truck and a hold. Evals on fast (2026-12-11): 7 of 7, 38 of 38 checks, $0.06 (standard: $0.91). Orders worth more than the approval limit start on standard."
+
+[routes.damage]
+tier = "standard"
+escalate = true
+step_up_above_limit = true
+reason = "Decides carrier claims, which cost real money. Evals on fast (2026-12-11): 4 of 7; it filed a claim under the $50 minimum and missed two it should have filed. Stays on standard."
+
+[routes.billing]
+tier = "standard"
+escalate = true
+step_up_above_limit = true
+reason = "Checks invoices against contracts and drafts credits. Evals on fast (2026-12-11): 6 of 7; it missed the free-pallets contract term. Stays on standard."
+
+[routes.brand_support]
+tier = "fast"
+escalate = true
+step_up_above_limit = false
+reason = "Answers brands from the records; a person approves every reply. Evals on fast (2026-12-11): 7 of 7, 50 of 50 checks, $0.04 (standard: $0.72)."
+
+[routes.briefing]
+tier = "fast"
+escalate = true
+step_up_above_limit = false
+reason = "Explains figures counted in code. Evals on fast (2026-12-11): 5 of 5, 34 of 34 checks, $0.03 (standard: $0.47)."

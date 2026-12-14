@@ -29,6 +29,7 @@ from dockhand.agents.common import load_exception as load_any_exception
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET
 from dockhand.harness.faults import Fault
 from dockhand.harness.loop import Model, RunResult
+from dockhand.harness.routing import ModelRouter
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
@@ -106,7 +107,7 @@ def load_exception(conn: psycopg.Connection, exception_number: str | None) -> Ex
 
 def investigate(
     record: ExceptionRecord,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: psycopg.Connection | AgentConnection,
     knowledge: KnowledgeBase | None = None,
     token_budget: int = DEFAULT_TOKEN_BUDGET,

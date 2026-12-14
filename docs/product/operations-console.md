@@ -10,7 +10,7 @@ The operations console is the website a 3PL's staff use every day. Step 2a (deci
 Step 2b (decision 0021) adds what a manager or auditor looks at:
 
 - **Audit trail:** every agent run since the warehouse's last reset, and one page per run with every step the harness recorded (component 8), in order: knowledge retrieved, each model call with tokens and cost, each tool request, the permission decision, the result, approvals, pauses and resumes, and how it ended. It names the model, the policy version and the instructions version, and shows the exact instructions text behind that version.
-- **Dashboard:** for a chosen month, the AI budget and what is spent, AI cost by agent and by day, exceptions raised per simulated day by type, runs, held actions and the override rate per agent, and the runs that stopped before finishing. Charts use Recharts.
+- **Dashboard:** for a chosen month, the AI budget and what is spent, AI cost by agent, by day and by model (which model answered each call, decision 0027), exceptions raised per simulated day by type, runs, held actions and the override rate per agent, and the runs that stopped before finishing. Charts use Recharts.
 - **Briefings:** the saved operations briefings (decision 0018), each with the figures code counted for it, and a **Write today's briefing** button for admins and supervisors.
 
 It's a Next.js app in `web/`, styled with Tailwind CSS, on top of the FastAPI backend and the sign-in and tenant walls from step 1 ([accounts-and-tenancy.md](accounts-and-tenancy.md)).
@@ -83,6 +83,7 @@ The web server never changes the warehouse and never calls the model. Nothing is
 |---|---|---|
 | Budget and spent | `ai_budgets` and every `agent_runs` row this month | The whole calendar month (UTC), even before a reset: money spent is spent |
 | Cost, tokens, runs, stopped runs by agent | `agent_runs` | The month, from the last reset if that is later |
+| Cost, tokens and calls by model | `model_call` events in `run_events` (each names its model; calls from before model routing take their run's recorded model) | The same |
 | Held, approved, rejected, override rate | `approval_requests` and `approval_decisions` | The same |
 | Exceptions per day by type | `warehouse.exceptions`, by simulated day | Since the last reset (a reset deletes the warehouse's exceptions) |
 

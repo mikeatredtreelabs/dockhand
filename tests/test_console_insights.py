@@ -89,6 +89,9 @@ def test_the_dashboard_counts_cost_held_actions_and_volume(insights):
     assert board["spent_this_month_usd"] == pytest.approx(line["cost_usd"])
     assert board["month"] in board["months"]
     assert sum(v["count"] for v in board["exception_volume"]) >= 1
+    # Cost by model (decision 0027): the run's model calls, under the model that made them
+    assert sum(m["calls"] for m in board["models"]) >= 1
+    assert sum(m["cost_usd"] for m in board["models"]) == pytest.approx(line["cost_usd"])
 
 
 def test_a_rejection_shows_as_an_override(insights):
@@ -118,6 +121,7 @@ def test_another_3pl_sees_an_empty_dashboard(insights):
     board = got.json()
 
     assert board["agents"] == [] and board["exception_volume"] == []
+    assert board["models"] == []
     assert board["budget_usd"] is None and board["spent_this_month_usd"] == 0
 
 

@@ -184,6 +184,39 @@ export default function DashboardPage() {
         )}
       </Card>
 
+      <Card title="Cost by model">
+        {data.models.length === 0 ? (
+          <Empty />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-slate-500">
+                <tr>
+                  <th className="py-1">Model</th>
+                  <th className="text-right">Model calls</th>
+                  <th className="text-right">Tokens</th>
+                  <th className="text-right">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.models.map((m) => (
+                  <tr key={m.model} className="border-t border-slate-100">
+                    <td className="py-1 font-mono text-xs">{m.model}</td>
+                    <td className="text-right">{m.calls}</td>
+                    <td className="text-right">{m.tokens.toLocaleString()}</td>
+                    <td className="text-right">${m.cost_usd.toFixed(3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-slate-500">
+              Which model answered each call. Each agent&apos;s model is chosen by the routing
+              policy; calls from before routing show the name their run recorded.
+            </p>
+          </div>
+        )}
+      </Card>
+
       <Card title="Runs that stopped before finishing">
         {data.stopped_runs.length === 0 ? (
           <p className="text-sm text-slate-500">None.</p>

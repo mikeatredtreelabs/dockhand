@@ -183,6 +183,15 @@ class AgentLine(BaseModel):
     override_rate_pct: float | None  # rejected of decided; None with nothing decided
 
 
+class ModelLine(BaseModel):
+    """What one model's calls cost (model routing, decision 0027)."""
+
+    model: str  # the model id, or an older run's recorded name such as "sonnet"
+    calls: int
+    tokens: int
+    cost_usd: float
+
+
 class DayCost(BaseModel):
     day: date
     cost_usd: float
@@ -209,6 +218,7 @@ class Dashboard(BaseModel):
     budget_usd: float | None
     spent_this_month_usd: float  # every run this month, before or after a reset
     agents: list[AgentLine]
+    models: list[ModelLine]
     daily_cost: list[DayCost]
     exception_volume: list[DayVolume]
     stopped_runs: list[StoppedRun]
@@ -284,6 +294,24 @@ def dashboard(
             """,
             p,
         ).fetchall()
+        # Model routing: each model call records its model. Calls from before routing did
+        # not, so they take the model their run recorded in the ledger.
+        by_model = conn.execute(
+            """
+            SELECT coalesce(e.data ->> 'model',
+                            (SELECT min(a.model) FROM dockhand.agent_runs a
+                             WHERE a.run_id = e.run_id),
+                            'unknown'),
+                   count(*),
+                   coalesce(sum((e.data ->> 'total_tokens')::BIGINT), 0),
+                   coalesce(sum((e.data ->> 'cost_usd')::NUMERIC), 0)
+            FROM dockhand.run_events e
+            WHERE e.threepl_id = %(threepl)s AND e.kind = 'model_call'
+              AND e.at >= %(since)s AND e.at < %(end)s
+            GROUP BY 1 ORDER BY 4 DESC
+            """,
+            p,
+        ).fetchall()
         daily = conn.execute(
             """
             SELECT (ended_at AT TIME ZONE 'UTC')::DATE, sum(cost_usd)
@@ -340,6 +368,9 @@ def dashboard(
         budget_usd=float(budget[0]) if budget else None,
         spent_this_month_usd=float(spent),
         agents=agents,
+        models=[
+            ModelLine(model=m, calls=n, tokens=int(t), cost_usd=float(c)) for m, n, t, c in by_model
+        ],
         daily_cost=[DayCost(day=d, cost_usd=float(c)) for d, c in daily],
         exception_volume=[DayVolume(day=d, type=t, count=n) for d, t, n in volume],
         stopped_runs=[

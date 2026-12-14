@@ -44,6 +44,8 @@ EventKind = Literal[
     "message_routed",  # component 10: the harness sent the message to a person
     "handed_off",  # component 10: the specialist's run that took the message
     "handoff_refused",  # component 10: the chosen exception failed the second check
+    "model_routed",  # model routing: which model the run starts on, and the rule that chose it
+    "model_escalated",  # model routing: the run moved up a tier, and why
 ]
 
 # The most characters of a tool's result an event keeps (decision 0012). Enough for every

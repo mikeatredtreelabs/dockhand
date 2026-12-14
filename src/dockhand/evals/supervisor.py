@@ -31,7 +31,7 @@ from dockhand.agents.brand_support import BRAND_SUPPORT
 from dockhand.agents.common import load_exception
 from dockhand.agents.registry import SPECIALISTS
 from dockhand.approvals.demo import DEMO_SETTINGS
-from dockhand.evals.runner import ScenarioResult
+from dockhand.evals.runner import ScenarioResult, models_used
 from dockhand.evals.scenarios import (
     PRODUCTS,
     SCENARIOS_DIR,
@@ -42,6 +42,7 @@ from dockhand.evals.scenarios import (
 from dockhand.evals.scoring import Check
 from dockhand.evals.setup import START_TIME, eval_agents
 from dockhand.harness.conversation import Model
+from dockhand.harness.routing import ModelRouter
 from dockhand.messages.route import NO_ROUTE, route_message
 from dockhand.messages.store import load_message
 from dockhand.runs.ledger import RunLedger
@@ -141,7 +142,7 @@ def load(conn: psycopg.Connection, scenario: Scenario) -> tuple[str, str | None]
 
 def run_scenario(
     scenario: Scenario,
-    new_model: Callable[[], Model],
+    new_model: Callable[[], Model | ModelRouter],
     setup_conn: psycopg.Connection,
     reader: psycopg.Connection | AgentConnection,
     ledger: RunLedger,
@@ -189,4 +190,5 @@ def run_scenario(
         answer=summary,
         findings=None,
         handoff=result.handoff,
+        models=models_used([result]),
     )

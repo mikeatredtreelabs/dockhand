@@ -16,7 +16,7 @@ import sys
 
 from dockhand.agents.common import print_result
 from dockhand.briefing.store import list_briefings, reset_briefings, write_briefing
-from dockhand.harness.model_client import ClaudeCodeModel
+from dockhand.harness.routing import ModelRouter
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import AgentConnection, connect, connect_recorder
@@ -47,7 +47,7 @@ def main() -> None:
         month = ledger.monthly(catalog.THREEPL_ID)
         print(f"Writing the briefing for {catalog.THREEPL_NAME}...")
         print(f"Monthly AI budget: ${month.remaining_usd:.2f} of ${month.monthly_usd:.2f} left\n")
-        result, number = write_briefing(catalog.THREEPL_ID, ClaudeCodeModel(), tools_conn, ledger)
+        result, number = write_briefing(catalog.THREEPL_ID, ModelRouter(), tools_conn, ledger)
     print_result(result)
     if number:
         print(f"\nSaved as {number}. Show it: uv run python -m dockhand.briefing --show {number}")

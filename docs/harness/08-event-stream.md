@@ -26,7 +26,9 @@ flowchart LR
 |---|---|---|
 | `run_started` | The run begins (by `agents/common.py`) | Agent, exception, 3PL and brand, model, **instructions version**, **policy version**, tools, limits, the task |
 | `knowledge_retrieved` | The knowledge search ran | The sections found, or that the search failed |
-| `model_call` | Every model call, including summaries of earlier turns | Purpose (`turn` or `context`), turn, tokens in, out and cached, cost, time |
+| `model_call` | Every model call, including summaries of earlier turns | Purpose (`turn` or `context`), turn, tokens in, out and cached, cost, time; since model routing, the **model** that answered and the client's own cost figure beside the harness's |
+| `model_routed` | Right after `run_started`, when the run's model comes from the routing policy ([model routing](model-routing.md)) | Tier, model, effort, the rule that chose it and why, whether it started a tier up, whether it may escalate, the routing policy's fingerprint |
+| `model_escalated` | A struggling run moved up a tier ([model routing](model-routing.md)) | From and to (tier and model), why (`unusable_reply` or `model_unreachable`) |
 | `harness_note` | The harness told the model something | Why (`wind_down` or `repair`) and the text |
 | `tool_requested` | The model asked for a tool | Turn, tool, input |
 | `permission_decision` | The permission hook decided (component 7) | Outcome, rule, reason, the value it measured |

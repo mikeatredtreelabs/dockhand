@@ -24,6 +24,7 @@ from dockhand.evals.scenarios import Scenario
 from dockhand.evals.scoring import Check, score
 from dockhand.evals.setup import EvalAgent
 from dockhand.harness.conversation import Model
+from dockhand.harness.routing import ModelRouter
 from dockhand.knowledge.store import KnowledgeBase
 from dockhand.messages.store import load_message
 from dockhand.runs.ledger import RunLedger
@@ -48,6 +49,7 @@ class ScenarioResult:
     answer: str | None
     findings: dict[str, Any] | None
     handoff: str | None
+    models: list[str] = field(default_factory=list)  # every model that answered (routing)
 
 
 @dataclass
@@ -95,7 +97,7 @@ class EvalReport:
 def run_scenario(
     eval_agent: EvalAgent,
     scenario: Scenario,
-    model: Model,
+    model: Model | ModelRouter,
     setup_conn: psycopg.Connection,
     agent_conn: psycopg.Connection,
     tools_conn: psycopg.Connection | AgentConnection | None = None,
@@ -182,6 +184,19 @@ def run_scenario(
         answer=result.answer,
         findings=result.findings,
         handoff=result.handoff,
+        models=models_used(parts),
+    )
+
+
+def models_used(parts: list) -> list[str]:
+    """Every model that answered a turn in these run parts, from their model_call events."""
+    return sorted(
+        {
+            event.data["model"]
+            for part in parts
+            for event in part.events
+            if event.kind == "model_call" and event.data.get("model")
+        }
     )
 
 

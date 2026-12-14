@@ -18,6 +18,7 @@ import psycopg
 from dockhand.agents.briefing import BRIEFING, TOOL_NAMES
 from dockhand.agents.common import run_warehouse_agent
 from dockhand.harness.loop import Model, RunResult, ToolResult
+from dockhand.harness.routing import ModelRouter
 from dockhand.runs.ledger import RunLedger
 from dockhand.tenancy import ensure_tenancy
 from dockhand.warehouse.db import AgentConnection
@@ -45,7 +46,7 @@ class SavedBriefing:
 
 def write_briefing(
     threepl_id: str,
-    model: Model,
+    model: Model | ModelRouter,
     tools_conn: psycopg.Connection | AgentConnection,
     ledger: RunLedger | None = None,
 ) -> tuple[RunResult, str | None]:

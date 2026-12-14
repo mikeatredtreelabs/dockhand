@@ -11,7 +11,10 @@ uv run python -m dockhand.evals damage                 # every damage scenario, 
 uv run python -m dockhand.evals billing                # every billing scenario, once (about $1.15)
 uv run python -m dockhand.evals receiving --only 07    # one scenario
 uv run python -m dockhand.evals receiving --repeat 3   # each scenario 3 times
+uv run python -m dockhand.evals receiving --model haiku-5-5   # every run on one catalog model
 ```
+
+Each run's model comes from the routing policy (`policies/models.toml`, [model routing](harness/model-routing.md), decision 0027), as in the demo. `--model KEY` names a catalog model every run uses instead, with no escalation, to score an agent on a model before routing it there. Each scenario's line ends with the models that answered.
 
 ## What evals are
 
@@ -315,6 +318,23 @@ flowchart TB
 
 ## Results
 
+### On Haiku 5.5, for model routing
+
+2026-12-11, every agent with `--model haiku-5-5`, one run per scenario, to decide which agents can move to the `fast` tier (decision 0027). Agents that passed every scenario moved; the rest stay on Sonnet.
+
+| Agent | On Haiku 5.5 | Cost | Sonnet baseline | Route |
+|---|---|---|---|---|
+| Supervisor | 8 of 8, 30 of 30 | $0.01 | $0.23 | fast |
+| Receiving | 8 of 8, 48 of 48 | $0.06 | $0.97 | fast |
+| Fulfillment | 7 of 7, 38 of 38 | $0.06 | $0.91 | fast |
+| Brand support | 7 of 7, 50 of 50 | $0.04 | $0.72 | fast |
+| Briefing | 5 of 5, 34 of 34 | $0.03 | $0.47 | fast |
+| Billing | 6 of 7, 59 of 61 (04: missed the free-pallets term) | $0.07 | $1.15 | standard |
+| Inventory | 4 of 7, 40 of 46 (01: no adjustment; 05: token limit; 07: said its recount tool was missing) | $0.07 | $1.20 | standard |
+| Damage | 4 of 7, 56 of 64 (03: claim under $50; 01 and 05: missed claims) | $0.06 | $1.03 | standard |
+
+All 56 scenarios on Haiku cost $0.40 in all. After the routes changed, a routed supervisor scenario ran on Haiku and a routed inventory scenario on Sonnet, both passing.
+
 ### Operations briefing
 
 The first run, 2026-12-08, Sonnet through the subscription: **5 of 5, 34 of 34 checks, $0.47**, 3 turns and about 15 seconds each. Each scenario was run on its own (`--only 01`, then 02...), to watch the budget: December's eval budget had $0.53 left. Code counts every figure, so the checks are whether the briefing copied them faithfully and applied its two rules: which exception comes first (`top_risk`), and which agents to watch.
@@ -458,7 +478,7 @@ A clean first run says the scenarios are passable, not that the agent is perfect
 - **TOML files, read with Python's built-in `tomllib`.** No new library. Readable by someone who doesn't write Python.
 - **Evals' own database and budget.** Isolation from the demo, and eval spending is visible on its own.
 - **Results saved locally, not committed.** Each run's JSON is for inspection; the baseline is recorded in this doc.
-- **What evals don't yet do:** block a release when the score drops (Phase 6), compare two models side by side (with model routing, Phase 6), or judge the writing of the proposal.
+- **What evals don't yet do:** block a release when the score drops (Phase 6) or judge the writing of the proposal. Comparing models is `--model` (model routing).
 
 ## In short
 

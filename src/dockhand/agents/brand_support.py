@@ -144,7 +144,7 @@ def main() -> None:
     # Imported here: they import the agent registry, which imports this module
     from dockhand.approvals.store import ApprovalQueue
     from dockhand.harness.embeddings import FastEmbedEmbedder
-    from dockhand.harness.model_client import ClaudeCodeModel
+    from dockhand.harness.routing import ModelRouter
     from dockhand.knowledge.store import KnowledgeBase
     from dockhand.messages.store import load_message
     from dockhand.runs.ledger import RunLedger
@@ -174,7 +174,7 @@ def main() -> None:
         result = run_message_agent(
             BRAND_SUPPORT,
             message,
-            ClaudeCodeModel(),
+            ModelRouter(),
             tools_conn,
             KnowledgeBase(conn, FastEmbedEmbedder()),
             ledger=RunLedger(rec),

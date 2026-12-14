@@ -217,6 +217,10 @@ def run_agent(
                 total_tokens=call.total_tokens,
                 cost_usd=call.api_equivalent_cost_usd,
                 duration_ms=call.duration_ms,
+                # Model routing (decision 0027): which model answered, and the client's own
+                # cost figure beside ours
+                model=call.model or None,
+                reported_cost_usd=call.reported_cost_usd,
             )
 
     def note(text: str, why: str) -> HarnessNote:
