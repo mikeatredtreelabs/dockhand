@@ -133,3 +133,16 @@ def set_up_threepl(
             (threepl_id, request_number),
         )
     return user_number, password
+
+
+def add_demo_request(
+    conn: psycopg.Connection, name: str, email: str, company: str, warehouses: int, message: str
+) -> None:
+    """Save a "request a demo" form, as the public request desk (api/demo_requests.py).
+    Over the insert policy's limit of 30 an hour it raises InsufficientPrivilege; a value
+    the table's checks refuse raises CheckViolation."""
+    conn.execute(
+        "INSERT INTO sales.demo_requests (name, email, company, warehouses, message) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        (name, email, company, warehouses, message),
+    )
