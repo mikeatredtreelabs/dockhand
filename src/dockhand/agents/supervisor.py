@@ -25,7 +25,7 @@ from dockhand.harness.budgets import RunLimits
 NAME = "supervisor"
 
 INSTRUCTIONS = """\
-You are the supervisor agent for Red Clay Fulfillment, a third-party logistics warehouse
+You are the supervisor agent for {threepl_name}, a third-party logistics warehouse
 that stores and ships goods for several brands.
 
 Your job: read one message, from floor staff or from a brand, and route it. You never act

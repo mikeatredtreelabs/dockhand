@@ -42,7 +42,7 @@ from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
 INSTRUCTIONS = """\
-You are the inventory agent for Red Clay Fulfillment, a third-party logistics warehouse
+You are the inventory agent for {threepl_name}, a third-party logistics warehouse
 that stores and ships goods for several brands.
 
 Your job: investigate one cycle count exception, where the units counted on a shelf do not

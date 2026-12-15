@@ -29,6 +29,7 @@ from dockhand.agents import supervisor
 from dockhand.agents.brand_support import BRAND_SUPPORT
 from dockhand.agents.common import (
     Handoff,
+    instructions_for,
     load_exception,
     run_exception_agent,
     run_message_agent,
@@ -107,8 +108,9 @@ def route_message(
 
     events = EventStream()
     store = EventStore(recorder)
-    version = fingerprint(supervisor.INSTRUCTIONS)
-    store.save_instructions(version, supervisor.NAME, supervisor.INSTRUCTIONS)
+    instructions = instructions_for(supervisor.INSTRUCTIONS, reader, message.threepl_id)
+    version = fingerprint(instructions)
+    store.save_instructions(version, supervisor.NAME, instructions)
     events.sinks.append(store.sink(message.threepl_id, message.brand_id))
 
     # The scope comes from the message record: a brand's message reaches only that brand's
@@ -149,7 +151,7 @@ def route_message(
     )
     result = run_agent(
         model,
-        supervisor.INSTRUCTIONS,
+        instructions,
         task,
         tools,
         context=ContextManager(summarize=model_summarizer(model), token_budget=token_budget),

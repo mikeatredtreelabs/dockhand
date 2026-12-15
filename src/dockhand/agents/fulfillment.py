@@ -34,7 +34,7 @@ from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
 INSTRUCTIONS = """\
-You are the fulfillment agent for Red Clay Fulfillment, a third-party logistics warehouse
+You are the fulfillment agent for {threepl_name}, a third-party logistics warehouse
 that stores and ships goods for several brands.
 
 Your job: investigate one short pick, where a picker could not find enough units on the

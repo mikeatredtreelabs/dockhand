@@ -14,7 +14,7 @@ Before it existed, the model client sent *everything, every turn*. That worked f
 
 It has three jobs:
 
-1. **Assemble the system prompt** from the agent's instructions and knowledge retrieved for this run: the 3PL's procedures and this brand's rules.
+1. **Assemble the system prompt** from the agent's instructions and knowledge retrieved for this run: the 3PL's procedures and this brand's rules. The instructions are written once for any 3PL; the 3PL's name is filled in from its own record before the run starts (`instructions_for` in `agents/common.py`, decision 0028).
 2. **Keep the package under a token budget**, shrinking the oldest, bulkiest parts first.
 3. **Report what it did** each turn: how big the context was and what was shrunk.
 
@@ -135,6 +135,7 @@ Context per turn (estimated tokens):
 ## Design decisions and tradeoffs
 
 - **Retrieve once, at the start, rather than give the model a search tool.** Fetching up front guarantees the brand's rules are in front of the model, instead of depending on it remembering to look. A `search_knowledge` tool can be added later for agents that need to dig further.
+- **Instructions are the same for every 3PL; what differs comes from data.** An agent's instructions describe its job, never a particular 3PL: the 3PL's name is a blank (`{threepl_name}`) filled in from the `threepls` table when a run starts, and its procedures and limits come from its knowledge base and settings. So one agent serves every tenant, and a new 3PL needs no code change (decision 0028). One business number is still in an agent's instructions: the damage agent's $50 minimum carrier claim, to be moved into the procedure once the damage evals can be rerun (decision 0028).
 - **The context manager changes a copy, never the record.** Trimming the record would destroy evidence the audit trail needs.
 - **How many sections each agent retrieves is its own setting.** The receiving agent's rules fit in 5 sections. The inventory agent's are spread over three documents (when to recount, who approves, the brand's rule), and with 5 it missed the approval rule for two of three brands, so it retrieves 8 (decision 0008). The fulfillment agent was measured too: 5 was enough for every brand (decision 0009). Raising the default for every agent would have cost tokens for no reason. The task text matters as much as the number: it is the search query, so an agent's task names what it must decide.
 - **Keep the latest three results whole.** The first version protected only the latest result. Testing it live with a deliberately tiny budget (1,500 tokens), the agent got stuck: the context manager trimmed the ASN, the agent fetched it again, the context manager trimmed it again, until the run hit its 10-turn limit, at $0.51 API-equivalent for no answer. Results the agent is still working with must not be trimmed. With the fix, the same run finished in 4 turns.

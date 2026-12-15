@@ -402,6 +402,9 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA warehouse TO dockhand_agent;
+-- The 3PL's name (its only other column is the id). The harness fills it into the agent's
+-- instructions when a run starts; no tool reads it.
+GRANT SELECT ON threepls TO dockhand_agent;
 GRANT SELECT ON brands, products, asns, asn_lines, receipts, receipt_lines, exceptions,
     inventory, cycle_counts, order_lines
     TO dockhand_agent;
