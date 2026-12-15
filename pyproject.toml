@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "fastapi",
     "fastembed>=0.9.1",
+    "mcp==2.3.0",
     "psycopg[binary]>=3.3.9",
     "uvicorn[standard]",
 ]
