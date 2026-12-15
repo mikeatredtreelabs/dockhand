@@ -95,7 +95,8 @@ Everything else:
 | `src/dockhand/agents/registry.py` | The specialists by name and by the exception type each handles, shared by routing and resume, plus `ALL_AGENTS` (with brand support) for resume |
 | `src/dockhand/approvals/` | Each 3PL's action settings (actions switched on, dollar limits) and the append-only approval queue, with `python -m dockhand.approvals` to list, approve and reject held calls |
 | `src/dockhand/agents/common.py` | What every agent shares: loading its exception, setting the scope, binding tools and knowledge, the budget, recording the run, the command line. `run_exception_agent` works an exception; `run_message_agent` works a brand's message (brand support); `run_warehouse_agent` works on a whole 3PL (the briefing) |
-| `src/dockhand/agents/receiving.py` | The receiving agent: instructions, tool names and task (see [agents/receiving.md](agents/receiving.md)) |
+| `src/dockhand/agents/prompts/`, `src/dockhand/agents/prompt_files.py` | Each agent's instructions, one Markdown prompt file per agent, loaded when the program starts (see [agents/prompt-files.md](agents/prompt-files.md), decision 0029) |
+| `src/dockhand/agents/receiving.py` | The receiving agent: tool names, task, and its prompt file loaded as its instructions (see [agents/receiving.md](agents/receiving.md)) |
 | `src/dockhand/agents/inventory.py` | The inventory agent, for cycle counts that don't match (see [agents/inventory.md](agents/inventory.md)) |
 | `src/dockhand/agents/fulfillment.py` | The fulfillment agent, for short picks (see [agents/fulfillment.md](agents/fulfillment.md)) |
 | `src/dockhand/agents/billing.py` | The billing agent, for disputed invoice lines (see [agents/billing.md](agents/billing.md)) |

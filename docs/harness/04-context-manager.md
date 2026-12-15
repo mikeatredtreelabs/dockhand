@@ -14,7 +14,7 @@ Before it existed, the model client sent *everything, every turn*. That worked f
 
 It has three jobs:
 
-1. **Assemble the system prompt** from the agent's instructions and knowledge retrieved for this run: the 3PL's procedures and this brand's rules. The instructions are written once for any 3PL; the 3PL's name is filled in from its own record before the run starts (`instructions_for` in `agents/common.py`, decision 0028).
+1. **Assemble the system prompt** from the agent's instructions and knowledge retrieved for this run: the 3PL's procedures and this brand's rules. The instructions come from the agent's prompt file (`agents/prompts/<agent>.md`, decision 0029, see `../agents/prompt-files.md`), written once for any 3PL; the 3PL's name is filled in from its own record before the run starts (`instructions_for` in `agents/common.py`, decision 0028).
 2. **Keep the package under a token budget**, shrinking the oldest, bulkiest parts first.
 3. **Report what it did** each turn: how big the context was and what was shrunk.
 

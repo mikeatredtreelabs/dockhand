@@ -52,7 +52,7 @@ flowchart TD
 
 ### One run, step by step
 
-Every agent now runs through the same code in `common.py`. An agent is just a definition: its name, the exception type it handles, its instructions, its tool names, how it describes its task, and how many knowledge sections it retrieves.
+Every agent now runs through the same code in `common.py`. An agent is just a definition: its name, the exception type it handles, its instructions, its tool names, how it describes its task, and how many knowledge sections it retrieves. Since decision 0029 the instructions are in their own prompt file, `agents/prompts/inventory.md` (see [prompt-files.md](prompt-files.md)).
 
 ```mermaid
 sequenceDiagram
@@ -224,7 +224,7 @@ Since component 10 the supervisor can hand this agent a message from floor staff
 
 ## Design decisions and tradeoffs
 
-- **One shared runner for every agent** (`common.py`). Loading the exception, setting the scope, binding the tools and knowledge, applying the budget and recording the run are the same for every agent. An agent file now holds only what is its own: instructions, tool names and its task. The receiving agent was moved onto it unchanged, and its evals still pass.
+- **One shared runner for every agent** (`common.py`). Loading the exception, setting the scope, binding the tools and knowledge, applying the budget and recording the run are the same for every agent. An agent file now holds only what is its own: instructions (since decision 0029 loaded from its prompt file), tool names and its task. The receiving agent was moved onto it unchanged, and its evals still pass.
 - **An agent refuses another agent's exception.** `run_exception_agent` checks the exception's type against the agent's, so the receiving agent can't be pointed at a cycle count by mistake.
 - **The task carries the facts.** Putting the SKU, shelf and numbers in the task saved a tool call and a turn, and made the knowledge search find the right sections.
 - **More sections, not a bigger budget.** The fix for missed rules was retrieving 8 sections for this agent, which costs a few hundred tokens. The run limits (decision 0005) stay as they are.
