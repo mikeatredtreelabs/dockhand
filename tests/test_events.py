@@ -213,9 +213,11 @@ def test_the_run_records_what_it_ran_on(held_run):
     assert (started.data["agent"], started.data["brand_id"]) == ("inventory", "switchgrass")
     from dockhand.agents.inventory import INSTRUCTIONS
 
+    # What the run records is the text this 3PL's agent was given, its name filled in
+    given = INSTRUCTIONS.replace("{threepl_name}", catalog.THREEPL_NAME)
     version = started.data["instructions_version"]
-    assert version == fingerprint(INSTRUCTIONS)
-    assert store.instructions(version) == INSTRUCTIONS
+    assert version == fingerprint(given)
+    assert store.instructions(version) == given
     assert len(started.data["policy_version"]) == 12
 
 

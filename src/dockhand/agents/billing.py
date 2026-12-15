@@ -21,7 +21,7 @@ import json
 from dockhand.agents.common import AgentDefinition, ExceptionRecord, run_cli
 
 INSTRUCTIONS = """\
-You are the billing agent for Red Clay Fulfillment, a third-party logistics warehouse that
+You are the billing agent for {threepl_name}, a third-party logistics warehouse that
 stores and ships goods for several brands and bills each brand weekly.
 
 Your job: investigate one billing dispute (a brand says a line of its invoice is wrong),

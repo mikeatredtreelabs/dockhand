@@ -141,6 +141,30 @@ class AgentDefinition:
     works_on: str = "exception"
 
 
+# Every agent's instructions are written once, for any 3PL, with this blank where the 3PL's
+# name goes. The name is filled in from the 3PL's own record when a run starts, so one
+# agent serves every tenant; nothing about a particular 3PL is written into the code.
+# Its procedures and limits come from its knowledge base and settings the same way.
+THREEPL_NAME = "{threepl_name}"
+
+
+def instructions_for(
+    instructions: str, conn: psycopg.Connection | AgentConnection, threepl_id: str
+) -> str:
+    """An agent's instructions for one 3PL: the blank filled in with the 3PL's name.
+
+    The filled-in text is what the run records (its fingerprint and full text), so the
+    audit trail shows exactly what this 3PL's agent was told. Instructions without the blank
+    are used as they are.
+    """
+    if THREEPL_NAME not in instructions:
+        return instructions
+    row = conn.execute("SELECT name FROM threepls WHERE id = %s", (threepl_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"No 3PL {threepl_id}.")
+    return instructions.replace(THREEPL_NAME, row[0])
+
+
 def load_exception(
     conn: psycopg.Connection, exception_type: str, exception_number: str | None = None
 ) -> ExceptionRecord:
@@ -370,10 +394,11 @@ def _run(
     # Component 8: every step is recorded as it happens, with the run's id. With a ledger,
     # each event is also saved in the database, by the same recorder user.
     events = EventStream(run_id=handoff.run_id) if handoff else EventStream()
-    instructions_version = fingerprint(agent.instructions)
+    instructions = instructions_for(agent.instructions, tools_conn, scope.threepl_id)
+    instructions_version = fingerprint(instructions)
     if ledger:
         store = EventStore(ledger.conn)
-        store.save_instructions(instructions_version, agent.name, agent.instructions)
+        store.save_instructions(instructions_version, agent.name, instructions)
         events.sinks.append(store.sink(scope.threepl_id, scope.brand_id))
     events.emit(
         "run_started",
@@ -410,7 +435,7 @@ def _run(
     )
     result = run_agent(
         model,
-        agent.instructions,
+        instructions,
         task,
         tools,
         context=context,

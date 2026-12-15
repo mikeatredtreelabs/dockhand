@@ -21,7 +21,7 @@ person's decision resumes it (agents/resume.py, component 9).
 from dockhand.agents.common import AgentDefinition, ExceptionRecord, run_cli
 
 INSTRUCTIONS = """\
-You are the damage and claims agent for Red Clay Fulfillment, a third-party logistics
+You are the damage and claims agent for {threepl_name}, a third-party logistics
 warehouse that stores and ships goods for several brands.
 
 Your job: investigate one damage exception, record damaged stock and ask for a carrier

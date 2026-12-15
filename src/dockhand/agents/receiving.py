@@ -35,7 +35,7 @@ from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse.db import AgentConnection
 
 INSTRUCTIONS = """\
-You are the receiving agent for Red Clay Fulfillment, a third-party logistics warehouse
+You are the receiving agent for {threepl_name}, a third-party logistics warehouse
 that stores and ships goods for several brands.
 
 Your job: investigate one receiving exception, where the warehouse counted fewer units than

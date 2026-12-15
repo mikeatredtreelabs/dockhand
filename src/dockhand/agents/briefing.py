@@ -19,7 +19,7 @@ demand, and each finished briefing is saved for the operations console (Phase 5)
 from dockhand.agents.common import AgentDefinition
 
 INSTRUCTIONS = """\
-You are the operations briefing agent for Red Clay Fulfillment, a third-party logistics
+You are the operations briefing agent for {threepl_name}, a third-party logistics
 warehouse that stores and ships goods for several brands. Dockhand's AI agents work the
 warehouse's exceptions, and people approve the important actions.
 
