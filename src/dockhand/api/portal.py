@@ -4,7 +4,8 @@ decision 0022).
 Only brand users (use_brand_portal) get in, and every query is for the signed-in user's
 3PL and brand. As everywhere, two walls: each WHERE filters by them, and row-level security
 filters again from the scope set on the connection (api/db.py). The SQL lives in the store
-modules (warehouse/store.py, messages/store.py); this file turns their rows into answers.
+modules (warehouse/store.py, messages/store.py); orders and invoices are put together by the
+shared service layer (services/), which the MCP server uses too (decision 0030).
 The customer's name on an order is never read: the web user is not granted that column.
 """
 
@@ -20,6 +21,8 @@ from dockhand.api.auth import requires
 from dockhand.api.db import scoped_connection
 from dockhand.api.settings import Settings, get_settings
 from dockhand.messages import store as messages_store
+from dockhand.services.invoices import Invoice, InvoiceSummary, find_invoice, invoice_summaries
+from dockhand.services.orders import Order, OrderSummary, find_order
 from dockhand.warehouse import store as warehouse_store
 
 router = APIRouter(prefix="/api/portal")
@@ -68,29 +71,6 @@ def stock(user: BrandUser, settings: SettingsDep) -> list[ProductStock]:
 # --- Orders --------------------------------------------------------------------------
 
 
-class OrderSummary(BaseModel):
-    order_number: str
-    ship_to_city: str
-    created_at: datetime
-    ship_by: datetime
-    status: str
-    shipped_at: datetime | None
-    delivered_at: datetime | None
-    units: int
-
-
-class OrderLine(BaseModel):
-    sku: str
-    description: str
-    qty: int
-
-
-class Order(OrderSummary):
-    carrier: str | None
-    tracking_number: str | None
-    lines: list[OrderLine]
-
-
 @router.get("/orders")
 def orders(
     user: BrandUser,
@@ -106,86 +86,32 @@ def orders(
 
 @router.get("/orders/{order_number}")
 def order(order_number: str, user: BrandUser, settings: SettingsDep) -> Order:
-    threepl, brand = _brand(user)
+    _brand(user)
     with scoped_connection(settings.web_database_url, user) as conn:
-        row = warehouse_store.brand_order(conn, threepl, brand, order_number)
-        if row is None:
-            raise HTTPException(status_code=404, detail="No such order.")
-        lines = warehouse_store.order_lines(conn, order_number)
-    return Order(
-        **row,
-        units=sum(line["qty"] for line in lines),
-        lines=[OrderLine(**line) for line in lines],
-    )
+        found = find_order(conn, user, order_number)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such order.")
+    return found
 
 
 # --- Invoices ------------------------------------------------------------------------
 
 
-class InvoiceSummary(BaseModel):
-    invoice_number: str
-    period_start: datetime
-    period_end: datetime
-    issued_at: datetime
-    total_cents: int
-    credited_cents: int
-
-
-class InvoiceLine(BaseModel):
-    line_no: int
-    charge_type: str
-    qty: int
-    rate_cents: int
-    amount_cents: int
-    credited_cents: int
-
-
-class Credit(BaseModel):
-    credit_number: str
-    line_no: int
-    amount_cents: int
-    created_at: datetime
-
-
-class Invoice(InvoiceSummary):
-    lines: list[InvoiceLine]
-    credits: list[Credit]
-
-
-def _invoice_summaries(
-    conn: psycopg.Connection, threepl: str, brand: str, number: str | None = None
-) -> list[InvoiceSummary]:
-    return [
-        InvoiceSummary(**r) for r in warehouse_store.brand_invoices(conn, threepl, brand, number)
-    ]
-
-
 @router.get("/invoices")
 def invoices(user: BrandUser, settings: SettingsDep) -> list[InvoiceSummary]:
-    threepl, brand = _brand(user)
+    _brand(user)
     with scoped_connection(settings.web_database_url, user) as conn:
-        return _invoice_summaries(conn, threepl, brand)
+        return invoice_summaries(conn, user)
 
 
 @router.get("/invoices/{invoice_number}")
 def invoice(invoice_number: str, user: BrandUser, settings: SettingsDep) -> Invoice:
-    threepl, brand = _brand(user)
+    _brand(user)
     with scoped_connection(settings.web_database_url, user) as conn:
-        found = _invoice_summaries(conn, threepl, brand, invoice_number)
-        if not found:
-            raise HTTPException(status_code=404, detail="No such invoice.")
-        credits = warehouse_store.invoice_credits(conn, threepl, brand, invoice_number)
-        lines = warehouse_store.invoice_lines(conn, invoice_number)
-    credited: dict[int, int] = {}
-    for c in credits:
-        credited[c["line_no"]] = credited.get(c["line_no"], 0) + c["amount_cents"]
-    return Invoice(
-        **found[0].model_dump(),
-        lines=[
-            InvoiceLine(**line, credited_cents=credited.get(line["line_no"], 0)) for line in lines
-        ],
-        credits=[Credit(**c) for c in credits],
-    )
+        found = find_invoice(conn, user, invoice_number)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such invoice.")
+    return found
 
 
 # --- Questions (step 3b) -------------------------------------------------------------

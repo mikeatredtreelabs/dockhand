@@ -142,3 +142,45 @@ GRANT UPDATE (role, brand_id, disabled_at, password_hash, must_change_password,
 GRANT USAGE ON SEQUENCE accounts.user_number_seq TO dockhand_admin;
 GRANT SELECT, INSERT ON accounts.admin_changes TO dockhand_admin;
 GRANT USAGE ON SEQUENCE accounts.admin_change_number_seq TO dockhand_admin;
+
+-- Personal access tokens for the MCP server (Phase 6, decision 0030).
+--
+-- A token lets a person's AI assistant (for example Claude Code) call Dockhand's MCP server
+-- as that person: same role, same 3PL, same brand. Like a session, only the token's SHA-256
+-- fingerprint is stored; the token itself is shown once, when it is made. A token stops
+-- working when it expires, is revoked, its user is disabled, or the user's password changes
+-- (password_version, as for sessions). Made and revoked from the command line
+-- (python -m dockhand.accounts token ...), as the development user.
+CREATE SEQUENCE accounts.access_token_number_seq;
+CREATE TABLE accounts.access_tokens (
+    token_number     TEXT PRIMARY KEY
+                     DEFAULT 'TOK-' || lpad(nextval('accounts.access_token_number_seq')::TEXT, 6,
+                                            '0'),
+    token_hash       TEXT NOT NULL UNIQUE,
+    user_number      TEXT NOT NULL REFERENCES accounts.users (user_number),
+    label            TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 100),  -- "my laptop"
+    password_version INTEGER NOT NULL,  -- the user's password version when it was made
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at       TIMESTAMPTZ NOT NULL,
+    last_used_at     TIMESTAMPTZ,
+    revoked_at       TIMESTAMPTZ,
+    CHECK (expires_at > created_at)
+);
+
+-- Every MCP tool call, kept for good: who, which token, which tool, its inputs, and how it
+-- ended. Never the token. Added by the login desk, which already records sign-in attempts.
+CREATE TABLE accounts.mcp_calls (
+    user_number  TEXT NOT NULL,
+    token_number TEXT NOT NULL,
+    threepl_id   TEXT NOT NULL,
+    tool         TEXT NOT NULL,
+    inputs       JSONB NOT NULL,
+    outcome      TEXT NOT NULL CHECK (outcome IN ('ok', 'not_found', 'refused', 'error')),
+    called_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX mcp_calls_by_threepl ON accounts.mcp_calls (threepl_id, called_at);
+
+GRANT SELECT ON accounts.access_tokens TO dockhand_auth;
+-- Only the time it was last used; a token can never be moved, extended or un-revoked
+GRANT UPDATE (last_used_at) ON accounts.access_tokens TO dockhand_auth;
+GRANT INSERT ON accounts.mcp_calls TO dockhand_auth;

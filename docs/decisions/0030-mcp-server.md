@@ -1,6 +1,6 @@
 # 0030: The MCP server
 
-Status: approved by the owner, including the `mcp` package. Being built; see the build plan at the end.
+Status: approved by the owner, including the `mcp` package, and built (see "As built" at the end, and `docs/product/mcp-server.md`).
 
 ## Context
 
@@ -97,3 +97,15 @@ One pull request:
 5. Tests: no token, an expired, revoked or old-password token, a disabled user and a temporary password are refused; a brand user cannot read another brand's order; a viewer cannot read approvals; inputs in the wrong format are refused; each call is logged without the token; the website's endpoints still pass their tests.
 6. Docs: `docs/product/mcp-server.md` (what it does, how to connect Claude Code step by step, a sequence diagram from question to answer), `docs/security.md`, `docs/architecture.md`, `AGENTS.md`.
 7. A live check: connect Claude Code on the owner's computer to `http://localhost:8000/mcp`, ask for an order's status, and confirm the call in the log.
+
+## As built
+
+- The server is `src/dockhand/mcp/` (`server.py`, the tools; `endpoint.py`, the `/mcp` address) and the shared service layer is `src/dockhand/services/` (`exceptions.py`, `orders.py`, `invoices.py`); the console and portal endpoints now call it, with the same answers as before. Tokens and the call log are `src/dockhand/accounts/tokens.py`, in `accounts.access_tokens` and `accounts.mcp_calls`.
+- The token check is our own, in `endpoint.py`, not the MCP library's sign-in support: the library's expects an OAuth sign-in server and would advertise one, which Dockhand does not have yet. When OAuth is built, it moves to the library's.
+- `Origin`: any request carrying one is refused, since an MCP host does not send it and a browser always does. `Host` must be in `MCP_ALLOWED_HOSTS` (local names by default). Both are checked per request in `endpoint.py`; the library's own copy of these checks is off.
+- The library runs stateless with plain JSON answers: each request stands alone, which also suits a host that runs many copies of the API.
+- Tokens start with `dh_pat_`, so secret scanners and people can recognize one; they last 30 days by default, at most 90.
+- The call log is written as `dockhand_auth`, which can add to it but not read, change or delete it. If a call cannot be logged, it fails.
+- Tokens and the call log are left out of the hosted database snapshot (`python -m dockhand.hosting load`).
+- Tests: `tests/test_mcp_server.py` (22), speaking MCP's JSON-RPC over HTTP as Claude Code would.
+- Live check (2026-12-15): Claude Code (`claude -p` on Haiku, with only this server connected) was asked in plain words how many exceptions were open, the newest three, and the stock of KRC-HOUSE-12. It chose `list_open_exceptions` and `get_stock` on its own and answered from the local demo database; both calls are in the log. It noted the list did not say how many there were in all, so list tools now return `total` beside `shown`. The token was revoked afterwards.
