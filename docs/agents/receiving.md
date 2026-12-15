@@ -23,7 +23,7 @@ uv run python -m dockhand.agents.receiving --fault get_receipt:down    # always 
 
 ## How it works
 
-An agent is the shared harness plus its own instructions and tools. Since the inventory agent arrived, the steps below live in [`agents/common.py`](../../src/dockhand/agents/common.py) and every agent runs through them; `receiving.py` holds only the receiving agent's instructions, tool names and task text (see [inventory.md](inventory.md) and decision 0008). Starting a run (`investigate`):
+An agent is the shared harness plus its own instructions and tools. Since the inventory agent arrived, the steps below live in [`agents/common.py`](../../src/dockhand/agents/common.py) and every agent runs through them; `receiving.py` holds only the receiving agent's tool names and task text, and loads its instructions from its prompt file, `agents/prompts/receiving.md` (see [inventory.md](inventory.md), decision 0008, and [prompt-files.md](prompt-files.md), decision 0029). Starting a run (`investigate`):
 
 1. **Read the exception** (`load_exception`) through the read-only agent connection.
 2. **Set the run's scope from the exception record**: its 3PL and brand. The model never chooses it.
@@ -123,7 +123,7 @@ Since component 10 the supervisor can hand this agent a message from floor staff
 - **A dedicated read-only user, built now.** Phase 1 is the first time new code reads the database for an agent, and the security rules forbid using the development user for that. Row-level security (the database filtering by tenant itself) is still planned. Until then, isolation rests on the scoped queries plus the narrow permissions.
 - **All SQL is constant text.** The scope filter is written out in each query rather than pasted in, so Ruff's S608 check passes without being silenced.
 - **Knowledge in the prompt, not a search tool.** The context manager fetches the rules once, up front, so they are always in front of the agent. The short `get_brand_rules` tool stays, because it returns the tolerance as a number.
-- **Instructions in code, with a fixed answer shape.** The proposal is predictable for a supervisor to read, and its structured findings are scored by the evals (8 scenarios, all passing at $0.99 for a full run; see `../evals.md`). Moving instructions to versioned files arrives with the event stream (every run records its instructions version).
+- **Instructions with a fixed answer shape.** The proposal is predictable for a supervisor to read, and its structured findings are scored by the evals (8 scenarios, all passing at $0.99 for a full run; see `../evals.md`). Every run records its instructions version (component 8), and since decision 0029 the instructions live in a prompt file, `agents/prompts/receiving.md` (see [prompt-files.md](prompt-files.md)).
 - **Proposals only.** The agent has no tools that change anything. `adjust_expected_qty` and `notify_brand` arrive once permission tiers and approvals exist (Phase 3).
 
 ## In short
