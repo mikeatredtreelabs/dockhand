@@ -1,8 +1,10 @@
 """The Tokens pages' API (decision 0031): access tokens for the MCP server.
 
-Everyone signed in can make, see and revoke their own tokens (/api/tokens). Making one asks
+Everyone signed in can make, see and revoke their own tokens (/api/tokens), and see and
+revoke the assistants they connected with OAuth (/api/connections). Making one asks
 for the person's password again. A 3PL's admins also see and revoke every token of their
-3PL's people, and read its MCP call log (/api/admin/tokens, /api/admin/mcp-calls). The
+3PL's people and their connections, and read its MCP call log (/api/admin/tokens,
+/api/admin/connections, /api/admin/mcp-calls). The
 rules are in accounts/tokens.py.
 
 The token itself is in exactly one answer, the one that makes it; Dockhand keeps only its
@@ -17,7 +19,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
-from dockhand.accounts import tokens
+from dockhand.accounts import oauth, tokens
 from dockhand.accounts.store import TooManyAttempts, User, WrongPassword
 from dockhand.api.admin import Admin, admin_desk
 from dockhand.api.auth import requires
@@ -35,6 +37,7 @@ router = APIRouter(dependencies=[Depends(not_in_demo)])
 Person = Annotated[User, Depends(requires("manage_own_tokens"))]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 TokenNumber = Annotated[str, Path(pattern=r"^TOK-\d{6}$")]
+ConnectionNumber = Annotated[str, Path(pattern=r"^CON-\d{6}$")]
 
 
 class TokenOut(BaseModel):
@@ -49,8 +52,22 @@ class TokenOut(BaseModel):
     revoked_by: str | None
 
 
+class ConnectionOut(BaseModel):
+    """An assistant connected with OAuth (decision 0031): no key, ever."""
+
+    grant_number: str
+    name: str
+    email: str
+    client_name: str
+    decided_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    revoked_by: str | None
+
+
 class OwnTokens(BaseModel):
     tokens: list[TokenOut]
+    connections: list[ConnectionOut]
     mcp_url: str
     default_days: int = tokens.TOKEN_LIFETIME.days
     max_days: int = tokens.MAX_LIFETIME.days
@@ -96,6 +113,19 @@ def _out(row: tokens.TokenRow) -> TokenOut:
     )
 
 
+def _connection(row: oauth.Connection) -> ConnectionOut:
+    return ConnectionOut(
+        grant_number=row.grant_number,
+        name=row.name,
+        email=row.email,
+        client_name=row.client_name,
+        decided_at=row.decided_at,
+        last_used_at=row.last_used_at,
+        revoked_at=row.revoked_at,
+        revoked_by=row.revoked_by,
+    )
+
+
 # --- Your own tokens: the login desk, always for the signed-in person ---------------------
 
 
@@ -103,7 +133,12 @@ def _out(row: tokens.TokenRow) -> TokenOut:
 def own_tokens(person: Person, settings: SettingsDep) -> OwnTokens:
     with connect_auth(settings.auth_database_url) as conn:
         found = tokens.own_tokens(conn, person.user_number)
-    return OwnTokens(tokens=[_out(t) for t in found], mcp_url=settings.mcp_url)
+        connected = oauth.own_connections(conn, person.user_number)
+    return OwnTokens(
+        tokens=[_out(t) for t in found],
+        connections=[_connection(c) for c in connected],
+        mcp_url=settings.mcp_url,
+    )
 
 
 @router.post("/api/tokens", status_code=201)
@@ -134,6 +169,19 @@ def revoke_own(token_number: TokenNumber, person: Person, settings: SettingsDep)
     return _out(row)
 
 
+@router.post("/api/connections/{grant_number}/revoke")
+def revoke_own_connection(
+    grant_number: ConnectionNumber, person: Person, settings: SettingsDep
+) -> ConnectionOut:
+    with connect_auth(settings.auth_database_url) as conn:
+        try:
+            row = oauth.revoke_own_connection(conn, person.user_number, grant_number)
+        except LookupError:
+            detail = "You have no such connection still working."
+            raise HTTPException(status_code=404, detail=detail) from None
+    return _connection(row)
+
+
 # --- The 3PL's tokens and call log: admins only, the admin desk ---------------------------
 
 
@@ -157,3 +205,21 @@ def admin_revoke(token_number: TokenNumber, admin: Admin, settings: SettingsDep)
 def mcp_calls(admin: Admin, settings: SettingsDep) -> list[CallOut]:
     with admin_desk(settings, admin) as conn:
         return [CallOut(**vars(c)) for c in tokens.recent_calls(conn, admin)]
+
+
+@router.get("/api/admin/connections")
+def threepl_connections(admin: Admin, settings: SettingsDep) -> list[ConnectionOut]:
+    with admin_desk(settings, admin) as conn:
+        return [_connection(c) for c in oauth.threepl_connections(conn, admin)]
+
+
+@router.post("/api/admin/connections/{grant_number}/revoke")
+def admin_revoke_connection(
+    grant_number: ConnectionNumber, admin: Admin, settings: SettingsDep
+) -> ConnectionOut:
+    with admin_desk(settings, admin) as conn:
+        try:
+            return _connection(oauth.admin_revoke_connection(conn, admin, grant_number))
+        except LookupError:
+            detail = "Your 3PL has no such connection still working."
+            raise HTTPException(status_code=404, detail=detail) from None

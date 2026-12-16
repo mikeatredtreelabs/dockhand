@@ -2,6 +2,7 @@
 
     uv run --env-file .env python -m dockhand.hosting roles
     uv run --env-file .env python -m dockhand.hosting load --replace
+    uv run --env-file .env python -m dockhand.hosting mcp-tables
 
 Both read HOSTED_OWNER_URL: the hosted database's owner connection (Neon's direct, not
 pooled, connection string), kept in .env and never printed.
@@ -16,6 +17,9 @@ pooled, connection string), kept in .env and never printed.
   Docker's pg_dump and psql. Sessions, sign-in attempts, demo requests and saved run
   conversations (checkpoints) are left out, and every login's password is replaced with an
   unknown one: in the demo, people enter with one click, never a password.
+- mcp-tables: adds (or recreates) only the MCP server's accounts tables (access tokens, the
+  call log, OAuth; accounts/mcp_schema.sql), leaving every other row as it is. For a hosted
+  database loaded before those tables existed (decision 0031).
 """
 
 import argparse
@@ -30,6 +34,7 @@ import psycopg
 from psycopg import sql
 
 from dockhand.accounts.passwords import hash_password
+from dockhand.accounts.store import MCP_SCHEMA_FILE
 
 # The web app's users, the setting each connection string goes in, and whether it may write
 LOGIN_ROLES = {
@@ -47,10 +52,13 @@ SCHEMAS = ("tenancy", "accounts", "warehouse", "dockhand", "sales", "knowledge")
 SKIPPED_ROWS = (
     "accounts.sessions",
     "accounts.login_attempts",
-    # Personal access tokens and the MCP call log (decision 0030): the hosted demo has no
-    # MCP server, and a token must never leave the machine it was made on
+    # Personal access tokens, OAuth connections and keys, and the MCP call log (decisions
+    # 0030, 0031): a key must never leave the database it was made in
     "accounts.access_tokens",
     "accounts.mcp_calls",
+    "accounts.oauth_tokens",
+    "accounts.oauth_grants",
+    "accounts.oauth_clients",
     "sales.demo_requests",
     "dockhand.run_checkpoints",
 )
@@ -142,15 +150,25 @@ def load() -> None:
     print(f"Loaded: {counts[0]} exceptions, {counts[1]} runs, {counts[2]} logins.")
 
 
+def mcp_tables() -> None:
+    with psycopg.connect(owner_url()) as conn:
+        conn.execute(MCP_SCHEMA_FILE.read_text(encoding="utf-8"))
+        conn.commit()
+    print("Added the MCP server's tables (tokens, call log, OAuth); no other rows changed.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Set up the hosted live demo's database.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("roles", help="create the database users with new passwords")
     loader = commands.add_parser("load", help="replace the hosted data with a local snapshot")
     loader.add_argument("--replace", action="store_true", help="confirm: drops hosted data")
+    commands.add_parser("mcp-tables", help="add only the MCP server's tables (tokens, OAuth)")
     args = parser.parse_args()
     if args.command == "roles":
         roles()
+    elif args.command == "mcp-tables":
+        mcp_tables()
     elif not args.replace:
         sys.exit("load drops the hosted schemas first; add --replace to confirm.")
     else:

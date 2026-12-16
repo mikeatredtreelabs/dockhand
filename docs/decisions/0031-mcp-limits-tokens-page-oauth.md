@@ -60,4 +60,13 @@ Decision 0030 built the MCP server with personal access tokens and listed what w
   - The page shows the token once, with the `claude mcp add` command filled in (`MCP_URL`).
   - Off in the live demo, like the MCP server: the link is hidden and the token API answers 404. The hosted database has no token tables yet; OAuth on the demo will need it reloaded.
   - Tests in `tests/test_tokens_page.py`. Checked live on 2026-12-16: a token made through the website answered a tool call, the admin saw it and the call, revoked it, and the next call was refused.
-- **OAuth:** not built yet.
+- **OAuth: built.**
+  - The MCP library supplies `/register`, `/authorize`, `/token`, `/revoke` and the two description files (`src/dockhand/mcp/oauth.py`); Dockhand's storage is in `src/dockhand/accounts/oauth.py`, the Allow page is `web/app/connect/page.tsx` with its API in `src/dockhand/api/oauth.py`.
+  - Dynamic client registration; every app is a public client (a secret would prove nothing when anyone can register). Return addresses must be https or localhost. Caps from everyone together: 60 registrations and 300 requests an hour.
+  - PKCE; codes work once for 5 minutes; access keys last 1 hour, refresh keys 30 days and work once; a reused code or refresh key revokes the connection. Keys are tied to `MCP_URL` (resource indicator) and to the person's password version.
+  - Connections (`CON-` numbers) are on the Tokens page, with Disconnect; admins see and disconnect their 3PL's, logged in the change log. The call limits count per connection.
+  - The MCP tables are now in `src/dockhand/accounts/mcp_schema.sql`, so `python -m dockhand.hosting mcp-tables` can add them alone to the hosted database (the owner's choice: no full reload).
+  - In the live demo: `/mcp` is on, with OAuth keys only; the Allow page offers the three demo roles; the Tokens pages stay off.
+  - Settings: `MCP_URL`, `WEB_URL`, `MCP_ALLOWED_HOSTS`.
+  - Tests in `tests/test_mcp_oauth.py` (28). Checked live on 2026-12-16 against the local API and website: discovery from the 401, registration, the Allow page, sign-in and Allow, the code swapped, a tool call as the viewer, a refresh, the connection on the Tokens page, Disconnect, then 401.
+  - Library quirk: its `/revoke` form wants a `client_secret` field even from an app without one.

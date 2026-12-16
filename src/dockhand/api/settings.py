@@ -22,6 +22,7 @@ DEFAULT_PORTAL_DATABASE_URL = (
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 DEFAULT_MCP_URL = "http://localhost:8000/mcp"
+DEFAULT_WEB_URL = "http://localhost:3000"
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,16 @@ class Settings:
     # The MCP server's address as an assistant reaches it, shown on the Tokens page so a
     # person can copy the command that connects Claude Code. Set with MCP_URL.
     mcp_url: str = DEFAULT_MCP_URL
+    # The website's address, where OAuth sends a person to sign in and click Allow
+    # (/connect, decision 0031). Set with WEB_URL.
+    web_url: str = DEFAULT_WEB_URL
+
+    @property
+    def oauth_issuer(self) -> str:
+        """The OAuth authorization server's address: the MCP server's site, without a path
+        ("http://localhost:8000"). Its /authorize, /token, /register and /revoke are there."""
+        scheme, _, rest = self.mcp_url.partition("://")
+        return f"{scheme}://{rest.split('/', 1)[0]}"
 
 
 def get_settings() -> Settings:
@@ -70,4 +81,5 @@ def get_settings() -> Settings:
             if h.strip()
         ),
         mcp_url=os.environ.get("MCP_URL", DEFAULT_MCP_URL),
+        web_url=os.environ.get("WEB_URL", DEFAULT_WEB_URL).rstrip("/"),
     )

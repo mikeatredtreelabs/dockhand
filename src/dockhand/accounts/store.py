@@ -19,6 +19,8 @@ from dockhand.accounts.roles import ROLES
 from dockhand.tenancy import ensure_tenancy
 
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
+# The MCP server's tables: access tokens, the call log and OAuth (decisions 0030, 0031)
+MCP_SCHEMA_FILE = Path(__file__).with_name("mcp_schema.sql")
 
 # A session ends 12 hours after sign-in however active it is, or after 2 hours unused
 SESSION_LIFETIME = timedelta(hours=12)
@@ -56,6 +58,7 @@ def reset_accounts(conn: psycopg.Connection) -> None:
     with conn.transaction():
         ensure_tenancy(conn)  # the admin desk role the file grants to
         conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        conn.execute(MCP_SCHEMA_FILE.read_text(encoding="utf-8"))
 
 
 def normalize_email(email: str) -> str:
