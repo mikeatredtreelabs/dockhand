@@ -1,12 +1,17 @@
 # Architecture: a tour of what is built
 
-This is the map of the whole repository as it stands after Phase 0. Start here; each section links to the detailed doc for its area. Update it whenever a phase adds a major part.
+This is the map of the whole repository as it stands in Phase 6. Start here; each section links to the detailed doc for its area. Update it whenever a phase adds a major part.
 
 ## What it does
 
-Phase 0 builds the stage the agents will work on. Nothing in it uses AI yet. It has two halves:
+Dockhand gives a 3PL a team of AI agents that work warehouse exceptions, with people approving the important decisions. The repository holds every running part of that:
 
-- **A simulated warehouse** that plays the part of a 3PL's warehouse system: trucks arrive, orders ship, and some trucks come up short, which creates exceptions for agents to work later.
+- **A simulated warehouse** that plays the part of a 3PL's warehouse system: trucks arrive, orders ship, shelves are counted, invoices go out, and some of it goes wrong, which creates exceptions and messages for the agents.
+- **The agent harness and eight agents** (`src/dockhand/harness/`, `src/dockhand/agents/`): the supervisor routes messages; six specialists investigate exceptions and brands' questions; the briefing agent summarizes the day. The harness enforces the permission policy, budgets and the audit trail, and calls Claude through Claude Code.
+- **The worker**, which carries out what people decide in the console: runs approved calls, carries on paused runs, writes requested briefings, routes portal questions.
+- **The FastAPI app** with two front doors onto the same data: the REST API under `/api` for the website, and the MCP server at `/mcp` for a person's own AI assistant (decisions 0030 and 0031). Both read through one service layer, as the signed-in person, behind row-level security.
+- **The Next.js app** in `web/`: the public website, the operations console, the brand portal, the Tokens pages and the OAuth Allow page.
+- **PostgreSQL**, in Docker locally and on Neon for the hosted demo, with a tenant wall (row-level security) on every table that belongs to a 3PL.
 - **Automation that protects the code**: checks that every change must pass, a locked `main` branch, and a software factory that turns a written spec into a pull request.
 
 ## How it works
@@ -15,41 +20,66 @@ Phase 0 builds the stage the agents will work on. Nothing in it uses AI yet. It 
 
 ```mermaid
 flowchart LR
+    person["A person<br/>3PL staff or brand user"]
+    assistant["A person's AI assistant<br/>e.g. Claude Code (MCP host)"]
     subgraph local["Your computer"]
-        sim["Warehouse simulator<br/>python -m dockhand.warehouse"]
-        status["--status command<br/>read-only summary"]
-        web["Operations console<br/>Next.js, web/"]
-        api["FastAPI app<br/>sign-in, roles, scoped data"]
+        web["Next.js app, web/<br/>website, console, portal"]
+        subgraph apibox["FastAPI app"]
+            rest["/api<br/>REST for the website"]
+            mcp["/mcp<br/>MCP server, read only"]
+            svc["Service layer<br/>services/"]
+            rest --> svc
+            mcp --> svc
+        end
         worker["Worker<br/>carries out decisions"]
-        web -- "/api" --> api
-        api -- "reads, behind the walls" --> db
-        worker -- "runs approved calls, resumes runs" --> db
-        db[("PostgreSQL in Docker<br/>port 5433<br/>schema: warehouse")]
-        future["harness/ tools/ agents/<br/>receiving agent (Phase 1)"]
+        orch["Orchestration<br/>supervisor agent, routing"]
+        harness["Harness + 8 agents<br/>policy, budgets, events"]
+        claude["Claude Code<br/>the model, on the subscription"]
+        sim["Warehouse simulator"]
+        db[("PostgreSQL in Docker<br/>warehouse, dockhand, accounts,<br/>sales, knowledge, tenancy")]
+        web -- "/api" --> rest
+        svc -- "reads as the person,<br/>behind the tenant walls" --> db
+        rest -- "records decisions" --> db
+        worker -- "picks up decisions" --> db
+        worker --> orch --> harness
+        harness -- "tools, as agent users" --> db
+        harness --> claude
         sim -- writes --> db
-        status -- reads --> db
-        future -. "will read, via tools" .-> db
+    end
+    subgraph hosted["Hosted live demo, look don't act"]
+        vweb["Website on Vercel"]
+        vapi["API on Vercel<br/>DEMO_MODE, /api and /mcp"]
+        neon[("Neon PostgreSQL<br/>a snapshot")]
+        vweb --> vapi --> neon
     end
     subgraph github["GitHub"]
-        factory["Software factory<br/>spec issue + ready-to-build label"]
-        ci["CI<br/>lint, format, tests"]
-        main["main branch<br/>locked: PR + green CI only"]
-        factory -- "opens PR" --> ci
+        ci["CI<br/>lint, format, tests, web build"]
+        main["main branch<br/>PR + green CI only"]
         ci -- "pass, then merge" --> main
     end
+    person --> web
+    person --> vweb
+    assistant -- "/mcp, token or OAuth key" --> mcp
+    assistant -. "/mcp, OAuth key only" .-> vapi
+    db -. "hosting load --replace" .-> neon
+    main -- "deploys" --> hosted
     local -- "push a branch, open a PR" --> ci
-
-    classDef placeholder stroke-dasharray: 5 5
-    class future placeholder
 ```
+
+Read it from the left: a person uses the website, which reaches the API through `/api`; a person's AI assistant reaches the same data through `/mcp`. The API only reads and records decisions. It never calls the model or changes the warehouse: the worker picks up each decision and hands the work to the orchestration layer and the harness, which is the only part that talks to Claude. The hosted demo runs the website and the API on Vercel over a snapshot on Neon, and refuses every change.
 
 | Part | What it is for |
 |---|---|
-| Warehouse simulator | Makes believable, repeatable problems, because a real 3PL's system is not available |
-| PostgreSQL in Docker | Stores the warehouse data; Docker gives everyone, and CI, the identical database |
-| FastAPI app | The web API: sign-in, sessions and roles, and warehouse data behind row-level security (see [product/accounts-and-tenancy.md](product/accounts-and-tenancy.md)) |
+| Warehouse simulator | Makes believable, repeatable problems, because a real 3PL's system is not available (see [product/warehouse-simulator.md](product/warehouse-simulator.md)) |
+| Harness and agents | Investigate exceptions and messages, act within limits, pause for a person above them (see [harness/](harness/README.md) and [agents/](agents/)) |
+| Worker | Turns a person's click in the console or a brand's question into agent work, so the web server never acts |
+| FastAPI app: `/api` | Sign-in, sessions and roles, and the data for the website, behind row-level security (see [product/accounts-and-tenancy.md](product/accounts-and-tenancy.md)) |
+| FastAPI app: `/mcp` | The MCP server: six read-only tools for a person's AI assistant, with personal access tokens or OAuth, call limits and a call log (see [product/mcp-server.md](product/mcp-server.md)) |
+| Next.js app | The website, the console, the brand portal, the Tokens pages and the Allow page (see [product/operations-console.md](product/operations-console.md)) |
+| PostgreSQL | All the data; Docker gives everyone, and CI, the identical database; Neon hosts the demo's snapshot |
+| Vercel and Neon | The public live demo (see [product/live-demo.md](product/live-demo.md)) |
 | CI and branch protection | Every change is checked before it reaches `main`, whoever wrote it |
-| Software factory | Small specs are built by Claude Code and arrive as ordinary pull requests |
+| Software factory | Small specs are built by Claude Code and arrive as ordinary pull requests (see [software-factory.md](software-factory.md)) |
 
 ### Every file
 
@@ -184,10 +214,10 @@ sequenceDiagram
     Sim->>Match: find_shortages({KRC-HOUSE-12: 120}, {KRC-HOUSE-12: 114})
     Match-->>Sim: short 6 units, 6 x 650 = 3900 cents
     Sim->>DB: Exception EXC-000003, receiving_shortage, open
-    Note over DB: Phase 1: the receiving agent picks it up from here
+    Note over DB: The receiving agent picks it up from here
 ```
 
-The simulator only records the shortage. It never looks at the brand's tolerance. Deciding what to do is the agent's job: 6 of 120 is 5%, above Kettle Ridge's 2%, so the brand must be told. In Phase 1 the receiving agent reads the exception, calls `get_asn`, `get_receipt` and `get_brand_rules`, and proposes a resolution.
+The simulator only records the shortage. It never looks at the brand's tolerance. Deciding what to do is the agent's job: 6 of 120 is 5%, above Kettle Ridge's 2%, so the brand must be told. The receiving agent reads the exception, calls `get_asn`, `get_receipt` and `get_brand_rules`, and proposes a resolution.
 
 ### Safety nets
 
@@ -252,12 +282,14 @@ Why it matters:
 
 - **A simulator instead of a real warehouse system.** It makes the demo self-contained and the data repeatable. The cost is that real systems are messier; a real connector comes later with a design-partner 3PL.
 - **Plain SQL with psycopg, no ORM.** Every query is visible and explainable. See [decision 0002](decisions/0002-warehouse-database-access.md).
-- **Only the database in Docker, for now.** Containerizing the app adds a build step that buys nothing until there is somewhere to deploy it.
+- **Only the database in Docker.** The hosted demo runs on Vercel, which runs the Python and Next.js code directly, so containerizing the app would add a build step that buys nothing.
+- **The web server never acts.** The API reads and records decisions; the worker carries them out. A bug in a web page can't change the warehouse or spend AI budget.
+- **Two front doors, one service layer.** The website and the MCP server give the same answers because they call the same code, as the same person, behind the same row-level security. The MCP server never uses the agents' tools.
 - **The shortage decision is left to the agent.** The simulator records facts; judgment, such as tolerance and what to tell the brand, is what Phase 1 demonstrates.
 
 ## In short
 
-Phase 0 is a fake warehouse and the guardrails around the code. The simulator runs hour by hour, records what trucks promised and what arrived, and flags shortages as exceptions. PostgreSQL holds the data and runs in Docker, both on your computer and in GitHub's CI, so everyone uses the identical database. Every change, including those Claude writes from a spec, must pass lint, security rules and tests before it can reach `main`. Phase 1 adds the first agent, which picks up those exceptions and proposes what to do.
+Dockhand is a simulated warehouse, eight AI agents on a hand-built harness, and the website and MCP server people use to watch and steer them. The simulator makes exceptions; the worker hands them to the agents, which investigate, act within the 3PL's limits and pause for a person above them. People approve in the console; brands ask questions in the portal; a person's own AI assistant can read the same data through `/mcp`. Everything sits in PostgreSQL behind tenant walls, the hosted demo is a read-only snapshot on Vercel and Neon, and every change must pass lint, security rules and tests before it reaches `main`.
 
 ## Check yourself
 
