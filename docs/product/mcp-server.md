@@ -53,7 +53,7 @@ sequenceDiagram
     H->>E: tools/call get_order (Bearer token)
     E->>E: no Origin header, known Host, token valid?
     E->>T: run get_order as this person
-    T->>T: role allows view_warehouse?
+    T->>T: calls left on this token? role allows view_warehouse?
     T->>S: find_order(conn, person, number)
     S->>D: SELECT ... as dockhand_web, scoped to the person's 3PL and brand
     D->>S: the order (row-level security applies)
@@ -71,9 +71,10 @@ Step by step:
 2. **Claude Code connects.** It sends the token with every request as `Authorization: Bearer ...`, and starts by asking for the tool list.
 3. **The endpoint checks the request** (`mcp/endpoint.py`): refused with 404 in the live demo; 403 if it has an `Origin` header (only browsers send one, and no web page may call the server); 421 if the `Host` is not one the server answers to (`MCP_ALLOWED_HOSTS`, local names by default); 401 unless the token is valid, unexpired, not revoked, its user active and its password unchanged since the token was made. The session cookie is ignored.
 4. **The MCP library reads the message** and runs the tool. It is stateless: each request stands alone.
-5. **The tool checks the person's role** exactly as the website does (`accounts/roles.py`), and refuses anyone still on a temporary password.
-6. **The tool reads through the service layer** on a connection scoped to the person's 3PL and brand, as `dockhand_web`: the query filters by 3PL and brand, and row-level security filters again.
-7. **The call is logged** in `accounts.mcp_calls`: person, token number, tool, inputs, outcome (`ok`, `not_found`, `refused`, `error`), never the token. If the log cannot be written, the call fails.
+5. **The tool checks the token's call limits** (decision 0031): at most 30 calls a minute and 500 a day per token, counted from the call log. Over a limit the call is refused with "try again in about N seconds" and logged as `limited`.
+6. **The tool checks the person's role** exactly as the website does (`accounts/roles.py`), and refuses anyone still on a temporary password.
+7. **The tool reads through the service layer** on a connection scoped to the person's 3PL and brand, as `dockhand_web`: the query filters by 3PL and brand, and row-level security filters again.
+8. **The call is logged** in `accounts.mcp_calls`: person, token number, tool, inputs, outcome (`ok`, `not_found`, `refused`, `limited`, `error`), never the token. If the log cannot be written, the call fails.
 
 ### The service layer
 
@@ -109,8 +110,9 @@ The agents' tools (`src/dockhand/tools/`) are separate: they act for a 3PL as a 
 - **Personal access tokens before OAuth.** Tokens work with Claude Code now. OAuth, where the person clicks connect and signs in to Dockhand in a browser, is what claude.ai and a company's Claude Team or Enterprise account need; it is the next step, not built. The MCP library's own sign-in support expects an OAuth server, so the token check is our own, in `endpoint.py`.
 - **Few tools, sharp descriptions.** Models choose worse among many similar tools, and an assistant may have other servers connected (say another system that also has "orders"). Each description says what the data is (a 3PL's warehouse) and what its numbers look like.
 - **Local only for now.** `MCP_ALLOWED_HOSTS` defaults to local names, and the live demo answers 404. A hosted MCP server waits for OAuth.
-- **Not yet:** OAuth; a per-token rate limit; tokens limited to some tools; a console page to make and revoke tokens; the MCP call log on the console.
+- **Call limits from the log, not a cache service** (decision 0031): no new service, right across restarts and copies of the API; it costs one small indexed count per call.
+- **Not yet:** OAuth and a console page for tokens (decision 0031, being built); tokens limited to some tools.
 
 ## In short
 
-Dockhand has an MCP server at `/mcp`. A person makes an access token, adds the server to Claude Code, and then asks questions in plain words; Claude picks one of six read-only tools, and Dockhand answers with exactly what that person could see on the website. The tools share their code with the website (the service layer), check the person's role, read behind row-level security, and log every call.
+Dockhand has an MCP server at `/mcp`. A person makes an access token, adds the server to Claude Code, and then asks questions in plain words; Claude picks one of six read-only tools, and Dockhand answers with exactly what that person could see on the website. The tools share their code with the website (the service layer), check the token's call limits and the person's role, read behind row-level security, and log every call.

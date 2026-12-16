@@ -4,14 +4,16 @@ Each tool is a small function. The MCP library turns its name, its docstring and
 inputs into the tool description an AI assistant's model reads, checks the inputs against
 those types before the function runs, and sends back what it returns.
 
-Every tool does the same four things, in `_answer`:
+Every tool does the same five things, in `_answer`:
 
 1. Takes the caller from the request: the person whose personal access token came with it
    (endpoint.py checked the token and set it). The model never says who the caller is.
-2. Checks the person's role, exactly as the website does (accounts/roles.py).
-3. Reads through the shared service layer (src/dockhand/services/), on a connection scoped
+2. Checks the token has calls left (30 a minute, 500 a day; accounts/tokens.py), so a
+   looping script cannot hammer the database.
+3. Checks the person's role, exactly as the website does (accounts/roles.py).
+4. Reads through the shared service layer (src/dockhand/services/), on a connection scoped
    to the person's 3PL and brand as dockhand_web, so row-level security applies too.
-4. Records the call (who, which token, the tool, its inputs, the outcome) in
+5. Records the call (who, which token, the tool, its inputs, the outcome) in
    accounts.mcp_calls. If the record cannot be written, the call fails: no record, no answer.
 
 These are not the agents' tools in src/dockhand/tools/. Those act for a 3PL as a whole
@@ -96,6 +98,17 @@ class NotFound(ToolError):
     """Nothing by that number that this person can see."""
 
 
+class Limited(ToolError):
+    """The token used up its calls for now (accounts/tokens.py: CALL_LIMITS)."""
+
+
+def _limits_text() -> str:
+    def window(span) -> str:
+        return "a minute" if span.total_seconds() == 60 else "a day"
+
+    return " and ".join(f"{most} {window(span)}" for span, most in tokens.CALL_LIMITS)
+
+
 def _answer(
     tool: str,
     inputs: dict[str, Any],
@@ -109,6 +122,14 @@ def _answer(
     user = current.user
     outcome = "error"
     try:
+        with connect_auth(current.settings.auth_database_url) as conn:
+            wait = tokens.wait_before_next_call(conn, current.token_number)
+        if wait is not None:
+            outcome = "limited"
+            raise Limited(
+                f"Too many calls with this token (at most {_limits_text()}). "
+                f"Try again in about {wait} seconds."
+            )
         if user.must_change_password:
             outcome = "refused"
             raise Refused("Choose a new password on the Dockhand website first.")

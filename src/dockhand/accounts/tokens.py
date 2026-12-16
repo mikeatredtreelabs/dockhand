@@ -33,6 +33,14 @@ MAX_LIFETIME = timedelta(days=90)
 TOKEN_PREFIX = "dh_pat_"  # noqa: S105 - a public label on every token, not a secret
 MAX_TOKEN_LENGTH = 100
 
+# Call limits per token (decision 0031): plenty for a person asking an assistant questions,
+# and a stop for a script that loops. Counted from the call log; refused calls count too,
+# calls refused for the limit itself do not.
+CALL_LIMITS = (
+    (timedelta(minutes=1), 30),
+    (timedelta(days=1), 500),
+)
+
 
 @dataclass(frozen=True)
 class TokenInfo:
@@ -150,3 +158,27 @@ def record_call(
             """,
             (user.user_number, token_number, user.threepl_id, tool, json.dumps(inputs), outcome),
         )
+
+
+def wait_before_next_call(conn: psycopg.Connection, token_number: str) -> int | None:
+    """None if this token may make another call now; otherwise how many seconds until it may.
+
+    For each limit, counts the token's logged calls in that window (calls refused for the
+    limit are not counted). Over a limit, the wait is until the oldest call in that window
+    ages out. Two calls arriving at the same moment can both pass when one call is left, so
+    a limit can be passed by a call or two; it is a brake, not an exact meter. Runs as the
+    login desk, which can read only the token number, outcome and time of each call.
+    """
+    longest_wait = 0
+    for window, most in CALL_LIMITS:
+        count, oldest = conn.execute(
+            """
+            SELECT count(*), min(called_at) FROM accounts.mcp_calls
+            WHERE token_number = %s AND outcome <> 'limited' AND called_at > now() - %s
+            """,
+            (token_number, window),
+        ).fetchone()
+        if count >= most:
+            left = conn.execute("SELECT %s + %s - now()", (oldest, window)).fetchone()[0]
+            longest_wait = max(longest_wait, max(1, int(left.total_seconds()) + 1))
+    return longest_wait or None
