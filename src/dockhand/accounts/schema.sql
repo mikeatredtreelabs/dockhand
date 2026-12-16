@@ -175,12 +175,18 @@ CREATE TABLE accounts.mcp_calls (
     threepl_id   TEXT NOT NULL,
     tool         TEXT NOT NULL,
     inputs       JSONB NOT NULL,
-    outcome      TEXT NOT NULL CHECK (outcome IN ('ok', 'not_found', 'refused', 'error')),
+    -- limited: refused because the token used up its calls (tokens.py: call limits)
+    outcome      TEXT NOT NULL CHECK (outcome IN ('ok', 'not_found', 'refused', 'error',
+                                                  'limited')),
     called_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX mcp_calls_by_threepl ON accounts.mcp_calls (threepl_id, called_at);
+CREATE INDEX mcp_calls_by_token ON accounts.mcp_calls (token_number, called_at);
 
 GRANT SELECT ON accounts.access_tokens TO dockhand_auth;
 -- Only the time it was last used; a token can never be moved, extended or un-revoked
 GRANT UPDATE (last_used_at) ON accounts.access_tokens TO dockhand_auth;
 GRANT INSERT ON accounts.mcp_calls TO dockhand_auth;
+-- To count a token's recent calls for its limits: only which token and when, never the
+-- person, the tool or its inputs
+GRANT SELECT (token_number, outcome, called_at) ON accounts.mcp_calls TO dockhand_auth;

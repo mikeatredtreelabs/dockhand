@@ -326,3 +326,66 @@ def test_staff_read_an_exception_and_the_approvals_waiting(client, warehouse):
     assert detail["exception"]["exception_number"] == number
     assert detail["exception"]["state"] == "not_yet_worked"  # no agent has run in this test
     assert not approvals["isError"] and approvals["structuredContent"]["approvals"] == []
+
+
+# --- Call limits (decision 0031) -----------------------------------------------------
+
+
+def _log_calls(conn, token_number: str, count: int, ago: str = "0 seconds") -> None:
+    """Add `count` earlier calls for a token straight into the log, `ago` in the past."""
+    conn.execute(
+        "INSERT INTO accounts.mcp_calls "
+        "(user_number, token_number, threepl_id, tool, inputs, outcome, called_at) "
+        "SELECT 'USR-000002', %s, 'red-clay', 'get_stock', '{}', 'ok', now() - %s::interval "
+        "FROM generate_series(1, %s)",
+        (token_number, ago, count),
+    )
+    conn.commit()
+
+
+def test_a_token_over_its_minute_limit_waits(client, warehouse):
+    number, token = create_token(warehouse, "viewer@redclay.example", "test")
+    _log_calls(warehouse, number, 29)
+
+    assert not _call(client, token, "get_stock")["isError"]  # the 30th call in the minute
+    limited = _call(client, token, "get_stock")
+
+    assert limited["isError"] and "Try again in about" in limited["content"][0]["text"]
+    outcomes = warehouse.execute(
+        "SELECT outcome FROM accounts.mcp_calls WHERE token_number = %s ORDER BY called_at DESC "
+        "LIMIT 2",
+        (number,),
+    ).fetchall()
+    assert [o for (o,) in outcomes] == ["limited", "ok"]
+
+
+def test_the_day_limit_counts_older_calls_and_other_tokens_are_not_affected(client, warehouse):
+    number, token = create_token(warehouse, "viewer@redclay.example", "test")
+    _log_calls(warehouse, number, 500, ago="2 hours")
+    other = _token(warehouse, "viewer@redclay.example")
+
+    assert _call(client, token, "get_stock")["isError"]
+    assert not _call(client, other, "get_stock")["isError"]
+
+
+def test_calls_refused_for_the_limit_do_not_count(warehouse):
+    from dockhand.accounts.tokens import wait_before_next_call
+
+    number, _ = create_token(warehouse, "viewer@redclay.example", "test")
+    _log_calls(warehouse, number, 29)
+    warehouse.execute(
+        "UPDATE accounts.mcp_calls SET outcome = 'limited' WHERE token_number = %s "
+        "AND ctid IN (SELECT ctid FROM accounts.mcp_calls WHERE token_number = %s LIMIT 5)",
+        (number, number),
+    )
+    warehouse.commit()
+
+    assert wait_before_next_call(warehouse, number) is None  # 24 counted, 6 left
+
+
+def test_the_login_desk_reads_only_when_each_call_was_made(auth_conn):
+    import psycopg
+
+    auth_conn.execute("SELECT token_number, outcome, called_at FROM accounts.mcp_calls")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        auth_conn.execute("SELECT inputs FROM accounts.mcp_calls")
