@@ -16,6 +16,7 @@ from dockhand.api import (
     demo,
     demo_requests,
     insights,
+    oauth,
     plans,
     portal,
     subscription,
@@ -24,6 +25,7 @@ from dockhand.api import (
 )
 from dockhand.api.settings import Settings, get_settings
 from dockhand.mcp import endpoint as mcp_endpoint
+from dockhand.mcp import oauth as mcp_oauth
 
 
 @asynccontextmanager
@@ -45,6 +47,7 @@ app.include_router(demo_requests.router)
 app.include_router(plans.router)
 app.include_router(demo.router)
 app.include_router(tokens.router)
+app.include_router(oauth.router)
 
 
 def _settings() -> Settings:
@@ -56,6 +59,16 @@ def _settings() -> Settings:
 # person's access token. It checks its own requests (mcp/endpoint.py).
 MCP_PATH = "/mcp"
 app.add_route(MCP_PATH, mcp_endpoint.McpEndpoint(_settings), methods=["GET", "POST", "DELETE"])
+
+# OAuth for the MCP server (decision 0031): the standard addresses an assistant uses to
+# register, send the person to sign in, and get keys. The MCP library answers them
+# (mcp/oauth.py); the person signs in and clicks Allow on the website's /connect page.
+_oauth = mcp_oauth.OAuthEndpoints(_settings)
+for _path in mcp_oauth.PATHS:
+    app.add_route(_path, _oauth, methods=["GET", "POST", "OPTIONS"])
+# Called by assistants, never by a browser with the session cookie, so the cookie's
+# cross-site check does not apply; they work in the live demo too
+NO_COOKIE_PATHS = {MCP_PATH, *mcp_oauth.PATHS}
 
 # Requests that change something must carry this header. A web page on another site cannot
 # add a custom header to a request to us without the browser first asking our permission
@@ -76,7 +89,13 @@ SECURITY_HEADERS = {
 # In the live demo (decision 0026) the only requests that may change anything: entering the
 # demo, signing out, and the website's "request a demo" form. Everything else that is not a
 # read, password sign-in included, is refused here, before any route runs.
-DEMO_ALLOWED_CHANGES = {"/api/demo/enter", "/api/auth/sign-out", "/api/demo-requests"}
+DEMO_ALLOWED_CHANGES = {
+    "/api/demo/enter",
+    "/api/auth/sign-out",
+    "/api/demo-requests",
+    # Connecting an assistant to the demo as one of its roles (decision 0031)
+    "/api/oauth/demo-allow",
+}
 DEMO_REFUSAL = "This is a read-only demo, so nothing can be changed here."
 
 
@@ -86,9 +105,10 @@ def _demo_mode() -> bool:
 
 @app.middleware("http")
 async def protect(request: Request, call_next: Callable[[Request], Awaitable[Response]]):
-    # /mcp is called with a bearer token, never the session cookie, so the cookie's
-    # cross-site check does not apply; mcp/endpoint.py checks the token, Origin and Host.
-    changes = request.method not in SAFE_METHODS and request.url.path != MCP_PATH
+    # /mcp and OAuth's addresses are called by assistants, never with the session cookie,
+    # so the cookie's cross-site check does not apply; mcp/endpoint.py checks the token,
+    # Origin and Host, and the MCP library checks every OAuth request.
+    changes = request.method not in SAFE_METHODS and request.url.path not in NO_COOKIE_PATHS
     if changes and request.headers.get(CSRF_HEADER) != CSRF_VALUE:
         response: Response = JSONResponse(
             status_code=403, content={"detail": "Missing the X-Requested-With header."}

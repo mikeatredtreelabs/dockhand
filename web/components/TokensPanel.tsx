@@ -4,13 +4,14 @@ import { type FormEvent, useState } from "react";
 import { Card, ErrorNote } from "@/components/Card";
 import { ApiError, post } from "@/lib/api";
 import { when } from "@/lib/format";
-import type { AccessToken, MadeToken, OwnTokens } from "@/lib/types";
+import type { AccessToken, Connection, MadeToken, OwnTokens } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
 
 // Your own access tokens for Dockhand's MCP server (decision 0031), on the console's and
 // the portal's Tokens pages. A token lets an AI assistant such as Claude Code ask Dockhand
 // questions as you: same role, same 3PL, same brand, read only. Making one asks for your
-// password again; the token is shown once, and Dockhand keeps only its fingerprint.
+// password again; the token is shown once, and Dockhand keeps only its fingerprint. Below
+// them, the assistants you connected by signing in and clicking Allow (OAuth).
 export function TokensPanel() {
   const own = usePolling<OwnTokens>("/api/tokens", 30000);
   const [made, setMade] = useState<MadeToken | null>(null);
@@ -21,6 +22,17 @@ export function TokensPanel() {
     setError(null);
     try {
       await post(`/api/tokens/${token.token_number}/revoke`);
+      await own.reload();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Something went wrong.");
+    }
+  }
+
+  async function disconnect(connection: Connection) {
+    if (!confirm(`Disconnect ${connection.client_name}? It stops reading Dockhand at once.`)) return;
+    setError(null);
+    try {
+      await post(`/api/connections/${connection.grant_number}/revoke`);
       await own.reload();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Something went wrong.");
@@ -43,6 +55,15 @@ export function TokensPanel() {
           {limitText(data.call_limits)}. Revoke a token you no longer use.
         </p>
         <TokenTable tokens={data.tokens} onRevoke={revoke} />
+      </Card>
+
+      <Card title="Connected apps">
+        <p className="mb-3 text-sm text-slate-600">
+          Apps you connected by signing in and clicking Allow, for example Claude with this
+          address: <span className="font-mono">{data.mcp_url}</span>. They read as you, within
+          the same limits. Disconnect one you no longer use.
+        </p>
+        <ConnectionTable connections={data.connections} onRevoke={disconnect} />
       </Card>
 
       <MakeToken
@@ -238,5 +259,70 @@ function OneTimeToken({ made, mcpUrl, onDone }: { made: MadeToken; mcpUrl: strin
         Done, I have copied it
       </button>
     </section>
+  );
+}
+
+export function connectionState(connection: Connection): string {
+  if (connection.revoked_at) return `Disconnected ${when(connection.revoked_at)}`;
+  return "Connected";
+}
+
+export function ConnectionTable({
+  connections,
+  onRevoke,
+  showOwner = false,
+}: {
+  connections: Connection[];
+  onRevoke: (connection: Connection) => void;
+  showOwner?: boolean;
+}) {
+  if (!connections.length) return <p className="text-sm text-slate-500">No connected apps.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="text-xs text-slate-500">
+          <tr>
+            {showOwner && <th className="py-2 pr-3">Person</th>}
+            <th className="py-2 pr-3">App</th>
+            <th className="py-2 pr-3">Connected</th>
+            <th className="py-2 pr-3">Last used</th>
+            <th className="py-2 pr-3">State</th>
+            <th className="py-2" />
+          </tr>
+        </thead>
+        <tbody>
+          {connections.map((c) => (
+            <tr
+              key={c.grant_number}
+              className={`border-t border-slate-100 align-top ${c.revoked_at ? "text-slate-400" : ""}`}
+            >
+              {showOwner && (
+                <td className="py-2 pr-3">
+                  <span className="font-medium">{c.name}</span>
+                  <span className="block text-xs text-slate-500">{c.email}</span>
+                </td>
+              )}
+              <td className="py-2 pr-3">
+                {c.client_name}
+                <span className="block text-xs text-slate-500">{c.grant_number}</span>
+              </td>
+              <td className="py-2 pr-3 text-xs">{when(c.decided_at)}</td>
+              <td className="py-2 pr-3 text-xs">{when(c.last_used_at) || "Never"}</td>
+              <td className="py-2 pr-3 text-xs">{connectionState(c)}</td>
+              <td className="py-2 text-right">
+                {!c.revoked_at && (
+                  <button
+                    onClick={() => onRevoke(c)}
+                    className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100"
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

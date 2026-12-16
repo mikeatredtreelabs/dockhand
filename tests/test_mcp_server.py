@@ -202,7 +202,8 @@ def test_an_unknown_host_is_refused(warehouse):
     assert response.status_code == 421
 
 
-def test_the_live_demo_has_no_mcp_server(warehouse):
+def test_the_live_demo_takes_no_personal_access_tokens(warehouse):
+    # Only OAuth keys work there (decision 0031, tests/test_mcp_oauth.py)
     app.dependency_overrides[get_settings] = lambda: _settings(demo_mode=True)
     try:
         with TestClient(app) as demo:
@@ -210,7 +211,7 @@ def test_the_live_demo_has_no_mcp_server(warehouse):
     finally:
         app.dependency_overrides.clear()
 
-    assert response.status_code == 404
+    assert response.status_code == 401
 
 
 # --- The person's permissions ---------------------------------------------------------

@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { Card, ErrorNote } from "@/components/Card";
-import { TokenTable, TokensPanel } from "@/components/TokensPanel";
+import { ConnectionTable, TokenTable, TokensPanel } from "@/components/TokensPanel";
 import { ApiError, post } from "@/lib/api";
 import { when } from "@/lib/format";
-import type { AccessToken, McpCall, Me } from "@/lib/types";
+import type { AccessToken, Connection, McpCall, Me } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
 
 // The console's Tokens page (decision 0031): your own access tokens for the MCP server and,
@@ -18,6 +18,7 @@ export default function TokensPage() {
       <h1 className="text-lg font-semibold">Tokens</h1>
       <TokensPanel />
       {isAdmin && <ThreeplTokens />}
+      {isAdmin && <ThreeplConnections />}
       {isAdmin && <CallLog />}
     </div>
   );
@@ -46,6 +47,31 @@ function ThreeplTokens() {
       </p>
       <ErrorNote message={error ?? tokens.error} />
       {tokens.data && <TokenTable tokens={tokens.data} onRevoke={revoke} showOwner />}
+    </Card>
+  );
+}
+
+function ThreeplConnections() {
+  const connections = usePolling<Connection[]>("/api/admin/connections", 30000);
+  const [error, setError] = useState<string | null>(null);
+
+  async function revoke(c: Connection) {
+    if (!confirm(`Disconnect ${c.name}'s ${c.client_name}? It stops at once.`)) return;
+    setError(null);
+    try {
+      await post(`/api/admin/connections/${c.grant_number}/revoke`);
+      await connections.reload();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Something went wrong.");
+    }
+  }
+
+  return (
+    <Card title="Everyone's connected apps (admins only)">
+      <ErrorNote message={error ?? connections.error} />
+      {connections.data && (
+        <ConnectionTable connections={connections.data} onRevoke={revoke} showOwner />
+      )}
     </Card>
   );
 }

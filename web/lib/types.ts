@@ -338,6 +338,7 @@ export type AccessToken = {
 
 export type OwnTokens = {
   tokens: AccessToken[];
+  connections: Connection[];
   mcp_url: string;
   default_days: number;
   max_days: number;
@@ -358,4 +359,24 @@ export type McpCall = {
   inputs: Record<string, unknown>;
   outcome: string;
   called_at: string;
+};
+
+// An assistant connected with OAuth (decision 0031)
+export type Connection = {
+  grant_number: string;
+  name: string;
+  email: string;
+  client_name: string;
+  decided_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+};
+
+// What the Allow page (/connect) shows about an app's request
+export type ConnectRequest = {
+  client_name: string;
+  redirect_host: string;
+  demo_mode: boolean;
+  you: Me | null;
 };
