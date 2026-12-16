@@ -4,14 +4,14 @@
 Everything here is for the 3PL's own staff (the view_console permission). Reads use the
 data desk (dockhand_web), behind row-level security, and filter by 3PL in their own WHERE
 too; the SQL lives in the store modules (warehouse/store.py, approvals/store.py,
-runs/store.py), and this file turns their rows into the API's answers. A decision is
+runs/store.py), and the shared service layer (services/exceptions.py) turns their rows into
+answers, the same ones the MCP server gives (decision 0030). A decision is
 written by the decision desk (dockhand_approver), which can only add a decision on a
 request of the user's own 3PL. Running the approved call and carrying on the
 paused run is the worker's job (worker/carry_on.py): the web app never changes the
 warehouse or calls the model.
 """
 
-from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import psycopg
@@ -27,73 +27,19 @@ from dockhand.approvals import store as approvals_store
 from dockhand.approvals.store import ApprovalError, still_allowed
 from dockhand.harness.permissions import load_policy
 from dockhand.runs import store as runs_store
-from dockhand.warehouse import store as warehouse_store
+from dockhand.services import exceptions as exceptions_service
+from dockhand.services.exceptions import (
+    ApprovalRow,
+    ExceptionDetail,
+    ExceptionRow,
+    approval_rows,
+    exception_rows,
+)
 
 router = APIRouter(prefix="/api/console")
 
 Staff = Annotated[User, Depends(requires("view_console"))]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-
-# Every query below counts only Dockhand records from after the warehouse's last reset
-# (simulator_clock.reset_at): exception numbers start again at each reset (decision 0018).
-
-# The most characters of an agent's answer shown in a list; the detail page shows it all
-SUMMARY_LENGTH = 300
-
-
-class ExceptionRow(BaseModel):
-    exception_number: str
-    brand_id: str
-    type: str
-    status: str
-    created_at: datetime
-    value_cents: int  # the short or damaged value the warehouse recorded; 0 if none
-    state: Literal["not_yet_worked", "worked_by_agent", "waiting_for_person"]
-    agent: str | None  # the agent of the newest run on it
-    run_status: str | None  # completed, paused or stopped
-    stop_reason: str | None
-    run_id: str | None
-    pending_approval: str | None
-    summary: str | None  # the start of the newest run's final answer
-
-
-class RunPart(BaseModel):
-    run_id: str
-    part: int
-    agent: str
-    status: str
-    stop_reason: str
-    turns: int
-    cost_usd: float
-    ended_at: datetime
-
-
-class ApprovalRow(BaseModel):
-    approval_number: str
-    brand_id: str | None
-    agent: str
-    subject: str
-    run_id: str | None
-    tool: str
-    value_cents: int | None
-    reason: str
-    requested_at: datetime
-    decision: str | None
-    decided_by: str | None
-    decided_at: datetime | None
-    note: str | None
-    outcome: str | None
-    progress: Literal["pending", "carrying_out", "done"]
-    can_decide: bool  # whether the signed-in user's role may decide it
-
-
-class ExceptionDetail(BaseModel):
-    exception: ExceptionRow
-    details: list[dict[str, Any]]
-    runs: list[RunPart]
-    approvals: list[ApprovalRow]
-    answer: str | None
-    findings: dict[str, Any] | None
 
 
 class Evidence(BaseModel):
@@ -115,111 +61,21 @@ class DecisionIn(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-def _state(run_status: str | None, pending: str | None) -> str:
-    if pending or run_status in ("paused", "stopped"):
-        return "waiting_for_person"
-    if run_status == "completed":
-        return "worked_by_agent"
-    return "not_yet_worked"
-
-
-def _exception_rows(
-    conn: psycopg.Connection, user: User, status: str, number: str | None = None
-) -> list[tuple[ExceptionRow, str | None, list]]:
-    result = []
-    for r in warehouse_store.exception_queue(conn, user.threepl_id, status, number):
-        answer = r["answer"]
-        row = ExceptionRow(
-            exception_number=r["exception_number"],
-            brand_id=r["brand_id"],
-            type=r["type"],
-            status=r["status"],
-            created_at=r["created_at"],
-            value_cents=int(r["value_cents"]),
-            state=_state(r["run_status"], r["pending_approval"]),
-            agent=r["agent"],
-            run_status=r["run_status"],
-            stop_reason=r["stop_reason"],
-            run_id=r["run_id"],
-            pending_approval=r["pending_approval"],
-            summary=answer[:SUMMARY_LENGTH] if answer else None,
-        )
-        result.append((row, answer, r["details"]))
-    return result
-
-
 @router.get("/exceptions")
 def exceptions(
     user: Staff, settings: SettingsDep, status: Literal["open", "resolved"] = "open"
 ) -> list[ExceptionRow]:
     with scoped_connection(settings.web_database_url, user) as conn:
-        return [row for row, _, _ in _exception_rows(conn, user, status)]
-
-
-def _progress(decision: str | None, outcome: str | None, run_id: str | None, resumed: bool):
-    if decision is None:
-        return "pending"
-    ran = decision == "rejected" or outcome is not None
-    if ran and (run_id is None or resumed):
-        return "done"
-    return "carrying_out"
-
-
-def _approval_rows(
-    conn: psycopg.Connection,
-    user: User,
-    status: str = "all",
-    number: str | None = None,
-    subject: str | None = None,
-) -> list[tuple[ApprovalRow, dict, str]]:
-    rows = approvals_store.console_requests(conn, user.threepl_id, status, number, subject)
-    return [
-        (
-            ApprovalRow(
-                approval_number=r["approval_number"],
-                brand_id=r["brand_id"],
-                agent=r["agent"],
-                subject=r["subject"],
-                run_id=r["run_id"],
-                tool=r["tool"],
-                value_cents=r["value_cents"],
-                reason=r["reason"],
-                requested_at=r["requested_at"],
-                decision=r["decision"],
-                decided_by=r["decided_by"],
-                decided_at=r["decided_at"],
-                note=r["note"],
-                outcome=r["outcome"],
-                progress=_progress(r["decision"], r["outcome"], r["run_id"], r["resumed"]),
-                can_decide=r["decision"] is None and may_decide(user.role, r["tool"]),
-            ),
-            r["tool_input"],
-            r["rule"],
-        )
-        for r in rows
-    ]
+        return [row for row, _, _ in exception_rows(conn, user, status)]
 
 
 @router.get("/exceptions/{exception_number}")
 def exception_detail(exception_number: str, user: Staff, settings: SettingsDep) -> ExceptionDetail:
     with scoped_connection(settings.web_database_url, user) as conn:
-        found = _exception_rows(conn, user, "open", exception_number) or _exception_rows(
-            conn, user, "resolved", exception_number
-        )
-        if not found:
-            raise HTTPException(status_code=404, detail="No such exception.")
-        row, answer, details = found[0]
-        runs = runs_store.run_parts(conn, user.threepl_id, exception_number)
-        findings = runs_store.final_findings(conn, row.run_id) if row.run_id else None
-        approvals = [a for a, _, _ in _approval_rows(conn, user, subject=exception_number)]
-    return ExceptionDetail(
-        exception=row,
-        details=details,
-        runs=[RunPart(**{**r, "cost_usd": float(r["cost_usd"])}) for r in runs],
-        approvals=approvals,
-        answer=answer,
-        findings=findings,
-    )
+        detail = exceptions_service.exception_detail(conn, user, exception_number)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="No such exception.")
+    return detail
 
 
 @router.get("/approvals")
@@ -229,13 +85,13 @@ def approvals(
     status: Literal["pending", "decided", "all"] = "all",
 ) -> list[ApprovalRow]:
     with scoped_connection(settings.web_database_url, user) as conn:
-        return [a for a, _, _ in _approval_rows(conn, user, status)]
+        return [a for a, _, _ in approval_rows(conn, user, status)]
 
 
 @router.get("/approvals/{approval_number}")
 def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) -> ApprovalDetail:
     with scoped_connection(settings.web_database_url, user) as conn:
-        found = _approval_rows(conn, user, number=approval_number)
+        found = approval_rows(conn, user, number=approval_number)
         if not found:
             raise HTTPException(status_code=404, detail="No such approval request.")
         row, tool_input, rule = found[0]
@@ -306,4 +162,4 @@ def decide(
         except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="Already decided.") from None
     with scoped_connection(settings.web_database_url, user) as conn:
-        return _approval_rows(conn, user, number=approval_number)[0][0]
+        return approval_rows(conn, user, number=approval_number)[0][0]

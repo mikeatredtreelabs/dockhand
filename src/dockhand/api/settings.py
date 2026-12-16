@@ -20,6 +20,8 @@ DEFAULT_PORTAL_DATABASE_URL = (
     "postgresql://dockhand_portal:dockhand_portal@localhost:5433/dockhand"  # local only
 )
 
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -39,6 +41,9 @@ class Settings:
     # everything, but every request that would change something is refused. Off unless
     # DEMO_MODE=true; only the hosted demo turns it on.
     demo_mode: bool = False
+    # The host names the MCP server answers to at /mcp (decision 0030). Local only unless
+    # MCP_ALLOWED_HOSTS (comma-separated) says otherwise.
+    mcp_allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
 
 def get_settings() -> Settings:
@@ -55,4 +60,9 @@ def get_settings() -> Settings:
             "REQUEST_DESK_DATABASE_URL", DEFAULT_PUBLIC_DATABASE_URL
         ),
         demo_mode=os.environ.get("DEMO_MODE", "false").lower() == "true",
+        mcp_allowed_hosts=tuple(
+            h.strip()
+            for h in os.environ.get("MCP_ALLOWED_HOSTS", ",".join(LOCAL_HOSTS)).split(",")
+            if h.strip()
+        ),
     )

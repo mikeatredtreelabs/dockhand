@@ -47,6 +47,10 @@ SCHEMAS = ("tenancy", "accounts", "warehouse", "dockhand", "sales", "knowledge")
 SKIPPED_ROWS = (
     "accounts.sessions",
     "accounts.login_attempts",
+    # Personal access tokens and the MCP call log (decision 0030): the hosted demo has no
+    # MCP server, and a token must never leave the machine it was made on
+    "accounts.access_tokens",
+    "accounts.mcp_calls",
     "sales.demo_requests",
     "dockhand.run_checkpoints",
 )

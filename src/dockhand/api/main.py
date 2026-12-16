@@ -3,7 +3,8 @@
 Run locally with:  uv run --env-file .env uvicorn dockhand.api.main:app --reload
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -20,9 +21,18 @@ from dockhand.api import (
     subscription,
     warehouse,
 )
-from dockhand.api.settings import get_settings
+from dockhand.api.settings import Settings, get_settings
+from dockhand.mcp import endpoint as mcp_endpoint
 
-app = FastAPI(title="Dockhand")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # The MCP server at /mcp runs inside this app (decision 0030)
+    async with mcp_endpoint.running():
+        yield
+
+
+app = FastAPI(title="Dockhand", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(warehouse.router)
 app.include_router(console.router)
@@ -33,6 +43,17 @@ app.include_router(subscription.router)
 app.include_router(demo_requests.router)
 app.include_router(plans.router)
 app.include_router(demo.router)
+
+
+def _settings() -> Settings:
+    # Tests switch settings through FastAPI's dependency overrides; read them the same way
+    return app.dependency_overrides.get(get_settings, get_settings)()
+
+
+# The MCP server (decision 0030): AI assistants such as Claude Code connect here with a
+# person's access token. It checks its own requests (mcp/endpoint.py).
+MCP_PATH = "/mcp"
+app.add_route(MCP_PATH, mcp_endpoint.McpEndpoint(_settings), methods=["GET", "POST", "DELETE"])
 
 # Requests that change something must carry this header. A web page on another site cannot
 # add a custom header to a request to us without the browser first asking our permission
@@ -58,13 +79,14 @@ DEMO_REFUSAL = "This is a read-only demo, so nothing can be changed here."
 
 
 def _demo_mode() -> bool:
-    # Tests switch settings through FastAPI's dependency overrides; read them the same way
-    return app.dependency_overrides.get(get_settings, get_settings)().demo_mode
+    return _settings().demo_mode
 
 
 @app.middleware("http")
 async def protect(request: Request, call_next: Callable[[Request], Awaitable[Response]]):
-    changes = request.method not in SAFE_METHODS
+    # /mcp is called with a bearer token, never the session cookie, so the cookie's
+    # cross-site check does not apply; mcp/endpoint.py checks the token, Origin and Host.
+    changes = request.method not in SAFE_METHODS and request.url.path != MCP_PATH
     if changes and request.headers.get(CSRF_HEADER) != CSRF_VALUE:
         response: Response = JSONResponse(
             status_code=403, content={"detail": "Missing the X-Requested-With header."}

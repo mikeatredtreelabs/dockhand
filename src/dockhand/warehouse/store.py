@@ -168,20 +168,24 @@ def brand_orders(conn: psycopg.Connection, threepl: str, brand: str, status: str
     )
 
 
-def brand_order(conn: psycopg.Connection, threepl: str, brand: str, number: str) -> Row | None:
+def order(
+    conn: psycopg.Connection, threepl: str, brand_scope: str, brand: str | None, number: str
+) -> Row | None:
+    """One order of the 3PL, for staff (brand "*") or for one brand's users."""
     return _one(
         conn,
         """
-        SELECT order_number, ship_to_city, created_at, ship_by, status, shipped_at,
+        SELECT order_number, brand_id, ship_to_city, created_at, ship_by, status, shipped_at,
                delivered_at, carrier, tracking_number
-        FROM orders WHERE order_number = %s AND threepl_id = %s AND brand_id = %s
+        FROM orders
+        WHERE order_number = %s AND threepl_id = %s AND (%s = '*' OR brand_id = %s)
         """,
-        (number, threepl, brand),
+        (number, threepl, brand_scope, brand),
     )
 
 
 def order_lines(conn: psycopg.Connection, number: str) -> list[Row]:
-    """An order's lines. Call only after brand_order found the order for this brand: the
+    """An order's lines. Call only after order() found the order for this person: the
     lines are walled through their order, but have no 3PL or brand of their own."""
     return _all(
         conn,
@@ -195,29 +199,38 @@ def order_lines(conn: psycopg.Connection, number: str) -> list[Row]:
 
 
 _INVOICES_SQL = """
-SELECT i.invoice_number, i.period_start, i.period_end, i.issued_at,
+SELECT i.invoice_number, i.brand_id, i.period_start, i.period_end, i.issued_at,
        (SELECT coalesce(sum(amount_cents), 0) FROM invoice_lines l
         WHERE l.invoice_number = i.invoice_number) AS total_cents,
        (SELECT coalesce(sum(amount_cents), 0) FROM credits c
         WHERE c.invoice_number = i.invoice_number AND c.brand_id = i.brand_id)
            AS credited_cents
 FROM invoices i
-WHERE i.threepl_id = %(threepl)s AND i.brand_id = %(brand)s
+WHERE i.threepl_id = %(threepl)s AND (%(scope)s = '*' OR i.brand_id = %(brand)s)
   AND (%(number)s::TEXT IS NULL OR i.invoice_number = %(number)s)
 ORDER BY i.issued_at DESC, i.invoice_number DESC
 LIMIT 100
 """
 
 
-def brand_invoices(
-    conn: psycopg.Connection, threepl: str, brand: str, number: str | None = None
+def invoices(
+    conn: psycopg.Connection,
+    threepl: str,
+    brand_scope: str,
+    brand: str | None,
+    number: str | None = None,
 ) -> list[Row]:
-    """The brand's newest 100 invoices (or the one numbered), with totals and credits."""
-    return _all(conn, _INVOICES_SQL, {"threepl": threepl, "brand": brand, "number": number})
+    """The newest 100 invoices (or the one numbered), with totals and credits: every brand's
+    for staff (brand "*"), or one brand's for its users."""
+    return _all(
+        conn,
+        _INVOICES_SQL,
+        {"threepl": threepl, "scope": brand_scope, "brand": brand, "number": number},
+    )
 
 
 def invoice_credits(conn: psycopg.Connection, threepl: str, brand: str, number: str):
-    """Credits on one of the brand's invoices, without the agent's reason or the approval."""
+    """Credits on one invoice of this brand, without the agent's reason or the approval."""
     return _all(
         conn,
         """
@@ -230,7 +243,7 @@ def invoice_credits(conn: psycopg.Connection, threepl: str, brand: str, number: 
 
 
 def invoice_lines(conn: psycopg.Connection, number: str) -> list[Row]:
-    """An invoice's lines. Call only after brand_invoices found the invoice for this brand:
+    """An invoice's lines. Call only after invoices() found the invoice for this person:
     the lines are walled through their invoice, but have no 3PL or brand of their own."""
     return _all(
         conn,
