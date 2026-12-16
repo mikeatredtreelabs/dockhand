@@ -65,6 +65,7 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
           {canView && link("/briefings", "Briefings")}
           {canView && me.permissions.includes("manage_tenant") && link("/admin", "Admin")}
           {canView && me.permissions.includes("manage_tenant") && link("/billing", "Billing")}
+          {canView && !me.demo_mode && link("/tokens", "Tokens")}
           <span className="ml-auto text-sm text-slate-500">
             {me.name} · {me.role.replace("_", " ")}
           </span>

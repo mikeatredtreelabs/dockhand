@@ -21,6 +21,7 @@ DEFAULT_PORTAL_DATABASE_URL = (
 )
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+DEFAULT_MCP_URL = "http://localhost:8000/mcp"
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,9 @@ class Settings:
     # The host names the MCP server answers to at /mcp (decision 0030). Local only unless
     # MCP_ALLOWED_HOSTS (comma-separated) says otherwise.
     mcp_allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
+    # The MCP server's address as an assistant reaches it, shown on the Tokens page so a
+    # person can copy the command that connects Claude Code. Set with MCP_URL.
+    mcp_url: str = DEFAULT_MCP_URL
 
 
 def get_settings() -> Settings:
@@ -65,4 +69,5 @@ def get_settings() -> Settings:
             for h in os.environ.get("MCP_ALLOWED_HOSTS", ",".join(LOCAL_HOSTS)).split(",")
             if h.strip()
         ),
+        mcp_url=os.environ.get("MCP_URL", DEFAULT_MCP_URL),
     )

@@ -52,5 +52,12 @@ Decision 0030 built the MCP server with personal access tokens and listed what w
   - Schema: the call log has an index by token and time, and the `limited` outcome.
   - Two calls arriving at the same moment can both pass when one call is left, so a limit can be passed by a call or two. It is a brake, not an exact meter.
   - Tests are in `tests/test_mcp_server.py`.
-- **Tokens page:** not built yet.
+- **Tokens page: built.**
+  - Pages: `/tokens` in the console and `/portal/tokens` in the brand portal (`web/components/TokensPanel.tsx`); API in `src/dockhand/api/tokens.py`; rules in `src/dockhand/accounts/tokens.py`.
+  - Everyone may manage their own tokens (`manage_own_tokens`, every role). Making one asks for the password again, counted toward the sign-in lockout; at most 10 working per person (`MAX_ACTIVE_TOKENS`). These run as the login desk, always for the signed-in person.
+  - Admins see and revoke every token of their 3PL and read its latest 100 calls, as the admin desk, which row-level security holds to the 3PL and column grants keep from the fingerprints. An admin's revoke is logged in `accounts.admin_changes`.
+  - Schema: `access_tokens.revoked_by`; a check that no token lasts more than 90 days; a trigger that refuses any change to a revoked token; row-level security on `access_tokens` and `mcp_calls`.
+  - The page shows the token once, with the `claude mcp add` command filled in (`MCP_URL`).
+  - Off in the live demo, like the MCP server: the link is hidden and the token API answers 404. The hosted database has no token tables yet; OAuth on the demo will need it reloaded.
+  - Tests in `tests/test_tokens_page.py`. Checked live on 2026-12-16: a token made through the website answered a tool call, the admin saw it and the call, revoked it, and the next call was refused.
 - **OAuth:** not built yet.

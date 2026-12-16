@@ -19,6 +19,7 @@ from dockhand.api import (
     plans,
     portal,
     subscription,
+    tokens,
     warehouse,
 )
 from dockhand.api.settings import Settings, get_settings
@@ -43,6 +44,7 @@ app.include_router(subscription.router)
 app.include_router(demo_requests.router)
 app.include_router(plans.router)
 app.include_router(demo.router)
+app.include_router(tokens.router)
 
 
 def _settings() -> Settings:

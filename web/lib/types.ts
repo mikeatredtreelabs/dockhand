@@ -322,3 +322,40 @@ export type BillingInfo = {
   next_plan: string;
   invoices: InvoiceRow[];
 };
+
+// Access tokens for the MCP server (api/tokens.py, decision 0031)
+export type AccessToken = {
+  token_number: string;
+  name: string;
+  email: string;
+  label: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+};
+
+export type OwnTokens = {
+  tokens: AccessToken[];
+  mcp_url: string;
+  default_days: number;
+  max_days: number;
+  max_active: number;
+  call_limits: [number, number][]; // (window in seconds, most calls in it)
+};
+
+export type MadeToken = {
+  token: AccessToken;
+  secret: string; // the token itself, shown once
+};
+
+export type McpCall = {
+  user_number: string;
+  name: string;
+  token_number: string;
+  tool: string;
+  inputs: Record<string, unknown>;
+  outcome: string;
+  called_at: string;
+};

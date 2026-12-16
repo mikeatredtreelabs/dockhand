@@ -310,8 +310,10 @@ def test_the_login_desk_can_add_to_the_log_but_not_change_it(auth_conn):
 
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         auth_conn.execute("DELETE FROM accounts.mcp_calls")
+    # It may revoke a token (the Tokens page), never extend one; un-revoking is refused by
+    # the table's trigger (test_tokens_page.py)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        auth_conn.execute("UPDATE accounts.access_tokens SET revoked_at = NULL")
+        auth_conn.execute("UPDATE accounts.access_tokens SET expires_at = now()")
 
 
 def test_staff_read_an_exception_and_the_approvals_waiting(client, warehouse):
