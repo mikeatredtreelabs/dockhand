@@ -26,6 +26,9 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "manage_tenant": frozenset({"admin"}),
     # The brand portal
     "use_brand_portal": frozenset({"brand_user"}),
+    # Make, see and revoke your own access tokens for the MCP server (decision 0031). A
+    # token can do only what its person's role can, so every role may have one.
+    "manage_own_tokens": frozenset(ROLES),
 }
 
 

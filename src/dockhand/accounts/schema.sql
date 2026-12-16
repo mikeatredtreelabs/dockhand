@@ -149,7 +149,8 @@ GRANT USAGE ON SEQUENCE accounts.admin_change_number_seq TO dockhand_admin;
 -- as that person: same role, same 3PL, same brand. Like a session, only the token's SHA-256
 -- fingerprint is stored; the token itself is shown once, when it is made. A token stops
 -- working when it expires, is revoked, its user is disabled, or the user's password changes
--- (password_version, as for sessions). Made and revoked from the command line
+-- (password_version, as for sessions). Made and revoked by the person on the console's
+-- Tokens page or the portal's (decision 0031), or from the command line
 -- (python -m dockhand.accounts token ...), as the development user.
 CREATE SEQUENCE accounts.access_token_number_seq;
 CREATE TABLE accounts.access_tokens (
@@ -164,7 +165,10 @@ CREATE TABLE accounts.access_tokens (
     expires_at       TIMESTAMPTZ NOT NULL,
     last_used_at     TIMESTAMPTZ,
     revoked_at       TIMESTAMPTZ,
-    CHECK (expires_at > created_at)
+    revoked_by       TEXT,  -- who revoked it: a user number, or "command line"
+    CHECK (expires_at > created_at),
+    -- The longest a token may last (tokens.py: MAX_LIFETIME), whoever makes it
+    CHECK (expires_at <= created_at + interval '90 days')
 );
 
 -- Every MCP tool call, kept for good: who, which token, which tool, its inputs, and how it
@@ -190,3 +194,57 @@ GRANT INSERT ON accounts.mcp_calls TO dockhand_auth;
 -- To count a token's recent calls for its limits: only which token and when, never the
 -- person, the tool or its inputs
 GRANT SELECT (token_number, outcome, called_at) ON accounts.mcp_calls TO dockhand_auth;
+
+-- The Tokens pages (decision 0031).
+--
+-- Anyone signed in can make, see and revoke their own tokens. That runs as the login desk,
+-- which already checks tokens and passwords; the API asks for the person's password before
+-- it makes a token, and only ever passes the signed-in person's user number.
+GRANT INSERT (token_hash, user_number, label, password_version, expires_at)
+    ON accounts.access_tokens TO dockhand_auth;
+GRANT USAGE ON SEQUENCE accounts.access_token_number_seq TO dockhand_auth;
+GRANT UPDATE (revoked_at, revoked_by) ON accounts.access_tokens TO dockhand_auth;
+
+-- A 3PL's admins see and revoke the tokens of their own 3PL's people, and read their 3PL's
+-- MCP call log, through the admin desk. Row-level security holds the desk to the 3PL set
+-- for the request; the desk can never read a token's fingerprint.
+ALTER TABLE accounts.access_tokens ENABLE ROW LEVEL SECURITY;
+CREATE POLICY login_desk ON accounts.access_tokens TO dockhand_auth USING (true)
+    WITH CHECK (true);
+CREATE POLICY admin_reads_own ON accounts.access_tokens FOR SELECT TO dockhand_admin
+    USING (EXISTS (SELECT 1 FROM accounts.users u
+                   WHERE u.user_number = access_tokens.user_number
+                     AND u.threepl_id = current_setting('dockhand.threepl_id', true)));
+CREATE POLICY admin_revokes_own ON accounts.access_tokens FOR UPDATE TO dockhand_admin
+    USING (EXISTS (SELECT 1 FROM accounts.users u
+                   WHERE u.user_number = access_tokens.user_number
+                     AND u.threepl_id = current_setting('dockhand.threepl_id', true)));
+GRANT SELECT (token_number, user_number, label, created_at, expires_at, last_used_at,
+              revoked_at, revoked_by) ON accounts.access_tokens TO dockhand_admin;
+GRANT UPDATE (revoked_at, revoked_by) ON accounts.access_tokens TO dockhand_admin;
+
+ALTER TABLE accounts.mcp_calls ENABLE ROW LEVEL SECURITY;
+CREATE POLICY login_desk ON accounts.mcp_calls TO dockhand_auth USING (true) WITH CHECK (true);
+CREATE POLICY admin_reads_own ON accounts.mcp_calls FOR SELECT TO dockhand_admin
+    USING (threepl_id = current_setting('dockhand.threepl_id', true));
+GRANT SELECT (user_number, token_number, threepl_id, tool, inputs, outcome, called_at)
+    ON accounts.mcp_calls TO dockhand_admin;
+
+-- Revoking is for good, whoever does it: once a token is revoked, the time and who did it
+-- can never change, so a revoked token can never work again. A new revocation is always
+-- stamped with the database's own time.
+CREATE FUNCTION accounts.keep_revocation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.revoked_at IS NOT NULL THEN
+        IF NEW.revoked_at IS DISTINCT FROM OLD.revoked_at
+           OR NEW.revoked_by IS DISTINCT FROM OLD.revoked_by THEN
+            RAISE EXCEPTION 'token % is already revoked', OLD.token_number;
+        END IF;
+    ELSIF NEW.revoked_at IS NOT NULL THEN
+        NEW.revoked_at := now();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER keep_revocation BEFORE UPDATE ON accounts.access_tokens
+    FOR EACH ROW EXECUTE FUNCTION accounts.keep_revocation();
