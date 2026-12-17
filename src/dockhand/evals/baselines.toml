@@ -1,0 +1,28 @@
+# The eval gate's baselines (decision 0033): how many of each agent's scenarios must pass
+# for a pull request to merge. The gate runs only the agents a change could affect, and a
+# failed scenario gets one retry. Raise a number when an agent improves; lowering one is a
+# decision the owner makes in the pull request, with the reason in the comment beside it.
+
+[receiving]
+passed = 8  # of 8, 2026-12-08
+
+[inventory]
+passed = 7  # of 7, 2026-12-08
+
+[fulfillment]
+passed = 7  # of 7, 2026-12-08
+
+[damage]
+passed = 7  # of 7, 2026-12-17
+
+[billing]
+passed = 7  # of 7, 2026-12-08
+
+[brand_support]
+passed = 7  # of 7, scenarios 04 to 07 rerun after the fix (decision 0017)
+
+[briefing]
+passed = 5  # of 5, 2026-12-09
+
+[supervisor]
+passed = 8  # of 8, 2026-12-11

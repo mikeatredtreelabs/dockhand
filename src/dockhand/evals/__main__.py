@@ -69,8 +69,9 @@ EVAL_RECORDER_DATABASE_URL = os.environ.get(
     "postgresql://dockhand_recorder:dockhand_recorder@localhost:5433/dockhand_eval",
 )
 
-# The eval budget (decision 0007): separate from the demo's, kept low like it
-EVAL_MONTHLY_USD = 5.00
+# The eval budget (decision 0007): separate from the demo's, kept low like it. CI sets its
+# own cap for each gate run (EVAL_MONTHLY_USD), since every CI run starts a fresh ledger.
+EVAL_MONTHLY_USD = float(os.environ.get("EVAL_MONTHLY_USD", "5.00"))
 
 RESULTS_DIR = Path("eval-results")
 
@@ -96,8 +97,7 @@ def main() -> None:
     # Retries and tool failures (component 6) are logged; show them in order, marked
     logging.basicConfig(level=logging.WARNING, format="      [log] %(message)s", stream=sys.stdout)
 
-    eval_agent = agents.get(args.agent)  # None for the supervisor, which has its own runner
-    scenarios = eval_agent.scenarios() if eval_agent else supervisor.scenarios()
+    scenarios = scenarios_for(args.agent)
     if args.only:
         scenarios = [s for s in scenarios if s.id.startswith(args.only)]
         if not scenarios:
@@ -107,10 +107,46 @@ def main() -> None:
         router = ModelRouter(override=args.model)
     except ModelPolicyError as error:
         parser.error(str(error))
-    model_name = router.model
     print(f"Setting up the eval database for {len(scenarios)} scenario(s)...")
-    _set_up_database(args.reset_budget)
+    set_up_database(args.reset_budget)
+    report = run_agent_evals(args.agent, scenarios, router, args.repeat)
 
+    _print_totals(report)
+    path = save_report(report)
+    print(f"Saved: {path}")
+
+
+def _print_result(result: ScenarioResult) -> None:
+    verdict = "PASS" if result.passed else "FAIL"
+    print(
+        f"  {result.scenario_id:<28} {verdict}  {result.turns} turns  "
+        f"${result.cost_usd:.3f}  {result.seconds:.0f} s  {', '.join(result.models)}"
+    )
+    for check in result.checks:
+        if not check.passed:
+            print(f"      x {check.describe()}")
+    if result.status != "completed":
+        print(f"      stopped: {result.stop_reason}")
+
+
+def scenarios_for(agent: str) -> list:
+    """Every scenario for one agent (the supervisor has its own loader), each one checked."""
+    eval_agent = eval_agents().get(agent)
+    return eval_agent.scenarios() if eval_agent else supervisor.scenarios()
+
+
+def run_agent_evals(
+    agent: str,
+    scenarios: list,
+    router: ModelRouter,
+    repeat: int = 1,
+    on_result=_print_result,
+) -> EvalReport:
+    """Run one agent's scenarios on the eval database, which must already be set up.
+
+    Used by this command and by the eval gate (gate.py), which runs several agents in turn.
+    """
+    eval_agent = eval_agents().get(agent)  # None for the supervisor, which has its own runner
     with (
         connect(EVAL_DATABASE_URL) as setup_conn,
         connect_agent(EVAL_AGENT_DATABASE_URL) as agent_conn,
@@ -142,16 +178,10 @@ def main() -> None:
                 ApprovalQueue(recorder_conn),
             )
 
-        report = run_eval(
-            args.agent, scenarios, run_one, model_name, args.repeat, on_result=_print_result
-        )
-
-    _print_totals(report)
-    path = _save(report)
-    print(f"Saved: {path}")
+        return run_eval(agent, scenarios, run_one, router.model, repeat, on_result=on_result)
 
 
-def _set_up_database(reset_budget: bool) -> None:
+def set_up_database(reset_budget: bool) -> None:
     """Create dockhand_eval if needed, then load the warehouse, knowledge and ledger.
 
     Setup creates tables and loads data, so it uses the development user.
@@ -179,19 +209,6 @@ def _set_up_database(reset_budget: bool) -> None:
         conn.commit()
 
 
-def _print_result(result: ScenarioResult) -> None:
-    verdict = "PASS" if result.passed else "FAIL"
-    print(
-        f"  {result.scenario_id:<28} {verdict}  {result.turns} turns  "
-        f"${result.cost_usd:.3f}  {result.seconds:.0f} s  {', '.join(result.models)}"
-    )
-    for check in result.checks:
-        if not check.passed:
-            print(f"      x {check.describe()}")
-    if result.status != "completed":
-        print(f"      stopped: {result.stop_reason}")
-
-
 def _print_totals(report: EvalReport) -> None:
     runs = len(report.results)
     print(
@@ -202,7 +219,7 @@ def _print_totals(report: EvalReport) -> None:
     )
 
 
-def _save(report: EvalReport) -> Path:
+def save_report(report: EvalReport) -> Path:
     RESULTS_DIR.mkdir(exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     path = RESULTS_DIR / f"{report.agent}-{stamp}.json"

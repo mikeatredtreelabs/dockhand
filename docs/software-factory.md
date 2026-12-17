@@ -39,7 +39,8 @@ The pieces:
 | `.github/workflows/build-from-spec.yml` | Starts on the label, prepares the machine, and runs Claude Code with the build instructions |
 | `.github/pull_request_template.md` | The checklist every pull request answers, whether written by a person or by Claude |
 | `.github/workflows/ci.yml` | The independent check: lint, security rules, formatting, tests against a real PostgreSQL |
-| Branch protection on `main` | Requires a pull request and a passing CI run; applies to the owner too |
+| `.github/workflows/evals.yml` | The eval gate: runs the affected agents' evals and fails below their baselines (decision 0033) |
+| Branch protection on `main` | Requires a pull request and passing CI and eval checks; applies to the owner too |
 
 ## Guards, and why each exists
 
@@ -68,7 +69,8 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **Issues as specs** instead of spec files in the repository. Issues come with a form, labels for approval, comments for questions, and automatic linking to the pull request that closes them.
 - **One label as the approval gate.** It's simple and visible, and only people with write access can add labels.
 - **The agent may stop and ask.** A comment on the issue is a better outcome than a guess.
-- **Not yet included** (planned for Phase 6): evals that block a merge when agent quality drops, an AI review step, and spec decomposition, meaning one big spec split into several pull requests.
+- **Evals that block a merge** are built (decision 0033): every pull request, including the factory's, runs the evals of the agents it could affect and can't merge below their baselines (see `evals.md`, "The eval gate").
+- **Not yet included** (planned for Phase 6): an AI review step, and spec decomposition, meaning one big spec split into several pull requests.
 - **Future idea, not decided: a kanban board.** The owner adds tasks to a board, and an agent picks up the ones marked ready and makes the change, as the factory does today with a labelled spec issue. A board would show what is waiting, being built, in review and done. GitHub Projects (a board over the same issues) is one possible basis; the choice is the owner's. See "Future ideas" in `AGENTS.md`.
 
 ## Setup (one time)

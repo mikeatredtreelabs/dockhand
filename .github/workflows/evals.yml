@@ -1,0 +1,122 @@
+name: Evals
+
+# The eval gate (decision 0033): a pull request may not lower an agent's eval score.
+# It works out which agents the change could affect, runs their evals with the real model
+# on the owner's Claude subscription, and fails if an agent passes fewer scenarios than its
+# baseline (src/dockhand/evals/baselines.toml). Docs, web and API changes affect no agent
+# and pass in about a minute without calling the model. Required by branch protection.
+
+on:
+  pull_request:
+    branches: [main]
+  # Run chosen agents' evals in CI by hand: Actions > Evals > Run workflow
+  workflow_dispatch:
+    inputs:
+      agents:
+        description: "Agents to run, comma-separated, or all"
+        required: true
+        default: all
+
+# Read the code, nothing else; the subscription token is passed to one step only
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    # A throwaway PostgreSQL for the eval database (same image as docker-compose.yml)
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: dockhand
+          POSTGRES_PASSWORD: dockhand
+          POSTGRES_DB: dockhand
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U dockhand"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://dockhand:dockhand@localhost:5432/dockhand
+      EVAL_DATABASE_URL: postgresql://dockhand:dockhand@localhost:5432/dockhand_eval
+      EVAL_AGENT_DATABASE_URL: postgresql://dockhand_agent:dockhand_agent@localhost:5432/dockhand_eval
+      EVAL_ACTOR_DATABASE_URL: postgresql://dockhand_actor:dockhand_actor@localhost:5432/dockhand_eval
+      EVAL_RECORDER_DATABASE_URL: postgresql://dockhand_recorder:dockhand_recorder@localhost:5432/dockhand_eval
+      # Each run starts a fresh eval ledger, so this caps one gate run: all eight agents with
+      # retries are about $6 API-equivalent (on the subscription, not billed)
+      EVAL_MONTHLY_USD: "10.00"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, to compare the branch with main
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install Python and dependencies
+        run: uv sync
+
+      - name: Which agents could this change affect?
+        id: affected
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            uv run python -m dockhand.evals.gate --list --agents "$CHOSEN"
+          else
+            uv run python -m dockhand.evals.gate --list --base "origin/$BASE_REF"
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+          CHOSEN: ${{ inputs.agents }}
+          BASE_REF: ${{ github.base_ref }}
+
+      # Only the owner's pull requests, and the software factory's, may spend the owner's
+      # subscription. (GitHub never gives secrets to pull requests from forks either.)
+      - name: Check who opened the pull request
+        if: steps.affected.outputs.agents != ''
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          OWNER: ${{ github.repository_owner }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$ACTOR" != "$OWNER" ]; then echo "Only the owner may run evals by hand."; exit 1; fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "Evals run only for branches of this repository."; exit 1
+          fi
+          if [ "$AUTHOR" != "$OWNER" ] && [ "$AUTHOR" != "claude[bot]" ]; then
+            echo "Evals run only for pull requests from the owner or the software factory."; exit 1
+          fi
+
+      - name: Install Claude Code
+        if: steps.affected.outputs.agents != ''
+        # Pinned: the version the evals were last run with locally
+        run: npm install -g @anthropic-ai/claude-code@2.1.337
+
+      - name: Run the affected agents' evals
+        if: steps.affected.outputs.agents != ''
+        env:
+          # The owner's subscription token (claude setup-token), the same one the software
+          # factory uses; no API key
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          CHOSEN: ${{ inputs.agents }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            uv run python -m dockhand.evals.gate --agents "$CHOSEN"
+          else
+            uv run python -m dockhand.evals.gate --base "origin/$BASE_REF"
+          fi
