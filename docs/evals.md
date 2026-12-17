@@ -295,6 +295,43 @@ Optional receiving fields: `asn_brand` (the ASN belongs to a different brand fro
 
 **Adding a scenario** means adding a file. No code changes. A mistake in a file (an unknown brand, a SKU from another brand, an unknown fault) fails when the scenarios are loaded, before any model call.
 
+### The eval gate: evals that block a merge
+
+Since decision 0033, every pull request into `main` runs the evals of the agents it could affect, in CI, on the owner's Claude subscription. A pull request that lowers an agent's score can't be merged.
+
+```
+uv run python -m dockhand.evals.gate --list     # which agents this branch could affect
+uv run python -m dockhand.evals.gate            # run them and compare with the baselines
+uv run python -m dockhand.evals.gate --agents damage,billing   # chosen agents, or all
+```
+
+In GitHub, Actions → Evals → **Run workflow** runs chosen agents (or `all`) in CI by hand; only the owner may start it.
+
+```mermaid
+flowchart TD
+    PR["Pull request into main"] --> D["git diff: the changed files"]
+    D --> R{"Rules in gate.py:<br/>which agents could change?"}
+    R -- "none (docs, web, API, tests)" --> OK["Check passes<br/>no model calls"]
+    R -- "some agents" --> W{"Branch of this repo,<br/>opened by the owner<br/>or the Claude app?"}
+    W -- no --> F["Check fails"]
+    W -- yes --> E["Fresh eval database<br/>run each affected agent's scenarios"]
+    E --> T["Retry each failed scenario once"]
+    T --> B{"Passes >= baseline<br/>in baselines.toml?"}
+    B -- yes --> OK2["Check passes<br/>summary table on the job page"]
+    B -- no --> F2["Check fails<br/>merge blocked"]
+```
+
+| Changed file | Agents run |
+|---|---|
+| An agent's prompt file, agent code, eval loader or scenarios | That agent (an eval loader also the supervisor, whose scenarios reuse it) |
+| A tool file (`src/dockhand/tools/`) | Every agent that uses one of its tools |
+| A knowledge document (`knowledge/demo/`) | The six agents that search the knowledge base |
+| The harness, policies, warehouse, shared runner, ledger, approvals, dependencies | All eight |
+| Any other file under `src/dockhand/` | All eight (unknown means assume the worst) |
+| Web app, API, MCP server, accounts, docs, tests, workflows | None |
+
+The baselines are in `src/dockhand/evals/baselines.toml`: each agent's accepted number of passing scenarios. A failing scenario is retried once and counts only if it fails twice, because the model's answers vary. Each CI run has its own fresh eval ledger capped at $10. The workflow is `.github/workflows/evals.yml`.
+
 ### Where evals run, and what they cost
 
 ```mermaid
@@ -314,7 +351,7 @@ flowchart TB
 - **Acting, as in the demo.** Agents that act write as the `dockhand_actor` user and save held calls in the eval database's approval queue, which starts empty with the demo 3PL's settings for every scenario.
 - **The same security.** The agent reads as the read-only user, scoped to the scenario's brand. Only setup (loading the scenario) uses the development user, as the simulator does.
 - **Once per scenario by default.** The model's answers vary, so a single pass is a measurement, not a proof. `--repeat 3` shows how consistent the agent is, at three times the cost.
-- **Not in CI with the real model.** CI has no model access (development runs on the subscription, decision 0003), and real runs on every push would cost money.
+- **In CI only through the eval gate.** The unit tests use a fake model. The gate (decision 0033) runs the affected agents' evals with the real model on the owner's subscription, only for pull requests that could change an agent.
 
 ## Results
 
