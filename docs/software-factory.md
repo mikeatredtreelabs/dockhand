@@ -4,7 +4,7 @@
 
 A *software factory* is a pipeline that turns a written request into reviewed, tested code, with an AI coding agent doing the building. Dockhand's first step toward one is the **build-from-spec** workflow:
 
-1. The owner writes a **spec**: a GitHub issue from the Spec template, with a goal, acceptance criteria, scope and security notes.
+1. The owner writes a **spec**: a GitHub issue from the Spec template, with a goal, acceptance criteria, scope and security notes. A spec too large for one pull request can be **decomposed** first: the owner adds the `decompose` label, and Claude splits it into 2 to 6 small specs with a checklist on the large one (decision 0035, see "Splitting a large spec" below).
 2. The owner adds the **`ready-to-build`** label. That is the approval.
 3. A GitHub Action runs **Claude Code**, which reads `AGENTS.md`, builds the spec on a new branch, runs the linter, the security checks and the tests, and opens a pull request.
 4. **CI** checks the pull request independently, and the **eval gate** runs the evals of any agent the change could affect (decision 0033).
@@ -17,7 +17,9 @@ This mirrors Dockhand itself: an agent does the work, automated checks catch pro
 
 ```mermaid
 flowchart TD
-    W["Owner writes a spec<br/>(issue from the Spec template)"] --> L{"Owner adds<br/>ready-to-build label"}
+    BIG["Owner writes a large spec<br/>and adds decompose"] --> D["Claude splits it into<br/>2 to 6 small specs + checklist"]
+    D --> W
+    W["Owner reads or writes a spec<br/>(issue from the Spec template)"] --> L{"Owner adds<br/>ready-to-build label"}
     L -- "someone else labels it" --> X["Workflow skips<br/>(owner-only check)"]
     L -- owner --> A["build-from-spec workflow starts<br/>fresh machine + test database"]
     A --> C["Claude Code reads AGENTS.md<br/>and the spec (as data)"]
@@ -39,6 +41,7 @@ The pieces:
 | File | Role |
 |---|---|
 | `.github/ISSUE_TEMPLATE/spec.yml` | The spec form: phase and component, goal, acceptance criteria, out of scope, docs to update, security considerations |
+| `.github/workflows/decompose-spec.yml` | Starts on the owner's `decompose` label; Claude splits a large spec into small spec issues and comments a checklist (decision 0035) |
 | `.github/workflows/build-from-spec.yml` | Starts on the label, prepares the machine, and runs Claude Code with the build instructions |
 | `.github/pull_request_template.md` | The checklist every pull request answers, whether written by a person or by Claude |
 | `.github/workflows/ci.yml` | The independent check: lint, security rules, formatting, tests against a real PostgreSQL |
@@ -73,6 +76,31 @@ The AI review (`ai-review.yml`) reads text anyone with a pull request can write,
 | Not a required check | A false alarm blocking a merge |
 | `tests/test_ai_review_workflow.py` | A later change quietly widening any of the above |
 
+## Splitting a large spec
+
+Decision 0035. The owner writes a large spec as usual and adds the `decompose` label (the workflow takes it off afterwards, so it can be added again after an edit).
+
+```mermaid
+flowchart LR
+    S["Large spec #P"] -- "owner adds decompose" --> C["Claude reads AGENTS.md,<br/>the spec and the code"]
+    C -- "unclear or too small" --> Q["Comments why,<br/>creates nothing"]
+    C --> N["Creates 2 to 6 spec issues<br/>'Part K of N of #P', label spec"]
+    N --> K["Comments a checklist on #P<br/>in build order"]
+    K --> O{"Owner reads each<br/>small spec"}
+    O -- "adds ready-to-build" --> B["build-from-spec<br/>(one pull request each)"]
+```
+
+Each small spec has the Spec form's sections, is one pull request a person can review in one sitting, and leaves the project working when merged. GitHub ticks a checklist line when its issue closes. The planner has its own guards:
+
+| Guard | What it prevents |
+|---|---|
+| Only the owner's `decompose` label starts it | Anyone else spending the subscription or flooding the issue list |
+| Exact, strict tool list: read files, `gh issue view`, `gh issue create`, `gh issue comment` (`--permission-mode default`) | A spec talking the planner into running commands |
+| Workflow token can read the code but not write it, and has no pull request access; the checkout keeps no token | A fooled planner changing code |
+| It never adds `ready-to-build`; its issues are created with the workflow's own token, and the build starts only for the owner's label | A small spec being built without the owner reading it |
+| The prompt says the spec is data; at most 6 issues, 25 turns, 20 minutes | Injected instructions, runaway cost |
+| `tests/test_decompose_workflow.py` | A later change quietly widening any of the above |
+
 ### The token detail
 
 GitHub does not let actions taken with a workflow's built-in token trigger other workflows, so a pull request opened that way would never get a CI run. The checkout step therefore does not keep the built-in token (`persist-credentials: false`), and the build pushes and opens its pull request as the Claude GitHub App. Those actions do trigger workflows, so CI runs on the pull request like on any other. Confirmed on the first real run (issue #2, pull request #3).
@@ -86,7 +114,7 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **The agent may stop and ask.** A comment on the issue is a better outcome than a guess.
 - **Evals that block a merge** are built (decision 0033): every pull request, including the factory's, runs the evals of the agents it could affect and can't merge below their baselines (see `evals.md`, "The eval gate").
 - **An AI review that advises, not blocks** (decision 0034). AI reviewers raise false alarms, so its findings are comments for the owner, and CI and the eval gate stay the hard gates. It reviews once when a pull request opens and again when the owner adds the `re-review` label, rather than after every push, to keep subscription use low.
-- **Not yet included** (planned for Phase 6): spec decomposition, meaning one big spec split into several pull requests.
+- **Decomposition creates the small specs directly** (decision 0035) instead of proposing a split for approval first: a bad split costs closing a few issues, and nothing is built until the owner labels each small spec. They are linked by a checklist comment on the large spec rather than GitHub sub-issues, which keeps it simple; the checklist is edited by hand if specs are added or dropped later.
 - **Future idea, not decided: a kanban board.** The owner adds tasks to a board, and an agent picks up the ones marked ready and makes the change, as the factory does today with a labelled spec issue. A board would show what is waiting, being built, in review and done. GitHub Projects (a board over the same issues) is one possible basis; the choice is the owner's. See "Future ideas" in `AGENTS.md`.
 
 ## Setup (one time)
@@ -97,4 +125,4 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 
 ## In short
 
-Write a spec as an issue, add a label, and Claude Code builds it on a branch, runs the same lint, security and test checks as CI, and opens a pull request. CI and the eval gate check it again independently, an AI review comments on anything that breaks the project's rules, and nothing reaches `main` until the checks pass and the owner merges. The agent can build but can't approve. The same principle runs through Dockhand's own agents.
+Write a spec as an issue (or a large one, which Claude splits into small specs when you add `decompose`), add a label, and Claude Code builds it on a branch, runs the same lint, security and test checks as CI, and opens a pull request. CI and the eval gate check it again independently, an AI review comments on anything that breaks the project's rules, and nothing reaches `main` until the checks pass and the owner merges. The agent can build but can't approve. The same principle runs through Dockhand's own agents.
