@@ -281,3 +281,49 @@ def test_inventory_claiming_to_have_read_failed_brand_rules_is_caught():
 def test_receiving_and_inventory_check_their_answers():
     assert RECEIVING.answer_check(receiving_record()) is not None
     assert INVENTORY.answer_check(count_record()) is not None
+
+
+def test_a_failed_answer_survives_a_pause_and_is_kept_if_the_resumed_part_fails():
+    """The answer failed its check, the correction turn asked for a held tool, the run paused
+    and resumed, and then the model could not be reached: the run still ends with the answer
+    that failed its check, flagged, with its problems worked out again."""
+    from datetime import UTC, datetime
+
+    from dockhand.harness.conversation import ModelError, UserMessage
+
+    class Unreachable:
+        calls: list = []
+
+        def next_action(self, system, conversation, tools, seconds_left=None):
+            raise ModelError("no reply")
+
+    saved = RunState(
+        run_id="R-000000000002",
+        part=2,
+        step=1,
+        status="running",
+        started_at=datetime.now(UTC),
+        system_prompt="system",
+        task="task",
+        conversation=[
+            UserMessage("task"),
+            FinalAnswer("Six short.", {"units": 6}),
+            HarnessNote("the problems"),
+            ToolCall("get_asn", {}),
+            ToolResult("get_asn", "approved and done"),
+        ],
+        checks_left=0,
+    )
+    result = run_agent(Unreachable(), "system", "task", [], resume=saved, check=wants_seven)
+    assert (result.status, result.stop_reason) == ("completed", "check_failed")
+    assert result.answer == "Six short."
+    assert result.check_problems == ['"units" is 6, but the records show 7']
+
+
+def test_long_model_values_are_cut_short_in_problems():
+    record = receiving_record(shortage("KRC-DECAF-12", 60, 55))
+    answer = receiving_answer(
+        [{"sku": "KRC-DECAF-12", "expected": 60, "received": "x" * 500, "units_short": 5}]
+    )
+    (problem,) = receiving_check(record, answer, READ_ALL)
+    assert len(problem) < 120 and "..." in problem

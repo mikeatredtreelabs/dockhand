@@ -291,9 +291,6 @@ def run_agent(
             **values,
         )
 
-    # An answer that failed its check and got a correction turn. If that turn never comes
-    # back with an answer (a limit, a failure), the run ends with this one, flagged.
-    failed_answer: FinalAnswer | None = None
     check_problems: list[str] = []
 
     def finish(
@@ -301,9 +298,18 @@ def run_agent(
         detail: str | None = None,
         findings: dict[str, Any] | None = None,
     ) -> RunResult:
-        if answer is None and failed_answer is not None:
-            answer, findings = failed_answer.text, failed_answer.findings
-            budget.stop_reason = "check_failed"
+        nonlocal check_problems
+        if answer is None:
+            # An answer that failed its check stays in the conversation while the agent gets
+            # its correction turn. If that turn never brings an answer (a limit, a failure),
+            # the run ends with the failed one, flagged. The conversation is saved after
+            # every step, so this holds even if the run paused and resumed in between.
+            earlier = last_answer(conversation)
+            if earlier is not None:
+                answer, findings = earlier.text, earlier.findings
+                budget.stop_reason = "check_failed"
+                if not check_problems:  # found in an earlier part of the run
+                    check_problems = recheck(check, earlier, conversation)
         stopped = answer is None
         stop_reason = budget.stop_reason or "final_answer"
         events.emit(
@@ -479,7 +485,6 @@ def run_agent(
                 # One correction turn, with the problems in the harness's own words. The
                 # budget still decides whether that turn can happen.
                 checks_left -= 1
-                failed_answer = action
                 problems = describe_problems(check_problems)
                 conversation.append(note(CHECK_NOTE.format(problems=problems), "check"))
                 save("running")
@@ -488,7 +493,6 @@ def run_agent(
                 budget.stop_reason = "check_failed"
             elif decision == "wind_down":
                 budget.stop_reason = "wound_down"
-            failed_answer = None
             return finish(action.text, findings=action.findings)
 
         events.emit("tool_requested", turn=budget.turns, tool=action.tool, input=action.input)
@@ -523,3 +527,23 @@ def run_check(
         problems, correctable = ["the harness could not check this answer"], False
     events.emit("answer_checked", passed=not problems, problems=problems)
     return problems, correctable
+
+
+def last_answer(conversation: list[Entry]) -> FinalAnswer | None:
+    """The latest final answer in the conversation, if any. A final answer only stays in a
+    run's conversation when it failed its check, since a passing one ends the run."""
+    for entry in reversed(conversation):
+        if isinstance(entry, FinalAnswer):
+            return entry
+    return None
+
+
+def recheck(check: AnswerCheck | None, answer: FinalAnswer, conversation: list[Entry]) -> list[str]:
+    """The problems with an answer checked in an earlier part of the run (checks are plain
+    code, so checking again gives the same result). Without a check, the reason is generic."""
+    try:
+        problems = check(answer, conversation) if check else []
+    except Exception:
+        logger.exception("The answer check failed to run")
+        problems = []
+    return problems or ["the answer failed its check earlier in the run"]

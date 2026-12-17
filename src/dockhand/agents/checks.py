@@ -26,6 +26,16 @@ from dockhand.harness.checks import tools_that_only_failed
 from dockhand.harness.conversation import Entry, FinalAnswer
 
 
+def cut(text: str) -> str:
+    """Text the model wrote, cut short for a problem message if it is long."""
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
+def shown(value: Any) -> str:
+    """A value the model gave, quoted for a problem message, cut short if it is long."""
+    return cut(repr(value))
+
+
 def same(given: Any, truth: Any) -> bool:
     """Equal and of the same type, so true never passes for 1 (in Python, True == 1)."""
     return type(given) is type(truth) and given == truth
@@ -78,7 +88,9 @@ def receiving_check(record: ExceptionRecord, answer: FinalAnswer, conversation: 
             f"expected and {line['received_qty']} received"
         )
     for sku in sorted(set(by_sku) - set(recorded), key=str):
-        problems.append(f'{sku} is in "short_skus", but the records show no shortage for it')
+        problems.append(
+            f'{cut(str(sku))} is in "short_skus", but the records show no shortage for it'
+        )
     for sku in sorted(set(by_sku) & set(recorded)):
         entry, line = by_sku[sku], recorded[sku]
         for field, truth in (
@@ -88,7 +100,8 @@ def receiving_check(record: ExceptionRecord, answer: FinalAnswer, conversation: 
         ):
             if not same(entry.get(field), truth):
                 problems.append(
-                    f'{sku}: "{field}" is {entry.get(field)!r}, but the records show {truth}'
+                    f'{cut(str(sku))}: "{field}" is {shown(entry.get(field))}, '
+                    f"but the records show {truth}"
                 )
     return problems
 
@@ -117,5 +130,7 @@ def inventory_check(record: ExceptionRecord, answer: FinalAnswer, conversation: 
     }
     for field, value in truth.items():
         if not same(findings.get(field), value):
-            problems.append(f'"{field}" is {findings.get(field)!r}, but this count shows {value!r}')
+            problems.append(
+                f'"{field}" is {shown(findings.get(field))}, but this count shows {value!r}'
+            )
     return problems
