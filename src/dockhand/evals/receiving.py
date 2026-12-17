@@ -24,7 +24,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from dockhand.evals.scenarios import BRANDS, PRODUCTS, Scenario
-from dockhand.evals.setup import START_TIME
+from dockhand.evals.setup import START_TIME, set_warehouse_clock
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import reset_warehouse
 
@@ -58,6 +58,8 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
     supplier = situation.get("supplier", BRANDS[asn_brand].suppliers[0])
     if reset:  # the supervisor's evals load several scenarios into one warehouse
         reset_warehouse(conn, START_TIME)
+        # An hour after the truck arrived: the "now" the agent is told
+        set_warehouse_clock(conn, START_TIME + timedelta(hours=9))
     created, arrived = START_TIME, START_TIME + timedelta(hours=8)
     with conn.transaction():
         asn_number = conn.execute(

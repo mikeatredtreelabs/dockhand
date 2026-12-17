@@ -24,8 +24,8 @@ The limits are set by the business and enforced by the harness. Each 3PL's numbe
 | Limit | Demo value | A normal receiving run (measured) |
 |---|---|---|
 | Turns per run | 5 | 4 |
-| Tokens per run | 60,000 | 37,616 |
-| Dollars per run (API-equivalent) | $0.20 | $0.12 |
+| Tokens per run | 90,000 (60,000 until decision 0032) | 37,616 |
+| Dollars per run (API-equivalent) | $0.30 ($0.20 until decision 0032) | $0.12 |
 | Time per run | 120 s | 21 s |
 | Wind-down starts at | 80% of tokens, dollars or time, or the last allowed turn | n/a |
 | Monthly budget, demo 3PL | $5.00 | about 40 runs |

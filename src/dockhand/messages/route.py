@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 
 from dockhand.agents import supervisor
 from dockhand.agents.brand_support import BRAND_SUPPORT
+from dockhand.agents.clock import with_warehouse_time
 from dockhand.agents.common import (
     Handoff,
     instructions_for,
@@ -128,6 +129,7 @@ def route_message(
     task = supervisor.describe_message(
         message, open_exceptions(reader, message, supervisor.MAX_LISTED)
     )
+    task = with_warehouse_time(task, reader)  # the warehouse's clock, not the model's
     budget = ledger.budget_for(message.threepl_id, supervisor.LIMITS)
     events.emit(
         "run_started",

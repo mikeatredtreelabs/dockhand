@@ -29,7 +29,7 @@ from psycopg.types.json import Jsonb
 
 from dockhand.evals.scenarios import PRODUCTS, Scenario
 from dockhand.evals.scoring import Check
-from dockhand.evals.setup import START_TIME
+from dockhand.evals.setup import START_TIME, set_warehouse_clock
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import reset_warehouse
 
@@ -133,6 +133,8 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
     counted_at = START_TIME + timedelta(hours=8)
     if reset:  # the supervisor's evals load several scenarios into one warehouse
         reset_warehouse(conn, START_TIME)
+        # An hour after the count: the "now" the agent is told
+        set_warehouse_clock(conn, START_TIME + timedelta(hours=9))
     with conn.transaction():
         # What the warehouse system believes is on the shelf
         conn.execute(

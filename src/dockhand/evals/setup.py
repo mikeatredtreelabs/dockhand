@@ -21,6 +21,14 @@ from dockhand.evals.scenarios import Scenario, load_scenario, scenario_files
 START_TIME = datetime(2026, 12, 1, 6, 0, tzinfo=UTC)
 
 
+def set_warehouse_clock(conn: psycopg.Connection, at: datetime) -> None:
+    """Move the eval warehouse's clock to `at`: the "now" every agent is told when its run
+    starts (agents/clock.py). Each scenario sets it just after its own events, so the
+    agent judges deadlines by the scenario's dates, never by the day the evals are run."""
+    with conn.transaction():  # committed at once, like the reset before it
+        conn.execute("UPDATE simulator_clock SET sim_time = %s WHERE id = 1", (at,))
+
+
 @dataclass(frozen=True)
 class EvalAgent:
     """An agent, and how to set up its scenarios."""

@@ -11,7 +11,7 @@ The damage and claims agent does that for every `damage` exception:
 1. Reads the shipment (the truck's ASN or the customer's order) and the **photos**. In the demo, photos are written descriptions ("Pallet arrived leaning against the trailer wall; shrink wrap torn"), not images.
 2. Decides the cause under the damaged goods procedure: carrier damage at the dock counts only if it was noted on the carrier's delivery receipt; a parcel crushed or torn in transit is the carrier's; anything unclear is the warehouse's.
 3. **Records** dock damage: the units leave sellable stock. This runs on its own up to the 3PL's limit ($200 for the demo 3PL) and waits for a person above it. Damage after delivery is never recorded, because the goods are with the customer.
-4. Asks for a **carrier claim** when the carrier caused it and it's worth $50 or more. A claim always waits for a person: it asks an outside company for money in the 3PL's name.
+4. Asks for a **carrier claim** when the carrier caused it, it's worth at least the procedure's minimum ($50 in the demo 3PL's procedure), and the procedure's 9 days for filing haven't passed. The number comes from the 3PL's procedure, not the agent's instructions (decision 0032), and the date it judges by is the warehouse's, which the harness states in the task. A claim always waits for a person: it asks an outside company for money in the 3PL's name.
 5. Proposes the rest: tell the brand, and what happens to the goods under the brand's rule (Kettle Ridge and Barkwell dispose of them once the brand confirms; Switchgrass never disposes, the goods are held for the brand).
 
 ```bash
@@ -164,4 +164,4 @@ Evals: 7 of 7 scenarios, 64 of 64 checks, $1.03 (see [`../evals.md`](../evals.md
 
 ## In short
 
-The damage and claims agent reads a damage report's shipment and photo descriptions, decides whether the carrier or the warehouse caused it, takes damaged units out of stock (on its own up to $200), asks for a carrier claim when the carrier is at fault and it's worth $50 or more (always approved by a person), and proposes what happens to the goods under the brand's rules. The amount and everything else it acts on come from the database, not from the model. It can pause twice in one run and still keeps one id and one trace.
+The damage and claims agent reads a damage report's shipment and photo descriptions, decides whether the carrier or the warehouse caused it, takes damaged units out of stock (on its own up to $200), asks for a carrier claim when the carrier is at fault and the damage reaches the 3PL's procedure's minimum ($50 for the demo 3PL; always approved by a person), and proposes what happens to the goods under the brand's rules. The amount and everything else it acts on come from the database, not from the model. It can pause twice in one run and still keeps one id and one trace.

@@ -35,7 +35,9 @@ TOOL_NAMES = [
 
 def describe_task(record: ExceptionRecord) -> str:
     # The task is also the knowledge search's query (component 4): it names the decisions,
-    # which finds the damaged goods procedure and the brand's damage rule.
+    # which finds the damaged goods procedure and the brand's damage rule. The value is
+    # given as the total ("worth $32.50 in all"): written "5 x SKU ($32.50)" it read as a
+    # unit price, and the agent multiplied it again (eval 03, 2026-12-16).
     (line,) = record.details
     value = line["damaged_value_cents"] / 100
     if line["source"] == "receiving":
@@ -47,10 +49,11 @@ def describe_task(record: ExceptionRecord) -> str:
         where = f"reported by the customer after order {record.order_number} was delivered"
     return (
         f"{record.brand_id} damaged goods: investigate exception {record.exception_number}. "
-        f"Damage report {record.damage_number}: {line['damaged_qty']} x SKU {line['sku']} "
-        f"(${value:,.2f}) damaged, {where}. Decide who caused the damage (the carrier in "
-        "transit or the warehouse), whether to record the damaged stock and file a carrier "
-        "claim, and what happens to the damaged goods under the brand's rules."
+        f"Damage report {record.damage_number}: {line['damaged_qty']} units of SKU "
+        f"{line['sku']} damaged, worth ${value:,.2f} in all, {where}. Decide who caused the "
+        "damage (the carrier in transit or the warehouse), whether to record the damaged stock "
+        "and file a carrier claim, and what happens to the damaged goods under the brand's "
+        "rules."
     )
 
 

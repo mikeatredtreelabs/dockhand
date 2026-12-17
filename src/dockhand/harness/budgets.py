@@ -69,8 +69,11 @@ class RunLimits:
     """The most one run may use. Defaults are for the demo; each 3PL sets its own."""
 
     max_turns: int = 5
-    max_tokens: int = 60_000
-    max_cost_usd: float = 0.20
+    # 90,000 tokens and $0.30 since decision 0032: a damage run that files a claim takes
+    # 4 to 5 turns of about 17,000 tokens each (12 knowledge sections), so at 60,000 it
+    # wound down before the claim
+    max_tokens: int = 90_000
+    max_cost_usd: float = 0.30
     max_seconds: float = 120
     # Share of a token, dollar or time limit at which the last turn begins
     wind_down_at: float = 0.8

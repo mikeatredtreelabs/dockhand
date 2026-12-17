@@ -68,7 +68,7 @@ def test_an_admin_sees_the_3pls_settings_and_the_caps(admin_api):
         "escalate": True,
     }
     assert found["approval_limit_cents"] == 20_000
-    assert (Decimal(found["monthly_usd"]), Decimal(found["run_max_usd"])) == (5, Decimal("0.2"))
+    assert (Decimal(found["monthly_usd"]), Decimal(found["run_max_usd"])) == (5, Decimal("0.3"))
     assert found["run_max_turns"] == 5
     assert (found["max_approval_limit_cents"], Decimal(found["max_monthly_usd"])) == (100_000, 25)
 
@@ -93,7 +93,7 @@ def test_changes_reach_the_harness_on_its_next_run(admin_api):
     budget = admin_api.conn.execute(
         "SELECT monthly_usd, run_max_usd, run_max_turns, run_max_tokens FROM dockhand.ai_budgets"
     ).fetchone()
-    assert budget == (Decimal("12.50"), Decimal("0.40"), 8, 60_000)  # tokens untouched
+    assert budget == (Decimal("12.50"), Decimal("0.40"), 8, 90_000)  # tokens untouched
 
 
 def test_every_change_is_logged_and_unchanged_values_are_not(admin_api):

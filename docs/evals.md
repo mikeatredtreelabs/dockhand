@@ -119,7 +119,7 @@ sequenceDiagram
 ```
 
 1. **Setup.** The first time, the command creates the `dockhand_eval` database. On every run it loads the warehouse tables, the knowledge base (with the real embedding model) and, if it doesn't exist yet, the eval ledger.
-2. **Load the scenario.** The warehouse tables are reset to the demo catalog, then the scenario's ASN, receipt and exception are added with fixed dates and document numbers. Every run of a scenario starts from exactly the same data.
+2. **Load the scenario.** The warehouse tables are reset to the demo catalog, then the scenario's ASN, receipt and exception are added with fixed dates and document numbers, and the warehouse's clock is set to an hour after them (`set_warehouse_clock`). The agent is told that clock's time as "now" (decision 0032), so a deadline such as a claim's 9 days is judged by the scenario's dates, never by the day the evals run. Every run of a scenario starts from exactly the same data.
 3. **Run the agent.** This is `run_exception_agent()`, the same function the demo uses. The run's scope comes from the exception record, the tools read as the read-only `dockhand_agent` user, the knowledge search is limited to the brand, and the run has the same limits and error handling as the demo. If the scenario names a fault, that tool is wrapped to fail (component 6's fault switch).
 4. **Score.** The agent's structured findings are compared with the answer key.
 5. **Report.** One line per scenario with each failed check, then totals. The full results, including every answer and its findings, are saved to `eval-results/` (git-ignored).
@@ -310,7 +310,7 @@ flowchart TB
 ```
 
 - **Their own database.** `dockhand_eval` never touches the demo warehouse, and every scenario starts from identical data.
-- **Their own budget.** The eval database has its own run ledger with a **$5 a month** AI budget for the eval runs (decision 0007), so evals never use the demo's $5. Every eval run is recorded there, like a demo run. For December 2026 only it was raised to $7, to rerun the inventory evals after the acting tools (decision 0011), then to $10 for the remaining Phase 4 agents (decision 0015), then to $12 for the billing agent (decision 0016), which also covered the brand support agent (decision 0017; about $0.53 left after it) and the briefing agent (decision 0018; about $0.06 left after it). Set it back to $5 in January.
+- **Their own budget.** The eval database has its own run ledger with a **$5 a month** AI budget for the eval runs (decision 0007), so evals never use the demo's $5. Every eval run is recorded there, like a demo run. For December 2026 only it was raised to $7, to rerun the inventory evals after the acting tools (decision 0011), then to $10 for the remaining Phase 4 agents (decision 0015), then to $12 for the billing agent (decision 0016), which also covered the brand support agent (decision 0017; about $0.53 left after it) and the briefing agent (decision 0018; about $0.06 left after it); then to $15 for the Haiku evals (decision 0027), and to $18 for the damage reruns after the warehouse clock (decision 0032). Set it back to $5 in January.
 - **Acting, as in the demo.** Agents that act write as the `dockhand_actor` user and save held calls in the eval database's approval queue, which starts empty with the demo 3PL's settings for every scenario.
 - **The same security.** The agent reads as the read-only user, scoped to the scenario's brand. Only setup (loading the scenario) uses the development user, as the simulator does.
 - **Once per scenario by default.** The model's answers vary, so a single pass is a measurement, not a proof. `--repeat 3` shows how consistent the agent is, at three times the cost.
@@ -382,6 +382,8 @@ The first full run, 2026-12-08, Sonnet through the subscription: **7 of 7, 62 of
 A billing scenario gives the week's activity (`orders`, `units`, and optional `received`, `damaged`, `pallets`), the disputed `charge`, the `mistake` in it (or `"none"`) and the brand's `complaint`; the loader prices it with the same code as the simulator.
 
 ### Damage
+
+**After the warehouse clock (decision 0032), 2026-12-17: 7 of 7, 64 of 64 checks, $1.02**, 4.1 turns and 37 seconds on average, all on Sonnet. Before it, the scores had fallen to 4 of 7 (2026-12-11) and 3 of 7 (2026-12-15), because the agent judged the 9-day claim window by the real date. Getting back to 7 of 7 also took the damage's value written as a total in the task, run limits of 90,000 tokens and $0.30, and no step up to Opus (decision 0032 has the details).
 
 The first full run, 2026-12-08, Sonnet through the subscription: **7 of 7, 64 of 64 checks, $1.03**, 4.1 turns and 22 seconds on average (two-pause runs counted whole). An earlier run the same day, with the knowledge limit at 6 instead of 12, also passed 7 of 7 ($0.96). The same day the supervisor evals were rerun after its instructions gained the damage specialist: still 7 of 7, 22 of 22, $0.20.
 

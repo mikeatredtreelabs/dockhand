@@ -36,6 +36,7 @@ from typing import Any
 
 import psycopg
 
+from dockhand.agents.clock import with_warehouse_time
 from dockhand.agents.supervisor import Message
 from dockhand.approvals.store import ApprovalQueue, load_settings
 from dockhand.events.store import EventStore
@@ -367,6 +368,9 @@ def _run(
     settings = load_settings(approvals.conn, scope.threepl_id) if approvals else None
     limit_cents = settings.limits_cents.get("auto_adjust_limit") if settings else None
     model = pick_model(model, agent.name, value_cents, limit_cents)
+    # The warehouse's date and time, from its own clock, so deadlines never depend on the
+    # model's idea of today (agents/clock.py). Not part of the knowledge search's query.
+    task = with_warehouse_time(task, tools_conn)
     tools = all_tools(tools_conn, actor_conn).bind(scope, agent.tool_names)
     if fault:
         tools = inject_fault(tools, *fault)
