@@ -41,7 +41,9 @@ from dockhand.agents.supervisor import Message
 from dockhand.approvals.store import ApprovalQueue, load_settings
 from dockhand.events.store import EventStore
 from dockhand.harness.budgets import Budget
+from dockhand.harness.checks import AnswerCheck
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
+from dockhand.harness.conversation import Entry, FinalAnswer
 from dockhand.harness.embeddings import FastEmbedEmbedder
 from dockhand.harness.events import EventStream
 from dockhand.harness.faults import FAULTS, Fault, inject_fault
@@ -140,6 +142,20 @@ class AgentDefinition:
     # What one run works on: "exception" (most agents), "message" (brand support: one
     # brand's message) or "warehouse" (the briefing: the whole 3PL, no brand)
     works_on: str = "exception"
+    # Self-verification (harness/checks.py, agents/checks.py): plain code that compares the
+    # final answer's findings with the exception's record. None accepts any answer.
+    check_answer: Callable[[ExceptionRecord, FinalAnswer, list[Entry]], list[str]] | None = None
+
+    def answer_check(self, record: ExceptionRecord) -> AnswerCheck | None:
+        """This agent's check, bound to one exception's record, for the loop."""
+        if self.check_answer is None:
+            return None
+        check_answer = self.check_answer
+
+        def check(answer: FinalAnswer, conversation: list[Entry]) -> list[str]:
+            return check_answer(record, answer, conversation)
+
+        return check
 
 
 # Every agent's instructions are written once, for any 3PL, with this blank where the 3PL's
@@ -276,6 +292,7 @@ def run_exception_agent(
         agent, scope, record.exception_number, task, query, model, tools_conn, knowledge,
         token_budget, ledger, fault, actor_conn, approvals, handoff,
         value_cents=exception_value_cents(record.details),
+        check=agent.answer_check(record),
     )  # fmt: skip
 
 
@@ -358,6 +375,7 @@ def _run(
     approvals: ApprovalQueue | None,
     handoff: Handoff | None,
     value_cents: int | None = None,
+    check: AnswerCheck | None = None,
 ) -> RunResult:
     """One run, on an exception or a message: `subject` is its number, recorded with the
     run; `query` is what the knowledge base is searched for. `value_cents` is what the
@@ -447,6 +465,7 @@ def _run(
         permissions=permissions,
         events=events,
         checkpoint=checkpoint,
+        check=check,
     )
     if ledger:
         ledger.record(
@@ -612,6 +631,11 @@ def print_result(result: RunResult) -> None:
     print(f"\nStatus: {result.status} ({result.stop_reason}) after {result.turns} turns{part}\n")
     if result.stop_reason == "wound_down":
         print("Answered on a last turn forced by the budget: may be incomplete.\n")
+    if result.check_problems:
+        print("The answer does not match the records; a person must check it:")
+        for problem in result.check_problems:
+            print(f"   - {problem}")
+        print()
     if result.status == "paused":
         number = result.approval_number
         print(

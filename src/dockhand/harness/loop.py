@@ -36,6 +36,10 @@ harness notes, and how the run ended. The stream is the run's audit trail.
 A tool marked `ends_run` finishes the run when it succeeds: that is how an agent hands its
 work to another agent or a person (component 10, sub-agents).
 
+Before a final answer is accepted, the agent's own check (checks.py), if it has one,
+compares the answer's findings with trusted records. A mismatch gets one correction turn; an
+answer that still fails ends the run as "check_failed", so a person knows to look.
+
 After every step the run's state is saved (component 9, state.py), so a run can pause when
 a tool call is held for a person and carry on after their decision, or carry on after a
 crash. The loop always looks at the last entry of the conversation to decide what to do: a
@@ -50,6 +54,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from dockhand.harness.budgets import WIND_DOWN_NOTE, Budget, StopReason, handoff_summary
+from dockhand.harness.checks import CHECK_NOTE, AnswerCheck, describe_problems
 from dockhand.harness.context import ContextManager, ContextReport, Snippet
 from dockhand.harness.conversation import (
     Action,
@@ -118,6 +123,8 @@ class RunResult:
     run_id, events: the run's id and every step it took, in order (component 8). For a
         resumed run, the events are this part's only.
     part: which part of the run this was: 1, then one more each time it resumes.
+    check_problems: what the agent's check found wrong with the answer it ended with (empty
+        if it passed or there is no check). Not empty means stop reason "check_failed".
     approval_number: for a paused run, the approval request it is waiting for.
     turns, tokens, cost_usd, seconds: for this part of the run.
     """
@@ -141,6 +148,7 @@ class RunResult:
     events: list[Event] = field(default_factory=list)  # component 8
     part: int = 1  # component 9
     approval_number: str | None = None
+    check_problems: list[str] = field(default_factory=list)
 
 
 def run_agent(
@@ -155,6 +163,7 @@ def run_agent(
     events: EventStream | None = None,
     checkpoint: Checkpoint | None = None,
     resume: RunState | None = None,
+    check: AnswerCheck | None = None,
 ) -> RunResult:
     """Run one agent from a task to a final answer, or until a limit stops it.
 
@@ -174,6 +183,8 @@ def run_agent(
     resume: a saved state to carry on from instead of starting (component 9). Its system
         prompt and conversation are used as saved; `system` and `task` are ignored. The
         caller gives this part its own budget and adds the answer to a held call first.
+    check: the agent's check of its final answer against trusted records (checks.py). The
+        default accepts any answer.
     """
     context = context or ContextManager()
     budget = budget or Budget()
@@ -187,6 +198,7 @@ def run_agent(
         conversation: list[Entry] = [UserMessage(task)]
         failures_in_row = 0  # tool error results since the last success
         repairs_left = errors.repair_attempts
+        checks_left = 1  # correction turns for an answer that fails its check
         # Once per run: retrieve knowledge for this task and build the system prompt
         system_prompt = context.system_prompt(system, task)
         events.emit(
@@ -200,6 +212,7 @@ def run_agent(
         conversation = list(resume.conversation)
         failures_in_row = resume.failures_in_row
         repairs_left = resume.repairs_left
+        checks_left = resume.checks_left
         task, system_prompt = resume.task, resume.system_prompt
 
     def record_calls(calls: list[ModelCall], purpose: str) -> None:
@@ -249,6 +262,7 @@ def run_agent(
             seconds=budget.seconds_used,
             failures_in_row=failures_in_row,
             repairs_left=repairs_left,
+            checks_left=checks_left,
             events_recorded=events.recorded,
             approval_number=approval_number,
         )
@@ -277,11 +291,19 @@ def run_agent(
             **values,
         )
 
+    # An answer that failed its check and got a correction turn. If that turn never comes
+    # back with an answer (a limit, a failure), the run ends with this one, flagged.
+    failed_answer: FinalAnswer | None = None
+    check_problems: list[str] = []
+
     def finish(
         answer: str | None = None,
         detail: str | None = None,
         findings: dict[str, Any] | None = None,
     ) -> RunResult:
+        if answer is None and failed_answer is not None:
+            answer, findings = failed_answer.text, failed_answer.findings
+            budget.stop_reason = "check_failed"
         stopped = answer is None
         stop_reason = budget.stop_reason or "final_answer"
         events.emit(
@@ -295,6 +317,7 @@ def run_agent(
             answer=answer,
             findings=findings,
             detail=detail,
+            check_problems=check_problems or None,
         )
         save("ended")
         return result(
@@ -303,6 +326,7 @@ def run_agent(
             answer=answer,
             findings=findings,
             handoff=handoff_summary(task, conversation, budget, detail) if stopped else None,
+            check_problems=list(check_problems),
         )
 
     def pause(approval_number: str, tool: str) -> RunResult:
@@ -449,8 +473,22 @@ def run_agent(
         save("running")
 
         if isinstance(action, FinalAnswer):
-            if decision == "wind_down":
+            # Self-verification: plain code compares the answer with trusted records
+            check_problems, correctable = run_check(check, action, conversation, events)
+            if check_problems and correctable and checks_left > 0 and decision != "wind_down":
+                # One correction turn, with the problems in the harness's own words. The
+                # budget still decides whether that turn can happen.
+                checks_left -= 1
+                failed_answer = action
+                problems = describe_problems(check_problems)
+                conversation.append(note(CHECK_NOTE.format(problems=problems), "check"))
+                save("running")
+                continue
+            if check_problems:
+                budget.stop_reason = "check_failed"
+            elif decision == "wind_down":
                 budget.stop_reason = "wound_down"
+            failed_answer = None
             return finish(action.text, findings=action.findings)
 
         events.emit("tool_requested", turn=budget.turns, tool=action.tool, input=action.input)
@@ -462,3 +500,26 @@ def run_agent(
             # That call used up a limit; the tool is not run, since nothing would follow it
             return finish()
         # The next time round, the loop runs the tool the model asked for
+
+
+def run_check(
+    check: AnswerCheck | None,
+    answer: FinalAnswer,
+    conversation: list[Entry],
+    events: EventStream,
+) -> tuple[list[str], bool]:
+    """Run the agent's check on a final answer and record the outcome as an event.
+
+    Returns the problems found, and whether the agent could correct them. A check that
+    crashes is a bug in our code, not the agent's mistake, so the agent gets no correction
+    turn for it, but the answer is still flagged for a person.
+    """
+    if check is None:
+        return [], False
+    try:
+        problems, correctable = check(answer, conversation), True
+    except Exception:
+        logger.exception("The answer check failed to run")
+        problems, correctable = ["the harness could not check this answer"], False
+    events.emit("answer_checked", passed=not problems, problems=problems)
+    return problems, correctable

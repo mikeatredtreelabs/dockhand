@@ -19,6 +19,7 @@ is adjusted and no brand is contacted.
 
 import psycopg
 
+from dockhand.agents.checks import receiving_check
 from dockhand.agents.common import (
     AgentDefinition,
     ExceptionRecord,
@@ -54,6 +55,8 @@ RECEIVING = AgentDefinition(
     instructions=INSTRUCTIONS,
     tool_names=TOOL_NAMES,
     describe_task=describe_task,
+    # Self-verification: its findings are checked against the exception's record
+    check_answer=receiving_check,
 )
 
 

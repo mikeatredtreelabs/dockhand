@@ -52,6 +52,7 @@ class RunState:
         start, so a resumed run sees the same instructions, not today's.
     turns, tokens, cost_usd, seconds: what this part has used, against `limits`.
     failures_in_row, repairs_left: error handling's counters (component 6).
+    checks_left: correction turns left for an answer that fails its check (checks.py).
     events_recorded: events emitted so far in the whole run, so a resumed part's events
         carry on numbering where the last part stopped.
     approval_number: for a paused run, the request it waits for.
@@ -72,6 +73,7 @@ class RunState:
     seconds: float = 0.0
     failures_in_row: int = 0
     repairs_left: int = 1
+    checks_left: int = 1
     events_recorded: int = 0
     approval_number: str | None = None
 

@@ -46,6 +46,7 @@ EventKind = Literal[
     "handoff_refused",  # component 10: the chosen exception failed the second check
     "model_routed",  # model routing: which model the run starts on, and the rule that chose it
     "model_escalated",  # model routing: the run moved up a tier, and why
+    "answer_checked",  # self-verification: the final answer checked against the records
 ]
 
 # The most characters of a tool's result an event keeps (decision 0012). Enough for every

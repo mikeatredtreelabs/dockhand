@@ -158,6 +158,10 @@ function summary(kind: string, d: Record<string, unknown>): string {
       return Array.isArray(d.sources) ? `${d.sources.length} passages` : "";
     case "harness_note":
       return s(d.why);
+    case "answer_checked":
+      return d.passed
+        ? "matches the records"
+        : `does not match the records: ${Array.isArray(d.problems) ? d.problems.join("; ") : ""}`;
     default:
       return "";
   }

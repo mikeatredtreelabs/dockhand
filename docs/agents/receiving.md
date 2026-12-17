@@ -35,6 +35,8 @@ The instructions tell the agent to get the ASN, the receipt and the brand's rule
 
 With the text it gives **structured findings**: each short SKU (expected, received, units short, above tolerance or not), whether the brand must be notified, whether a second-person recount is required, whether the adjustment must wait for the brand, and which documents it could not read. The command line prints them under the answer, and the evals score them (see [`../evals.md`](../evals.md)).
 
+Before the run ends, the harness checks the short SKUs against the shortage the warehouse system recorded (every short SKU listed, no other, with exact expected, received and units short; none at all if the ASN or receipt couldn't be read), and that a document missing from `unchecked` was read successfully. A mismatch gets one correction turn; an answer still wrong ends the run `check_failed` and is flagged in the console (decision 0036, [`../harness/self-verification.md`](../harness/self-verification.md)).
+
 ```mermaid
 sequenceDiagram
     participant Cmd as receiving command

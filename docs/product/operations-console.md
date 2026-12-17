@@ -4,7 +4,7 @@
 
 The operations console is the website a 3PL's staff use every day. Step 2a (decision 0020) builds its core loop:
 
-- **Exceptions queue:** every open exception, which agent worked it, where it stands (not yet worked, worked by an agent, waiting for a person), and the start of the agent's proposed resolution. One page per exception shows what the warehouse recorded, every agent run on it, its approvals, and the full answer.
+- **Exceptions queue:** every open exception, which agent worked it, where it stands (not yet worked, worked by an agent, waiting for a person), and the start of the agent's proposed resolution; an exception whose answer failed the harness's check against the records is flagged "Answer does not match the records: check it" (decision 0036). One page per exception shows what the warehouse recorded, every agent run on it, its approvals, and the full answer.
 - **Approvals:** every action an agent asked a person to approve, waiting ones first. One page per request shows what the agent asked to do, why the policy held it, and what the agent looked up first, with **Approve** and **Reject** buttons that work on a phone.
 
 Step 2b (decision 0021) adds what a manager or auditor looks at:

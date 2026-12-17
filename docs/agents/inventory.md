@@ -186,6 +186,8 @@ flowchart LR
 
 The evals compare these with each scenario's answer key; see [`../evals.md`](../evals.md).
 
+Before the run ends, the harness checks `sku`, `location`, `expected`, `counted` and `difference` against the count the exception is about, and that a document missing from `unchecked` was read successfully. A mismatch gets one correction turn; an answer still wrong ends the run `check_failed` and is flagged in the console (decision 0036, [`../harness/self-verification.md`](../harness/self-verification.md)).
+
 ## Demo run
 
 Recorded on 2026-12-08 against the simulator (`--reset --seed 42 --steps 72`), Sonnet on the subscription. The warehouse had one count exception: EXC-000009, Switchgrass's two-person tent at shelf B-01-01, 74 expected and 68 counted.

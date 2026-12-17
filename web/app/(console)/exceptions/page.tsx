@@ -62,6 +62,11 @@ export default function Exceptions() {
                 {r.agent && <span>Agent: {r.agent}</span>}
                 {r.pending_approval && <span>Waiting on {r.pending_approval}</span>}
                 {r.run_status === "stopped" && <span>Run stopped: {words(r.stop_reason)}</span>}
+                {r.stop_reason === "check_failed" && (
+                  <span className="font-medium text-amber-700">
+                    Answer does not match the records: check it
+                  </span>
+                )}
               </div>
               {r.summary && (
                 <p className="mt-1 line-clamp-2 text-sm text-slate-700">
