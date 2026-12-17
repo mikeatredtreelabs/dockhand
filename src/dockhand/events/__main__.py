@@ -130,6 +130,10 @@ def describe(event: Event) -> str:
         case "model_routed":
             effort = f", effort {d['effort']}" if d.get("effort") else ""
             return f"{d['model']} ({d['tier']} tier{effort}, {d['rule']}): {d['reason']}"
+        case "answer_checked":
+            if d["passed"]:
+                return "matches the records"
+            return "does not match the records: " + "; ".join(d["problems"])
         case "model_escalated":
             why = {"unusable_reply": "an unusable reply", "model_unreachable": "no reply"}
             return (

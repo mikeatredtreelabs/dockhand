@@ -29,12 +29,14 @@ from dockhand.agents.common import (
     AgentDefinition,
     all_tools,
     build_permissions,
+    load_exception,
     load_scope,
 )
 from dockhand.agents.registry import ALL_AGENTS
 from dockhand.approvals.store import ApprovalQueue, ApprovalRequest, approve, reject
 from dockhand.events.store import EventStore
 from dockhand.harness.budgets import Budget
+from dockhand.harness.checks import AnswerCheck
 from dockhand.harness.context import ContextManager, model_summarizer
 from dockhand.harness.conversation import Model, ToolResult
 from dockhand.harness.events import EventStream, capped
@@ -217,6 +219,14 @@ def is_stuck(saved: SavedRun, now: datetime | None = None) -> bool:
     return quiet_for > timedelta(seconds=saved.state.limits.max_seconds) + STUCK_MARGIN
 
 
+def answer_check(agent: AgentDefinition, conn: Conn, subject: str) -> AnswerCheck | None:
+    """The agent's answer check, bound to its exception's record, as when the run started.
+    Agents that work on a message or the whole warehouse have none."""
+    if agent.check_answer is None or agent.works_on != "exception":
+        return None
+    return agent.answer_check(load_exception(conn, agent.exception_type, subject))
+
+
 def _carry_on(
     saved: SavedRun,
     model: Model | ModelRouter,
@@ -264,6 +274,7 @@ def _carry_on(
         limits=budget.limits,
         failures_in_row=old.failures_in_row,
         repairs_left=old.repairs_left,
+        checks_left=old.checks_left,
         events_recorded=old.events_recorded + 1,  # the run_resumed event below
     )
     checkpoints = CheckpointStore(recorder)
@@ -303,6 +314,7 @@ def _carry_on(
         events=events,
         checkpoint=checkpoints.saver(*owner),
         resume=start,
+        check=answer_check(agent, tools_conn, saved.subject),
     )
     RunLedger(recorder).record(
         result,

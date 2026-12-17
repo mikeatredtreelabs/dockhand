@@ -29,6 +29,9 @@ packages = ["src/dockhand"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "answer_checks: keep the agents' answer checks on (tests/conftest.py switches them off)",
+]
 
 [tool.ruff]
 line-length = 100

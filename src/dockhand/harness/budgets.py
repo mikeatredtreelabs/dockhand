@@ -52,6 +52,8 @@ StopReason = Literal[
     "crashed",  # the program died partway; recorded when the run is resumed
     # Sub-agents (component 10)
     "handed_off",  # the agent handed the work to another agent or a person, which ends it
+    # Self-verification (checks.py)
+    "check_failed",  # the agent answered, but its findings did not match the records
 ]
 
 # What the loop should do before the next turn

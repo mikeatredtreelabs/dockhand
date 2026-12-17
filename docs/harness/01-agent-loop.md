@@ -26,7 +26,11 @@ flowchart TD
     start(["run_agent: task arrives"]) --> conv["Conversation = the task"]
     conv --> ask["Ask the model for the next action<br/>sending system prompt + conversation + tool list"]
     ask --> what{"What did it reply?"}
-    what -- "FinalAnswer" --> done(["Return: completed, with the answer"])
+    what -- "FinalAnswer" --> chk{"Agent's check:<br/>findings match the records?"}
+    chk -- "yes, or no check" --> done(["Return: completed, with the answer"])
+    chk -- "no: one correction turn" --> fix["Harness note naming the problems"]
+    fix --> ask
+    chk -- "still no" --> flagged(["Return: completed, check_failed:<br/>the answer, flagged for a person"])
     what -- "ToolCall" --> known{"Is there a tool<br/>with that name?"}
     known -- "yes" --> run["Run the tool"]
     known -- "no" --> refuse["Result: no such tool (error)"]
@@ -65,7 +69,8 @@ sequenceDiagram
 | `FinalAnswer` | The model saying it is done |
 | `Tool` | A name, description and input schema the model sees, and the function the loop runs. Built by the tool system (component 3) |
 | `ToolInputError` | Raised by a tool to refuse the model's input; the loop sends the reason back as an error result |
-| `HarnessNote` | A message from the harness itself, such as the last-turn warning from the budget |
+| `HarnessNote` | A message from the harness itself, such as the last-turn warning from the budget, or the problems an answer check found |
+| `check` | Optional: plain code that compares a final answer's findings with trusted records before the run ends; one correction turn, then `check_failed` (see [`self-verification.md`](self-verification.md), decision 0036) |
 | `Model` | Anything with `next_action(system, conversation, tools, seconds_left)` that returns a `ToolCall` or `FinalAnswer`, and a `calls` list of what each call used |
 | `RunResult` | How the run ended (`completed` or `stopped`, with a stop reason and handoff), the answer and any structured findings given with it (scored by evals, see `../evals.md`), the number of turns, the tokens, dollars and seconds used, the full conversation, the system prompt used, the knowledge retrieved and the context manager's per-turn reports |
 

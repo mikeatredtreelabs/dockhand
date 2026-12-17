@@ -35,4 +35,6 @@ Each component gets its own doc here when it is built.
 | 9 | State and persistence | 4 | [`09-state-and-persistence.md`](09-state-and-persistence.md) (built) |
 | 10 | Sub-agents | 4 | [`10-sub-agents.md`](10-sub-agents.md) (built) |
 
+Beyond the ten: [`self-verification.md`](self-verification.md), plain code checking an agent's answer against trusted records before the run ends (decision 0036, Phase 6).
+
 Where the rest of the platform plugs in: governance at the hooks (7), observability and the audit trail at the event stream (8), and multi-agent orchestration at sub-agents (10). Evals run the harness against test cases and score the results (see [`../evals.md`](../evals.md)).

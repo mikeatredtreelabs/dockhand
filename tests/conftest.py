@@ -237,3 +237,20 @@ def auth_conn(accounts):
     """The login desk's connection (dockhand_auth) to the test database."""
     with psycopg.connect(TEST_AUTH_DATABASE_URL, autocommit=True) as conn:
         yield conn
+
+
+@pytest.fixture(autouse=True)
+def answer_checks_off(request, monkeypatch):
+    """Switch off the agents' answer checks (self-verification, agents/checks.py) unless a
+    test is marked `answer_checks`.
+
+    Most tests script a placeholder final answer, such as {"action": "adjust"}, because they
+    test something else: permissions, approvals, routing, the ledger. A real check rejects
+    such an answer and asks for a correction the script doesn't have. Tests of the checks
+    themselves, and anything that should run with them, carry the marker.
+    """
+    if request.node.get_closest_marker("answer_checks"):
+        return
+    from dockhand.agents.common import AgentDefinition
+
+    monkeypatch.setattr(AgentDefinition, "answer_check", lambda self, record: None)
