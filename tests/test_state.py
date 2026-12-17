@@ -128,8 +128,9 @@ def test_after_a_crash_a_run_gets_what_was_left_of_its_limits():
 
     left = state.remaining_limits()
 
-    assert (left.max_turns, left.max_tokens, left.max_seconds) == (3, 35_000, 90)
-    assert left.max_cost_usd == pytest.approx(0.05)
+    # The defaults (5 turns, 90,000 tokens, $0.30, 120 s) minus what was used
+    assert (left.max_turns, left.max_tokens, left.max_seconds) == (3, 65_000, 90)
+    assert left.max_cost_usd == pytest.approx(0.15)
 
 
 # --- The loop saves its state ------------------------------------------------------------------

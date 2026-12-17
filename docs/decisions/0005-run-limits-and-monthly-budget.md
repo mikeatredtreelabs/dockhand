@@ -22,7 +22,7 @@ Development runs on the Claude subscription (decision 0003), so the only cost fi
 
 ## Decision
 
-Per run: **5 turns, 60,000 tokens, $0.20, 120 seconds**; wind-down at 80%. Monthly budget for the demo 3PL: **$5.00**. Set by Mike on 2026-12-08 ("10 turns at .50 is too high for me especially for a demo"; "make the limits even lower"); the token limit was set after measuring a real run.
+Per run: **5 turns, 60,000 tokens, $0.20, 120 seconds**; wind-down at 80%. (Raised on 2026-12-16 to 90,000 tokens and $0.30, decision 0032: a damage run that files a claim needs about 17,000 tokens a turn and wound down before the claim.) Monthly budget for the demo 3PL: **$5.00**. Set by Mike on 2026-12-08 ("10 turns at .50 is too high for me especially for a demo"; "make the limits even lower"); the token limit was set after measuring a real run.
 
 They are just above a normal run: a limit of 4 turns would cut every normal run off on its answer turn (the last allowed turn has no tools), and a dollar limit of $0.15 would start the wind-down at $0.12, about what a normal run costs.
 

@@ -25,7 +25,7 @@ from psycopg.types.json import Jsonb
 
 from dockhand.evals.scenarios import BRANDS, PRODUCTS, Scenario
 from dockhand.evals.scoring import Check
-from dockhand.evals.setup import START_TIME
+from dockhand.evals.setup import START_TIME, set_warehouse_clock
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import reset_warehouse
 from dockhand.warehouse.simulator import freight_carrier_for, parcel_for
@@ -77,6 +77,8 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
     product = PRODUCTS[sku]
     if reset:
         reset_warehouse(conn, START_TIME)
+        # An hour after the damage was found: the "now" the agent is told
+        set_warehouse_clock(conn, FOUND_AT + timedelta(hours=1))
     with conn.transaction():
         if situation["source"] == "receiving":
             refs, taken_by = _truck(conn, scenario, sku, damaged), "dock"

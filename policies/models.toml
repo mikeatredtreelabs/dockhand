@@ -115,8 +115,8 @@ reason = "Chooses between reserve stock, an incoming truck and a hold. Evals on 
 [routes.damage]
 tier = "standard"
 escalate = true
-step_up_above_limit = true
-reason = "Decides carrier claims, which cost real money. Evals on fast (2026-12-11): 4 of 7; it filed a claim under the $50 minimum and missed two it should have filed. Stays on standard."
+step_up_above_limit = false
+reason = "Decides carrier claims, which cost real money. Evals on fast (2026-12-11): 4 of 7; it filed a claim under the $50 minimum and missed two it should have filed. Stays on standard. No step up for damage over the approval limit (decision 0032): on Opus a run reached the $0.20 run limit before acting (2026-12-16), and every large record and every claim already waits for a person."
 
 [routes.billing]
 tier = "standard"

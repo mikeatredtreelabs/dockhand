@@ -34,7 +34,7 @@ The knowledge base never starts anything. It is two database tables. The context
 
 ### One run, step by step
 
-1. The loop starts a run with the task, for example "Investigate exception EXC-000001...".
+1. The loop starts a run with the task, for example "Investigate exception EXC-000001...". The shared runner has already added the warehouse's date and time to its end, read from the warehouse's clock, so the model never judges a deadline by its own idea of today (`agents/clock.py`, decision 0032). The knowledge search uses the task without that sentence.
 2. Before the first model call, the loop calls `context.system_prompt(instructions, task)`. The context manager calls its `retrieve` function with the task text, gets back the most relevant snippets, and builds the system prompt: the instructions, then a `## Knowledge for this run` section with each snippet fenced in `<knowledge source="...">` tags.
 3. Every turn, the loop calls `context.conversation_for_model(...)`. It gets back a *copy* of the conversation that fits the budget, and sends that to the model.
 4. The loop keeps its own conversation complete. That is the run's record; the audit trail (Phase 3) and saved runs (Phase 4) are built from it.

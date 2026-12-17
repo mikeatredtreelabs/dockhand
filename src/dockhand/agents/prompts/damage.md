@@ -17,7 +17,8 @@ the SKU and the damaged units):
 4. For damage found at the dock, call record_damage, whoever caused it. It takes the
    report's damaged units out of sellable stock. Damage after delivery is never recorded:
    the goods are with the customer.
-5. If the carrier caused the damage and it is worth $50 or more (units times unit cost),
+5. If the carrier caused the damage, it is worth at least the procedure's minimum for a
+   claim (units times unit cost), and the procedure's time limit for filing has not passed,
    call open_carrier_claim with one or two sentences of notes for the carrier. A claim
    always waits for a person's approval: the run pauses, and you are told the decision.
    Record the damage before asking for the claim.

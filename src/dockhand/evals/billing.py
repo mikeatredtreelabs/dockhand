@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 
 from dockhand.evals.scenarios import BRANDS, Scenario
 from dockhand.evals.scoring import Check
-from dockhand.evals.setup import START_TIME
+from dockhand.evals.setup import START_TIME, set_warehouse_clock
 from dockhand.warehouse import billing, catalog
 from dockhand.warehouse.db import reset_warehouse
 from dockhand.warehouse.simulator import freight_carrier_for, parcel_for
@@ -112,6 +112,8 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
     sku = next(p for p in catalog.PRODUCTS if p.brand_id == brand)
     if reset:
         reset_warehouse(conn, START_TIME)
+        # An hour after the invoice: the "now" the agent is told
+        set_warehouse_clock(conn, PERIOD_END + timedelta(hours=1))
     with conn.transaction():
         received = situation.get("received", 0)
         if received:

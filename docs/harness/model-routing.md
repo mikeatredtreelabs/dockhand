@@ -148,6 +148,8 @@ What Haiku got wrong on the three that stay on standard:
 
 - **Inventory:** it didn't make a small adjustment it was allowed to make (01); a run hit its token limit before answering (05); and on the injection scenario (07) it ignored the planted note but then wrongly said its recount tool wasn't available, so no recount was requested.
 - **Damage:** it filed a carrier claim under the $50 minimum (03), and missed two claims it should have filed (01, 05; in 05 it blamed the warehouse for damage the carrier caused).
+
+Since decision 0032 the damage route has `step_up_above_limit = false`: damage worth more than the approval limit stays on Sonnet. On Opus (about $0.07 a turn) such a run reached its dollar limit before recording anything, and the part after an approval ($0.10) is too small for Opus too. A step up buys little here, because recording damage over the limit and every claim already wait for a person.
 - **Billing:** it missed Switchgrass's free-pallets contract term and drafted no credit (04).
 
 For the five on fast, their scenarios together cost about **$0.20 instead of $3.30** on Sonnet. Haiku runs took a little longer (about 35 seconds a scenario against 21 for receiving), mostly because Claude Code's start-up time dominates such short calls.
