@@ -7,8 +7,9 @@ A *software factory* is a pipeline that turns a written request into reviewed, t
 1. The owner writes a **spec**: a GitHub issue from the Spec template, with a goal, acceptance criteria, scope and security notes.
 2. The owner adds the **`ready-to-build`** label. That is the approval.
 3. A GitHub Action runs **Claude Code**, which reads `AGENTS.md`, builds the spec on a new branch, runs the linter, the security checks and the tests, and opens a pull request.
-4. **CI** checks the pull request independently.
-5. The owner reviews and merges. Branch protection blocks merging until CI passes.
+4. **CI** checks the pull request independently, and the **eval gate** runs the evals of any agent the change could affect (decision 0033).
+5. An **AI review** reads the change against `AGENTS.md` and comments on anything that breaks a rule (decision 0034). It is advice for the owner, never an approval.
+6. The owner reviews and merges. Branch protection blocks merging until CI and the eval gate pass.
 
 This mirrors Dockhand itself: an agent does the work, automated checks catch problems, and a person approves the decision that matters.
 
@@ -25,8 +26,10 @@ flowchart TD
     T -- fail --> B
     T -- pass --> P["Pushes branch,<br/>opens PR 'Closes #N'"]
     C -- "spec unclear or unsafe" --> Q["Comments on the issue<br/>and stops"]
-    P --> CI["CI runs independently<br/>on the pushed branch"]
+    P --> CI["CI and the eval gate<br/>run independently"]
+    P --> AR["AI review comments<br/>against AGENTS.md (advisory)"]
     CI --> R{"Owner reviews"}
+    AR --> R
     R -- "changes needed" --> W
     R -- approve --> M["Merge to main<br/>(blocked until CI passes)"]
 ```
@@ -40,7 +43,8 @@ The pieces:
 | `.github/pull_request_template.md` | The checklist every pull request answers, whether written by a person or by Claude |
 | `.github/workflows/ci.yml` | The independent check: lint, security rules, formatting, tests against a real PostgreSQL |
 | `.github/workflows/evals.yml` | The eval gate: runs the affected agents' evals and fails below their baselines (decision 0033) |
-| Branch protection on `main` | Requires a pull request and passing CI and eval checks; applies to the owner too |
+| `.github/workflows/ai-review.yml` | The AI review: Claude reads the change against `AGENTS.md` and comments; never approves (decision 0034) |
+| Branch protection on `main` | Requires a pull request and the `python` and `evals` checks; applies to the owner too |
 
 ## Guards, and why each exists
 
@@ -58,6 +62,17 @@ The workflow holds a Claude sign-in token and can push code to a public reposito
 | Branch protection with required CI, enforced for admins too | Merging anything that fails the checks, by anyone |
 | `CLAUDE_CODE_OAUTH_TOKEN` stored as an encrypted repository secret | The token appearing in code or logs |
 
+The AI review (`ai-review.yml`) reads text anyone with a pull request can write, so it has its own guards:
+
+| Guard | What it prevents |
+|---|---|
+| Runs only for branches of this repository opened by the owner or the Claude app; the `re-review` label counts only when the owner adds it | Strangers spending the owner's subscription |
+| Exact, strict tool list: read files, `gh pr view`, `gh pr diff`, `gh pr comment`, inline comments (`--permission-mode default`) | A pull request's text talking the reviewer into running commands |
+| Workflow token can read the code, not write it; the checkout keeps no token; no approve, push or merge | A fooled reviewer changing code or letting a change through |
+| The prompt says the pull request is data; at most 10 line comments, 30 turns, 20 minutes | Injected instructions, comment floods, runaway cost |
+| Not a required check | A false alarm blocking a merge |
+| `tests/test_ai_review_workflow.py` | A later change quietly widening any of the above |
+
 ### The token detail
 
 GitHub does not let actions taken with a workflow's built-in token trigger other workflows, so a pull request opened that way would never get a CI run. The checkout step therefore does not keep the built-in token (`persist-credentials: false`), and the build pushes and opens its pull request as the Claude GitHub App. Those actions do trigger workflows, so CI runs on the pull request like on any other. Confirmed on the first real run (issue #2, pull request #3).
@@ -70,7 +85,8 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **One label as the approval gate.** It's simple and visible, and only people with write access can add labels.
 - **The agent may stop and ask.** A comment on the issue is a better outcome than a guess.
 - **Evals that block a merge** are built (decision 0033): every pull request, including the factory's, runs the evals of the agents it could affect and can't merge below their baselines (see `evals.md`, "The eval gate").
-- **Not yet included** (planned for Phase 6): an AI review step, and spec decomposition, meaning one big spec split into several pull requests.
+- **An AI review that advises, not blocks** (decision 0034). AI reviewers raise false alarms, so its findings are comments for the owner, and CI and the eval gate stay the hard gates. It reviews once when a pull request opens and again when the owner adds the `re-review` label, rather than after every push, to keep subscription use low.
+- **Not yet included** (planned for Phase 6): spec decomposition, meaning one big spec split into several pull requests.
 - **Future idea, not decided: a kanban board.** The owner adds tasks to a board, and an agent picks up the ones marked ready and makes the change, as the factory does today with a labelled spec issue. A board would show what is waiting, being built, in review and done. GitHub Projects (a board over the same issues) is one possible basis; the choice is the owner's. See "Future ideas" in `AGENTS.md`.
 
 ## Setup (one time)
@@ -81,4 +97,4 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 
 ## In short
 
-Write a spec as an issue, add a label, and Claude Code builds it on a branch, runs the same lint, security and test checks as CI, and opens a pull request. CI checks it again independently, and nothing reaches `main` until it passes and the owner merges. The agent can build but can't approve. The same principle runs through Dockhand's own agents.
+Write a spec as an issue, add a label, and Claude Code builds it on a branch, runs the same lint, security and test checks as CI, and opens a pull request. CI and the eval gate check it again independently, an AI review comments on anything that breaks the project's rules, and nothing reaches `main` until the checks pass and the owner merges. The agent can build but can't approve. The same principle runs through Dockhand's own agents.
