@@ -4,7 +4,7 @@
 # decision the owner makes in the pull request, with the reason in the comment beside it.
 
 [receiving]
-passed = 8  # of 8, 2026-12-08
+passed = 10  # of 10, 2026-12-17 (two memory scenarios added, decision 0037)
 
 [inventory]
 passed = 7  # of 7, 2026-12-08

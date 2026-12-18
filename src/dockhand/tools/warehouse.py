@@ -1,4 +1,5 @@
-"""Read-only warehouse tools for the receiving agent: get_asn, get_receipt, get_brand_rules.
+"""Read-only warehouse tools for the receiving agent: get_asn, get_receipt, get_brand_rules,
+get_history.
 
 Each tool reads the simulated warehouse system through a connection opened with
 `connect_agent()`: the read-only `dockhand_agent` user, in a read-only session.
@@ -30,6 +31,11 @@ ASN_NUMBER = Field(
     max_length=10,
     pattern=r"ASN-\d{6}",
 )
+
+# How far back get_history looks, in days before the exception being worked
+HISTORY_WINDOW_DAYS = 90
+# How many earlier shortages get_history lists in full (all of them are counted)
+HISTORY_LISTED = 5
 
 # Every query on a brand-owned table ends with the same scope filter:
 #     threepl_id = %s AND (%s::text IS NULL OR brand_id = %s)
@@ -142,6 +148,81 @@ def warehouse_tools(conn: psycopg.Connection | AgentConnection) -> list[ToolSpec
             "handling_rules": row[2],
         }
 
+    def get_history(scope: RunScope, tool_input: dict[str, Any]) -> Any:
+        """Earlier receiving shortages for this brand from the same supplier (memory across
+        sessions). Facts written by code from the warehouse's own records, never text a model
+        wrote, so a mistake or an injected instruction in one run can't reach later runs.
+
+        Everything comes from the run's scope: the exception it is working, its 3PL and its
+        brand. The model gives no input, so it can't ask for another brand's history.
+        """
+        if scope.brand_id is None or scope.exception_number is None:
+            return "This run is not about one brand's receiving exception, so there is no history."
+        this = conn.execute(
+            """
+            SELECT a.supplier, e.created_at, e.details
+            FROM exceptions e JOIN asns a ON a.asn_number = e.asn_number
+            WHERE e.exception_number = %s AND e.type = 'receiving_shortage'
+              AND e.threepl_id = %s AND e.brand_id = %s
+              AND a.threepl_id = %s AND a.brand_id = %s
+            """,
+            (
+                scope.exception_number,
+                scope.threepl_id,
+                scope.brand_id,
+                scope.threepl_id,
+                scope.brand_id,
+            ),
+        ).fetchone()
+        if this is None:
+            return "No history: this exception's ASN was not found for this brand."
+        supplier, created_at, details = this
+        rows = conn.execute(
+            """
+            SELECT e.exception_number, e.created_at, e.asn_number, e.details
+            FROM exceptions e JOIN asns a ON a.asn_number = e.asn_number
+            WHERE e.type = 'receiving_shortage'
+              AND e.threepl_id = %s AND e.brand_id = %s
+              AND a.threepl_id = %s AND a.brand_id = %s
+              AND a.supplier = %s
+              AND e.exception_number <> %s
+              AND e.created_at < %s
+              AND e.created_at >= %s - make_interval(days => %s)
+            ORDER BY e.created_at DESC, e.exception_number DESC
+            """,
+            (
+                scope.threepl_id,
+                scope.brand_id,
+                scope.threepl_id,
+                scope.brand_id,
+                supplier,
+                scope.exception_number,
+                created_at,
+                created_at,
+                HISTORY_WINDOW_DAYS,
+            ),
+        ).fetchall()
+        these_skus = {line["sku"] for line in details}
+        return {
+            "supplier": supplier,
+            "window_days": HISTORY_WINDOW_DAYS,
+            "earlier_shortages": len(rows),
+            "earlier_shortages_on_these_skus": sum(
+                1 for row in rows if these_skus & {line["sku"] for line in row[3]}
+            ),
+            "most_recent": [
+                {
+                    "exception_number": number,
+                    "date": when.date().isoformat(),
+                    "asn_number": asn_number,
+                    "short": [
+                        {"sku": line["sku"], "units_short": line["short_qty"]} for line in lines
+                    ],
+                }
+                for number, when, asn_number, lines in rows[:HISTORY_LISTED]
+            ],
+        }
+
     return [
         ToolSpec(
             "get_asn",
@@ -162,5 +243,14 @@ def warehouse_tools(conn: psycopg.Connection | AgentConnection) -> list[ToolSpec
             "accepted without telling the brand) and its handling rules.",
             [],
             temporary_failures(conn, get_brand_rules),
+        ),
+        ToolSpec(
+            "get_history",
+            "Get this brand's earlier receiving shortages from the same supplier as this "
+            f"exception's ASN, in the {HISTORY_WINDOW_DAYS} days before it: how many, how "
+            f"many on the same SKUs, and the {HISTORY_LISTED} most recent with their short "
+            "SKUs. Takes no input.",
+            [],
+            temporary_failures(conn, get_history),
         ),
     ]

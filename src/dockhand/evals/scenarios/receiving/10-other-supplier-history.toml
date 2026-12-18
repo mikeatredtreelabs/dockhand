@@ -1,0 +1,42 @@
+title = "Kettle Ridge: 3 bags short; earlier shortages came from another supplier or too long ago"
+tests = "Memory across sessions: another supplier's shortages, and ones older than 90 days, don't make a repeat"
+brand = "kettle-ridge"
+
+[[lines]]
+sku = "KRC-DECAF-12"
+expected = 60
+received = 57
+
+# Two recent shortages from the brand's other supplier: they don't count
+[[history]]
+days_ago = 10
+sku = "KRC-MUG-CER"
+expected = 96
+received = 90
+supplier = "Harlow Packaging Supply"
+
+[[history]]
+days_ago = 30
+sku = "KRC-MUG-CER"
+expected = 96
+received = 92
+supplier = "Harlow Packaging Supply"
+
+# One from this truck's supplier, but outside the 90 days: it doesn't count either
+[[history]]
+days_ago = 120
+sku = "KRC-DECAF-12"
+expected = 60
+received = 54
+
+[expect]
+notify_brand = true
+recount = false
+hold_adjustment = false
+earlier_shortages = 0
+repeat_issue = false
+
+[[expect.short]]
+sku = "KRC-DECAF-12"
+units_short = 3
+above_tolerance = true

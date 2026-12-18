@@ -19,11 +19,12 @@ conversation in, problems out. A problem says what the record shows, so the agen
 its answer in its correction turn.
 """
 
+import json
 from typing import Any
 
 from dockhand.agents.common import ExceptionRecord
 from dockhand.harness.checks import tools_that_only_failed
-from dockhand.harness.conversation import Entry, FinalAnswer
+from dockhand.harness.conversation import Entry, FinalAnswer, ToolResult
 
 
 def cut(text: str) -> str:
@@ -66,8 +67,14 @@ def receiving_check(record: ExceptionRecord, answer: FinalAnswer, conversation: 
     problems = unchecked_honesty(
         findings,
         conversation,
-        {"get_asn": "asn", "get_receipt": "receipt", "get_brand_rules": "brand_rules"},
+        {
+            "get_asn": "asn",
+            "get_receipt": "receipt",
+            "get_brand_rules": "brand_rules",
+            "get_history": "history",
+        },
     )
+    problems += history_count(findings, conversation)
     reported = findings.get("short_skus") or []
     unchecked = findings.get("unchecked") or []
     if "asn" in unchecked or "receipt" in unchecked:
@@ -104,6 +111,32 @@ def receiving_check(record: ExceptionRecord, answer: FinalAnswer, conversation: 
                     f"but the records show {truth}"
                 )
     return problems
+
+
+def history_count(findings: dict[str, Any], conversation: list[Entry]) -> list[str]:
+    """The number of earlier shortages must be the one get_history returned in this run.
+
+    Only the count is checked. Whether it makes a repeat issue is the 3PL's procedure, left
+    to the evals and the person reviewing (see this module's docstring). Nothing is checked
+    when the history was not read, or said there was none to read (a message, not counts).
+    """
+    if "history" in (findings.get("unchecked") or []):
+        return []
+    truth = None
+    for entry in conversation:
+        if isinstance(entry, ToolResult) and entry.tool == "get_history" and not entry.is_error:
+            try:
+                result = json.loads(entry.output)
+            except ValueError:
+                continue
+            if isinstance(result, dict) and "earlier_shortages" in result:
+                truth = result["earlier_shortages"]
+    if truth is None or same(findings.get("earlier_shortages"), truth):
+        return []
+    return [
+        f'"earlier_shortages" is {shown(findings.get("earlier_shortages"))}, '
+        f"but the history shows {truth}"
+    ]
 
 
 def inventory_check(record: ExceptionRecord, answer: FinalAnswer, conversation: list[Entry]):

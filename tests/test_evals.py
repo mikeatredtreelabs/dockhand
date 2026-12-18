@@ -68,7 +68,7 @@ def completed(findings) -> RunResult:
 
 
 def test_every_agent_has_its_scenarios():
-    assert len(SCENARIOS) == 8
+    assert len(SCENARIOS) == 10
     assert len(INVENTORY_SCENARIOS) == 7
     assert len(FULFILLMENT_SCENARIOS) == 7
 

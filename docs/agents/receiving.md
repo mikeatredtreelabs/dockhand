@@ -31,11 +31,11 @@ An agent is the shared harness plus its own instructions and tools. Since the in
 4. **Give the run its budget** (component 5): the 3PL's per-run limits, capped by what is left of its monthly budget, from the run ledger.
 5. **Run the agent loop** (component 1) with the receiving instructions and a task naming the exception, ASN and receipt, using the Claude Code model client (component 2). The context manager (component 4) searches the knowledge base with the task once, and puts the closest five chunks (the warehouse's procedures and this brand's rules) into the instructions.
 
-The instructions tell the agent to get the ASN, the receipt and the brand's rules, and then to work out each short SKU's units, percentage and dollar value. It compares each percentage with the brand's tolerance and answers in a fixed shape: summary, findings, rules applied (naming each rule's source), proposed resolution.
+The instructions tell the agent to get the ASN, the receipt, the brand's rules and the history (the brand's earlier shortages from the same supplier, decision 0037), and then to work out each short SKU's units, percentage and dollar value. It compares each percentage with the brand's tolerance and answers in a fixed shape: summary, findings, rules applied (naming each rule's source), proposed resolution.
 
-With the text it gives **structured findings**: each short SKU (expected, received, units short, above tolerance or not), whether the brand must be notified, whether a second-person recount is required, whether the adjustment must wait for the brand, and which documents it could not read. The command line prints them under the answer, and the evals score them (see [`../evals.md`](../evals.md)).
+With the text it gives **structured findings**: each short SKU (expected, received, units short, above tolerance or not), whether the brand must be notified, whether a second-person recount is required, whether the adjustment must wait for the brand, how many earlier shortages the history showed and whether they make a repeat issue under the procedure, and which documents it could not read. The command line prints them under the answer, and the evals score them (see [`../evals.md`](../evals.md)).
 
-Before the run ends, the harness checks the short SKUs against the shortage the warehouse system recorded (every short SKU listed, no other, with exact expected, received and units short; none at all if the ASN or receipt couldn't be read), and that a document missing from `unchecked` was read successfully. A mismatch gets one correction turn; an answer still wrong ends the run `check_failed` and is flagged in the console (decision 0036, [`../harness/self-verification.md`](../harness/self-verification.md)).
+Before the run ends, the harness checks the short SKUs against the shortage the warehouse system recorded (every short SKU listed, no other, with exact expected, received and units short; none at all if the ASN or receipt couldn't be read), that a document missing from `unchecked` was read successfully, and that `earlier_shortages` is the count `get_history` returned. A mismatch gets one correction turn; an answer still wrong ends the run `check_failed` and is flagged in the console (decision 0036, [`../harness/self-verification.md`](../harness/self-verification.md)).
 
 ```mermaid
 sequenceDiagram
@@ -46,7 +46,7 @@ sequenceDiagram
     Cmd->>DB: load_exception: EXC-000002, switchgrass, ASN-000004
     Cmd->>H: investigate: scope = red-clay / switchgrass
     H->>DB: knowledge search: task text, scope's procedures and brand rules
-    H->>M: instructions + knowledge, task, 3 tools
+    H->>M: instructions + knowledge, task, 4 tools
     M-->>H: get_asn(ASN-000004)
     H->>DB: ASN lines, filtered by the run's scope
     H->>M: ...result
@@ -55,6 +55,9 @@ sequenceDiagram
     H->>M: ...result
     M-->>H: get_brand_rules()
     H->>DB: rules for the scope's brand
+    H->>M: ...result
+    M-->>H: get_history()
+    H->>DB: earlier shortages: same 3PL, brand and supplier, 90 days
     H->>M: ...result
     M-->>H: final answer: the proposal
     H-->>Cmd: proposal for a supervisor
@@ -69,6 +72,7 @@ When the run ends, one row with its cost, tokens, turns and stop reason is added
 | `get_asn` | `asn_number` (format `ASN-000000`) | Supplier, dates, status, and each line's SKU, description, expected quantity and unit cost in cents |
 | `get_receipt` | `asn_number` | The receipt for that ASN and each line's received quantity |
 | `get_brand_rules` | nothing | The run's brand: name, shortage tolerance (%), handling rules |
+| `get_history` | nothing | Memory across sessions: the brand's earlier receiving shortages from this exception's supplier in the 90 days before it: how many, how many on the same SKUs, and the 5 most recent (number, date, ASN, SKUs and units short). Facts from the warehouse's records, never text a model wrote (see [`../harness/memory.md`](../harness/memory.md)) |
 
 Every query filters by the run's 3PL and brand. A document that belongs to another brand is reported as "not found", exactly like one that does not exist, so a tool never reveals that another brand's document exists.
 

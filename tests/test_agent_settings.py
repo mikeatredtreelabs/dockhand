@@ -69,7 +69,7 @@ def test_an_admin_sees_the_3pls_settings_and_the_caps(admin_api):
     }
     assert found["approval_limit_cents"] == 20_000
     assert (Decimal(found["monthly_usd"]), Decimal(found["run_max_usd"])) == (5, Decimal("0.3"))
-    assert found["run_max_turns"] == 5
+    assert found["run_max_turns"] == 6
     assert (found["max_approval_limit_cents"], Decimal(found["max_monthly_usd"])) == (100_000, 25)
 
 
@@ -107,7 +107,7 @@ def test_every_change_is_logged_and_unchanged_values_are_not(admin_api):
     assert log == [
         ("escalate", "action", "on", "off"),
         ("auto_adjust_limit", "limit", "$200.00", "$0.00"),
-        ("run_max_turns", "budget", "5", "10"),
+        ("run_max_turns", "budget", "6", "10"),
     ]
 
 

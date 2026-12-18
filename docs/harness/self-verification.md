@@ -41,7 +41,7 @@ The checks live in `src/dockhand/agents/checks.py`. Each compares only facts cod
 
 | Agent | Compared with | Checked |
 |---|---|---|
-| Receiving | The exception record: each short SKU the warehouse system found when the delivery was received | Every recorded short SKU is listed and no other; `expected`, `received` and `units_short` match exactly. If the ASN or receipt couldn't be read, no SKUs may be listed (never estimate a count) |
+| Receiving | The exception record: each short SKU the warehouse system found when the delivery was received | Every recorded short SKU is listed and no other; `expected`, `received` and `units_short` match exactly. If the ASN or receipt couldn't be read, no SKUs may be listed (never estimate a count). `earlier_shortages` equals the count `get_history` returned in this run, unless the history is listed as unchecked (decision 0037); whether that count makes a repeat issue is the procedure's judgment and is left to the evals |
 | Inventory | The exception record: the cycle count's SKU, shelf, expected and counted | `sku`, `location`, `expected`, `counted`, and `difference` (counted minus expected) match exactly |
 | Both | This run's tool results | A document left out of `unchecked` was read successfully at least once |
 

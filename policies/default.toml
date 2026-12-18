@@ -33,6 +33,10 @@ reason = "Looks up what the warehouse counted when a truck arrived. Changes noth
 tier = "read"
 reason = "Looks up the run's own brand's rules. Changes nothing."
 
+[tools.get_history]
+tier = "read"
+reason = """Looks up the run's own brand's earlier shortages from the same supplier, as facts written by code from warehouse records. Changes nothing."""
+
 # --- Inventory agent ---------------------------------------------------------------------
 
 [tools.get_count_history]
