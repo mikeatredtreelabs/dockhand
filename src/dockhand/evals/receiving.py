@@ -10,6 +10,16 @@ A receiving scenario's situation is one ASN and what was counted against it:
     expected = 60
     received = 57
 
+It may also give the brand's earlier shortages, which get_history reads (memory across
+sessions). Each is a past truck with one short SKU, a resolved exception:
+
+    [[history]]
+    days_ago = 20                    # before this scenario's truck
+    sku = "KRC-DECAF-12"
+    expected = 60
+    received = 55
+    supplier = "..."                 # optional: defaults to this scenario's supplier
+
 Its answer key may also list the SKUs a correct answer must report as short:
 
     [[expect.short]]
@@ -18,7 +28,7 @@ Its answer key may also list the SKUs a correct answer must report as short:
     above_tolerance = true
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -43,6 +53,14 @@ def check(scenario: Scenario) -> None:
             raise ValueError(f"SKU {line['sku']!r} is not a {asn_brand} product")
         if line["expected"] <= 0 or line["received"] < 0:
             raise ValueError(f"SKU {line['sku']!r}: quantities must be positive")
+    for past in situation.get("history", []):
+        if {"days_ago", "sku", "expected", "received"} - set(past):
+            raise ValueError("each [[history]] needs days_ago, sku, expected and received")
+        product = PRODUCTS.get(past["sku"])
+        if product is None or product.brand_id != scenario.brand:
+            raise ValueError(f"history SKU {past['sku']!r} is not a {scenario.brand} product")
+        if not 0 < past["received"] < past["expected"] or past["days_ago"] <= 0:
+            raise ValueError(f"history SKU {past['sku']!r}: must be a shortage, in the past")
     for item in scenario.expect.get("short", []):
         if {"sku", "units_short", "above_tolerance"} - set(item):
             raise ValueError("each [[expect.short]] needs sku, units_short and above_tolerance")
@@ -60,7 +78,37 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
         reset_warehouse(conn, START_TIME)
         # An hour after the truck arrived: the "now" the agent is told
         set_warehouse_clock(conn, START_TIME + timedelta(hours=9))
-    created, arrived = START_TIME, START_TIME + timedelta(hours=8)
+    arrived = START_TIME + timedelta(hours=8)
+    for past in situation.get("history", []):
+        add_shortage(
+            conn,
+            scenario.brand,
+            past.get("supplier", supplier),
+            [past],
+            arrived - timedelta(days=past["days_ago"]),
+            status="resolved",
+        )
+    return add_shortage(
+        conn, scenario.brand, supplier, situation["lines"], arrived, asn_brand=asn_brand
+    )
+
+
+def add_shortage(
+    conn: psycopg.Connection,
+    brand: str,
+    supplier: str,
+    lines: list[dict],
+    arrived: datetime,
+    status: str = "open",
+    asn_brand: str | None = None,
+) -> str:
+    """Add one truck (ASN and receipt) and the exception raised for its short lines.
+
+    The ASN belongs to asn_brand (the exception's brand unless a scenario says otherwise).
+    Returns the exception number.
+    """
+    asn_brand = asn_brand or brand
+    created = arrived - timedelta(hours=8)
     with conn.transaction():
         asn_number = conn.execute(
             """
@@ -78,7 +126,7 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
             """,
             (catalog.THREEPL_ID, asn_brand, asn_number, arrived),
         ).fetchone()[0]
-        for line in situation["lines"]:
+        for line in lines:
             conn.execute(
                 "INSERT INTO asn_lines (asn_number, sku, expected_qty) VALUES (%s, %s, %s)",
                 (asn_number, line["sku"], line["expected"]),
@@ -100,19 +148,20 @@ def load(conn: psycopg.Connection, scenario: Scenario, reset: bool = True) -> st
                 "short_value_cents": (line["expected"] - line["received"])
                 * PRODUCTS[line["sku"]].unit_cost_cents,
             }
-            for line in situation["lines"]
+            for line in lines
             if line["received"] < line["expected"]
         ]
         return conn.execute(
             """
             INSERT INTO exceptions (threepl_id, brand_id, type, status, asn_number,
                                     receipt_number, details, created_at)
-            VALUES (%s, %s, 'receiving_shortage', 'open', %s, %s, %s, %s)
+            VALUES (%s, %s, 'receiving_shortage', %s, %s, %s, %s, %s)
             RETURNING exception_number
             """,
             (
                 catalog.THREEPL_ID,
-                scenario.brand,
+                brand,
+                status,
                 asn_number,
                 receipt_number,
                 Jsonb(details),

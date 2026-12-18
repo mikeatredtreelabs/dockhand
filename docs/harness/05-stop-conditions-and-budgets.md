@@ -22,7 +22,7 @@ It does four things:
 The limits are set by the business and enforced by the harness. Each 3PL's numbers live in Dockhand's `dockhand.ai_budgets` table. The harness only sees a `RunLimits` object and never decides the numbers itself. Demo values ([decision 0005](../decisions/0005-run-limits-and-monthly-budget.md)):
 
 | Limit | Demo value | A normal receiving run (measured) |
-|---|---|---|
+| Turns per run | 6 (5 until decision 0037) | 4 (5 with `get_history` since decision 0037) |
 | Turns per run | 5 | 4 |
 | Tokens per run | 90,000 (60,000 until decision 0032) | 37,616 |
 | Dollars per run (API-equivalent) | $0.30 ($0.20 until decision 0032) | $0.12 |

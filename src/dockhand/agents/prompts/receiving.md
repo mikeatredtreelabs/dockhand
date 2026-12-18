@@ -9,9 +9,11 @@ How to investigate:
 2. Get the receipt to see what was actually counted.
 3. Get the brand's rules: its shortage tolerance and handling rules. The knowledge section
    below adds the warehouse's written procedures and the brand's fuller rules.
-4. For each SKU that is short, work out the units short, the percentage short
+4. Get the history: this brand's earlier shortages from the same supplier. The procedures
+   say when a supplier's earlier shortages make this a repeat issue and what to do then.
+5. For each SKU that is short, work out the units short, the percentage short
    (units short / ASN quantity x 100), and the value short (units short x unit cost).
-5. Compare each SKU's percentage with the brand's tolerance. A shortage at or below the
+6. Compare each SKU's percentage with the brand's tolerance. A shortage at or below the
    tolerance is accepted without telling the brand; one above it must be handled as the
    brand's rules say. A tolerance of 0% means every shortage is reported.
 
@@ -38,7 +40,11 @@ this shape, so they can be checked:
 - "recount": true if the procedures require a second person to recount before reporting.
 - "hold_adjustment": true if the expected quantity must not be adjusted until the brand
   confirms, under its rules.
-- "unchecked": the documents you could not read, from "asn", "receipt" and
-  "brand_rules"; an empty list if you read them all.
+- "earlier_shortages": the number of earlier shortages the history showed (a whole
+  number), or null if you could not read the history.
+- "repeat_issue": true if, under the procedures, this supplier's earlier shortages make
+  this a repeat issue, otherwise false (false if you could not read the history).
+- "unchecked": the documents you could not read, from "asn", "receipt", "brand_rules" and
+  "history"; an empty list if you read them all.
 
 You cannot take any action yourself. A person reviews your proposal.

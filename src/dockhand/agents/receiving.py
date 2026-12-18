@@ -39,7 +39,8 @@ from dockhand.warehouse.db import AgentConnection
 # The job description Claude reads first, in its own prompt file (decision 0029)
 INSTRUCTIONS = load_prompt("receiving")
 
-TOOL_NAMES = ["get_asn", "get_receipt", "get_brand_rules"]
+# get_history is memory across sessions: earlier shortages from the same supplier
+TOOL_NAMES = ["get_asn", "get_receipt", "get_brand_rules", "get_history"]
 
 
 def describe_task(record: ExceptionRecord) -> str:

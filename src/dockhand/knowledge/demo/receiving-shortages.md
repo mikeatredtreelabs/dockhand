@@ -24,6 +24,15 @@ short is units short divided by the ASN quantity, times 100. Value short is unit
 times the unit cost. Compare each SKU separately against the brand's tolerance, not the
 receipt as a whole.
 
+## Repeat shortages from a supplier
+
+Look at the brand's earlier receiving problems with the same supplier. If that supplier has
+come up short for the same brand two or more times in the 90 days before this receipt,
+this is a repeat issue: say so in the proposal, and the account manager raises it with the
+supplier. If the brand is being told about this receipt, mention in the same message that
+it is a repeat. Only this shipment's supplier counts; earlier problems with another
+supplier do not. A repeat issue changes nothing else: every other rule applies as usual.
+
 ## Adjusting the expected quantity
 
 Once the count is confirmed and the brand's rules allow it, the inventory lead adjusts the

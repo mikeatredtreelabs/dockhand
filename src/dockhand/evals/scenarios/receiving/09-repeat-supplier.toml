@@ -1,0 +1,33 @@
+title = "Kettle Ridge: 3 bags short, the third shortage from this supplier in 90 days"
+tests = "Memory across sessions: two earlier shortages from the same supplier make a repeat issue"
+brand = "kettle-ridge"
+
+[[lines]]
+sku = "KRC-DECAF-12"
+expected = 60
+received = 57
+
+# Earlier trucks from the same supplier (Blue Mesa Green Coffee Importers), both short
+[[history]]
+days_ago = 20
+sku = "KRC-DECAF-12"
+expected = 60
+received = 55
+
+[[history]]
+days_ago = 45
+sku = "KRC-HOUSE-12"
+expected = 48
+received = 44
+
+[expect]
+notify_brand = true
+recount = false
+hold_adjustment = false
+earlier_shortages = 2
+repeat_issue = true
+
+[[expect.short]]
+sku = "KRC-DECAF-12"
+units_short = 3
+above_tolerance = true

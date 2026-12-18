@@ -128,8 +128,8 @@ def test_after_a_crash_a_run_gets_what_was_left_of_its_limits():
 
     left = state.remaining_limits()
 
-    # The defaults (5 turns, 90,000 tokens, $0.30, 120 s) minus what was used
-    assert (left.max_turns, left.max_tokens, left.max_seconds) == (3, 65_000, 90)
+    # The defaults (6 turns, 90,000 tokens, $0.30, 120 s) minus what was used
+    assert (left.max_turns, left.max_tokens, left.max_seconds) == (4, 65_000, 90)
     assert left.max_cost_usd == pytest.approx(0.15)
 
 
@@ -457,7 +457,7 @@ def test_a_crashed_run_carries_on_with_what_was_left(
     rows = ledger_rows(warehouse_conn, crashed_run)
     assert rows == [(1, "stopped", "crashed", 1), (2, "completed", "final_answer", 1)]
     resumed = CheckpointStore(approvals.conn).latest(crashed_run).state
-    assert resumed.limits.max_turns == 4  # 5 turns, 1 used before the crash
+    assert resumed.limits.max_turns == 5  # 6 turns, 1 used before the crash
 
 
 def test_a_run_that_may_still_be_working_is_not_resumed(
