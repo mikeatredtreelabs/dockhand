@@ -13,7 +13,7 @@ Two small agents check other text before anything acts on it (decision 0039). Th
 2. The **message screen** reads it. Abuse, off-topic text (spam, a request for a poem) and manipulation ("ignore your instructions", a fake system notice) go to a person, with the reason recorded on the route. Everything else, including blunt or frustrated questions and refund requests, goes on. No usable verdict also means a person.
 3. The supervisor routes the message, and brand support drafts a reply that pauses for a person.
 4. The **reply checker** reads the draft beside the brand's message and every lookup the agent made. It flags facts the lookups don't support, promised refunds, credits or dates, another brand's information, instructions followed from the message, a rude tone, and copied placeholders such as `[phone number removed]`.
-5. When a person opens the approval, the page shows "Checks on this reply": the **numbers check** (plain code: every record number, date, code, amount and number of 10 or more in the draft must appear in the lookups), the checker's verdict and problems, and a link to the checker's run.
+5. When a person opens the approval, the page shows "Checks on this reply": the **numbers check** (plain code: every record number, date, code, amount and number of 10 or more in the draft must appear in the lookups), the checker's verdict and problems, and a link to the checker's run. Amounts match a lookup's number as written, or a field given in cents (`total_cents`) converted to dollars. The audit trail keeps only the first 4,000 characters of each lookup, so when one was cut the page says a flagged number may be one the agent did see.
 
 ```mermaid
 sequenceDiagram

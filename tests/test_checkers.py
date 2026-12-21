@@ -58,6 +58,30 @@ def test_numbers_nobody_looked_up_are_named(draft, named):
     assert named in problem
 
 
+def test_only_cents_fields_are_read_as_dollars():
+    lookup = Lookup("get_invoice", {}, '{"quantity": 500, "amount_cents": 8500}')
+
+    assert unsupported_numbers("The storage charge was $85.00.", [lookup]) == []
+    # 500 is a quantity, not cents: $5 is not supported by it
+    (problem,) = unsupported_numbers("We'll refund $5.", [lookup])
+    assert "amount $5" in problem
+
+
+def test_a_cut_lookup_is_noted_beside_the_numbers_it_may_have_held():
+    from dockhand.api.console import TRUNCATED_NOTE, Evidence, _read_events
+
+    events = [
+        ("tool_requested", {"input": {"invoice_number": "INV-000044"}}),
+        ("tool_result", {"tool": "get_invoice", "ran": True, "output": "x", "truncated": True}),
+    ]
+    (evidence,), _ = _read_events(events, "APR-000001")
+
+    assert evidence == Evidence(
+        tool="get_invoice", input={"invoice_number": "INV-000044"}, output="x", truncated=True
+    )
+    assert "too long to keep in full" in TRUNCATED_NOTE
+
+
 def test_small_numbers_are_not_checked_and_repeats_are_named_once():
     assert unsupported_numbers("Within 2 business days, 3 at most.", []) == []
     assert len(unsupported_numbers("ORD-000999 and again ORD-000999", [])) == 1

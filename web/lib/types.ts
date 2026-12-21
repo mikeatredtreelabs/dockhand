@@ -74,7 +74,12 @@ export type ExceptionDetail = {
   findings: Record<string, unknown> | null;
 };
 
-export type Evidence = { tool: string; input: Record<string, unknown>; output: string };
+export type Evidence = {
+  tool: string;
+  input: Record<string, unknown>;
+  output: string;
+  truncated: boolean;
+};
 
 export type ApprovalDetail = {
   approval: ApprovalRow;

@@ -48,6 +48,7 @@ class Evidence(BaseModel):
     tool: str
     input: dict[str, Any]
     output: str
+    truncated: bool = False  # the event stream kept only the first 4,000 characters
 
 
 class ReplyReview(BaseModel):
@@ -121,6 +122,10 @@ def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) ->
         if row.tool == "send_reply":
             lookups = [Lookup(e.tool, e.input, e.output) for e in evidence]
             number_problems = unsupported_numbers(str(tool_input.get("text", "")), lookups)
+            if number_problems and any(e.truncated for e in evidence):
+                # Only the start of a long lookup is kept, so a number may be flagged
+                # although the agent saw it: say so rather than warn falsely
+                number_problems.append(TRUNCATED_NOTE)
             review = _review(conn, user.threepl_id, approval_number)
     return ApprovalDetail(
         approval=row,
@@ -135,6 +140,10 @@ def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) ->
 
 
 MAX_PROBLEMS = 10
+TRUNCATED_NOTE = (
+    "Some lookups were too long to keep in full, so a number above may be one the agent "
+    "did see. Check it against the records."
+)
 
 
 def _review(conn: psycopg.Connection, threepl: str, approval_number: str) -> ReplyReview | None:
@@ -179,7 +188,14 @@ def _read_events(events: list[tuple[str, dict]], approval_number: str):
             inputs.append(data.get("input") or {})
         elif not asked and kind == "tool_result" and data.get("ran"):
             tool_input = inputs[-1] if inputs else {}
-            evidence.append(Evidence(tool=data["tool"], input=tool_input, output=data["output"]))
+            evidence.append(
+                Evidence(
+                    tool=data["tool"],
+                    input=tool_input,
+                    output=data["output"],
+                    truncated=bool(data.get("truncated")),
+                )
+            )
         elif resumed and kind == "run_ended":
             answer_after = data.get("answer")
     return evidence, answer_after

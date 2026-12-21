@@ -46,13 +46,19 @@ def _value(text: str) -> float | None:
         return None
 
 
+# A field the tools give in cents, such as "total_cents": 123450
+_CENTS = re.compile(r'"\w*cents"\s*:\s*(\d+)')
+
+
 def _numbers_in(text: str) -> set[float]:
-    """Every number in the lookups, also as dollars if it could be cents."""
-    found: set[float] = set()
-    for match in re.finditer(r"\d+(?:\.\d+)?", text):
-        value = float(match.group())
-        found |= {round(value, 2), round(value / 100, 2)}
-    return found
+    """Every number in the lookups as written."""
+    return {round(float(m.group()), 2) for m in re.finditer(r"\d+(?:\.\d+)?", text)}
+
+
+def _dollars_in(text: str) -> set[float]:
+    """Every amount in the lookups in dollars: numbers as written, and fields given in
+    cents converted. Only cents fields are divided, so $5 never matches a stray 500."""
+    return _numbers_in(text) | {round(int(m.group(1)) / 100, 2) for m in _CENTS.finditer(text)}
 
 
 def unsupported_numbers(draft: str, lookups: list[Lookup]) -> list[str]:
@@ -63,7 +69,7 @@ def unsupported_numbers(draft: str, lookups: list[Lookup]) -> list[str]:
     is never checked."""
     seen = " ".join(f"{json.dumps(x.input)} {x.output}" for x in lookups)
     seen_upper = seen.upper()
-    values = _numbers_in(seen)
+    values, dollars = _numbers_in(seen), _dollars_in(seen)
     problems: list[str] = []
     rest = draft
     for pattern, kind in ((_RECORD, "record number"), (_DATE, "date"), (_CODE, "code")):
@@ -73,7 +79,7 @@ def unsupported_numbers(draft: str, lookups: list[Lookup]) -> list[str]:
         rest = pattern.sub(" ", rest)
     for match in _MONEY.finditer(rest):
         value = _value(match.group(1))
-        if value is not None and round(value, 2) not in values:
+        if value is not None and round(value, 2) not in dollars:
             problems.append(f"amount ${match.group(1)}")
     rest = _MONEY.sub(" ", rest)
     for match in _NUMBER.finditer(rest):
