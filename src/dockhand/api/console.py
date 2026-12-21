@@ -18,6 +18,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from dockhand import privacy
 from dockhand.accounts.roles import may_decide
 from dockhand.accounts.store import User
 from dockhand.api.auth import requires
@@ -54,6 +55,8 @@ class ApprovalDetail(BaseModel):
     rule: str
     evidence: list[Evidence]  # what the agent looked up before asking
     answer_after: str | None  # the agent's final answer once the run carried on
+    # Personal data in the held call's text, in plain words (privacy.py, decision 0038)
+    warnings: list[str] = []
 
 
 class DecisionIn(BaseModel):
@@ -106,7 +109,17 @@ def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) ->
         rule=rule,
         evidence=evidence,
         answer_after=answer_after,
+        warnings=_warnings(tool_input),
     )
+
+
+def _warnings(tool_input: dict[str, Any]) -> list[str]:
+    """What the approver should check in the text the agent wants to send or record."""
+    notes: list[str] = []
+    for value in tool_input.values():
+        if isinstance(value, str):
+            notes += [n for n in privacy.warnings(value) if n not in notes]
+    return notes
 
 
 def _read_events(events: list[tuple[str, dict]], approval_number: str):

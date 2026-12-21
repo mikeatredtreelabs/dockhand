@@ -16,6 +16,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StringConstraints
 
+from dockhand import privacy
 from dockhand.accounts.store import User
 from dockhand.api.auth import requires
 from dockhand.api.db import scoped_connection
@@ -195,6 +196,15 @@ def ask(body: Ask, user: BrandUser, settings: SettingsDep) -> Question:
     if len(text) > MAX_QUESTION_CHARS:
         raise HTTPException(
             status_code=422, detail=f"Keep a question under {MAX_QUESTION_CHARS} characters."
+        )
+    # Refused before anything is stored (decision 0038). Email addresses and phone numbers
+    # are allowed: they are masked before any agent reads the question.
+    sensitive = privacy.kinds(text) & privacy.SENSITIVE
+    if sensitive:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Your question contains {privacy.describe(sensitive)}. Please don't "
+            "send payment or identity numbers here: remove it and ask again.",
         )
     with scoped_connection(settings.portal_database_url, user, read_only=False) as desk:
         messages_store.lock_brand_questions(desk, threepl, brand)

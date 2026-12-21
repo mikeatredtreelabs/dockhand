@@ -82,6 +82,8 @@ export type ApprovalDetail = {
   rule: string;
   evidence: Evidence[];
   answer_after: string | null;
+  // Personal data found in the text, in plain words (src/dockhand/privacy.py)
+  warnings: string[];
 };
 
 // --- Step 2b: audit trail, dashboards, briefings (src/dockhand/api/insights.py) ---
