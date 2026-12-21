@@ -40,7 +40,7 @@ flowchart LR
 
 Plain patterns, no model, so the same text always gives the same answer:
 
-- **Card numbers:** 13 to 19 digits (spaces or dashes allowed) that pass the Luhn checksum all card numbers pass. Most other long numbers fail it.
+- **Card numbers:** 13 to 19 digits (spaces, dashes, dots or slashes allowed) that pass the Luhn checksum all card numbers pass. Most other long numbers fail it.
 - **Social Security numbers:** `123-45-6789` with dashes (never starting 000, 666 or 9), or 9 digits after "SSN" or "social security".
 - **Bank account numbers:** 6 to 17 digits after "bank account", "checking account", "savings account", "routing" or "ABA", and IBANs that pass their mod-97 check. A bare "account 884213" is left alone: it is usually a customer number.
 - **Email addresses** and **phone numbers** written with separators (`555-201-7788`, `(555) 201-7788`, `+1 555 201 7788`).

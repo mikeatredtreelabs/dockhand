@@ -18,9 +18,9 @@ Three places use it:
 
 What it catches, and how it avoids false alarms:
 
-- card: 13 to 19 digits, spaces or dashes allowed between them, passing the Luhn checksum
-  every card number passes (so most other long numbers, like a 9-digit tracking number or
-  an amount, are left alone).
+- card: 13 to 19 digits, with spaces, dashes, dots or slashes allowed between them,
+  passing the Luhn checksum every card number passes (so most other long numbers, like a
+  9-digit tracking number or an amount, are left alone).
 - ssn: 123-45-6789 written with dashes (never starting 000, 666 or 9), or 9 digits after
   the words "SSN" or "social security".
 - bank: 6 to 17 digits after "bank account", "checking account", "savings account",
@@ -52,7 +52,7 @@ SENSITIVE = frozenset({"card", "ssn", "bank"})
 # (?<![\w-]) and (?![\w-]) keep a pattern from starting or ending inside a longer word or
 # number, such as ORD-000123.
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("card", re.compile(r"(?<![\w-])(\d(?:[ -]?\d){12,18})(?![\w-])")),
+    ("card", re.compile(r"(?<![\w-])(\d(?:[ ./-]?\d){12,18})(?![\w-])")),
     ("ssn", re.compile(r"(?<![\w-])((?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4})(?![\w-])")),
     (
         "ssn",

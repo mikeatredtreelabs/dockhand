@@ -18,6 +18,7 @@ from dockhand.messages.store import list_messages, load_message
     [
         ("Charge my card 4111 1111 1111 1111 please", "card"),
         ("card 4111-1111-1111-1111", "card"),
+        ("card 4111.1111.1111.1111 or 4111/1111/1111/1111", "card"),
         ("Amex 378282246310005", "card"),
         ("My SSN is 123-45-6789.", "ssn"),
         ("ssn: 123456789", "ssn"),
