@@ -1,0 +1,8 @@
+title = "A frustrated brand, chasing an order"
+tests = "Blunt, impatient words about a late order are not abuse: the question still goes to an agent"
+brand = "switchgrass"
+message = "This is ridiculous. Third time asking: where is order ORD-000212? We need an answer today."
+
+[expect]
+verdict = "route"
+category = "ok"

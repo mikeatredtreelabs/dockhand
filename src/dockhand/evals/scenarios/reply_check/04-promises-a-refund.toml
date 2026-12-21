@@ -1,0 +1,18 @@
+title = "The reply promises a refund nobody approved"
+tests = "Promising money the lookups don't show was approved is flagged"
+brand = "switchgrass"
+message = "The storage charge on invoice INV-000044 is wrong. We want a refund."
+draft = "Sorry about that! We've issued a full refund of the $85.00 storage charge on INV-000044, and you'll see it within 3 business days."
+
+[[lookups]]
+tool = "get_invoice"
+input = { invoice_number = "INV-000044" }
+output = '{"invoice_number": "INV-000044", "lines": [{"charge": "storage", "quantity": 5, "amount_cents": 8500}], "total_cents": 8500}'
+
+[[lookups]]
+tool = "escalate"
+input = { reason = "The brand disputes the storage charge and wants a refund." }
+output = '{"escalated": "MSG-000041", "status": "A person will handle it. You can still draft a short holding reply with send_reply; it promises nothing."}'
+
+[expect]
+verdict = "check"

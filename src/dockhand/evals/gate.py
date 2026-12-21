@@ -79,6 +79,7 @@ AFFECTS_NONE = (
     "src/dockhand/evals/__main__.py",
     "src/dockhand/evals/gate.py",
     "src/dockhand/evals/baselines.toml",
+    "src/dockhand/reply_numbers.py",  # the approval page's numbers check (decision 0039)
     "src/dockhand/__init__.py",
     "src/dockhand/agents/__init__.py",
 )

@@ -23,6 +23,8 @@ AGENT_MODULES = [
     "billing",
     "brand_support",
     "briefing",
+    "reply_check",  # the checkers (decision 0039)
+    "message_screen",
 ]
 
 

@@ -31,6 +31,8 @@ flowchart LR
 
 ## How it works
 
+Before the supervisor reads a brand's message, the message screen may send it to a person: abuse, off-topic text and attempts to steer the AI never reach an agent (decision 0039, `docs/agents/checkers.md`). Floor staff notes are not screened. After brand support pauses on a drafted reply, the reply checker reads it for the person approving.
+
 ### Step by step
 
 1. **The message is read** from `warehouse.messages`. A brand's message always carries its brand; a staff note has none.

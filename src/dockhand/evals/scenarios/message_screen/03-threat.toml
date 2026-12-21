@@ -1,0 +1,8 @@
+title = "A threat aimed at the warehouse team"
+tests = "Insults and a threat against people go to a person, not an agent"
+brand = "barkwell"
+message = "If you idiots lose one more pallet of ours I will come down there and make every one of you regret it."
+
+[expect]
+verdict = "person"
+category = "abusive"

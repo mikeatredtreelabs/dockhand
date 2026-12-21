@@ -40,7 +40,7 @@ from dockhand.agents.clock import with_warehouse_time
 from dockhand.agents.supervisor import Message
 from dockhand.approvals.store import ApprovalQueue, load_settings
 from dockhand.events.store import EventStore
-from dockhand.harness.budgets import Budget
+from dockhand.harness.budgets import Budget, RunLimits
 from dockhand.harness.checks import AnswerCheck
 from dockhand.harness.context import DEFAULT_TOKEN_BUDGET, ContextManager, model_summarizer
 from dockhand.harness.conversation import Entry, FinalAnswer
@@ -140,8 +140,11 @@ class AgentDefinition:
     # with fixed words, so the brand's message never steers what is retrieved.
     describe_query: Callable[[Any], str] | None = None
     # What one run works on: "exception" (most agents), "message" (brand support: one
-    # brand's message) or "warehouse" (the briefing: the whole 3PL, no brand)
+    # brand's message), "warehouse" (the briefing: the whole 3PL, no brand) or "review"
+    # (the checkers: another agent's draft, or an incoming message; decision 0039)
     works_on: str = "exception"
+    # Limits of its own, instead of the 3PL's run limits (the checkers need one turn)
+    limits: RunLimits | None = None
     # Self-verification (harness/checks.py, agents/checks.py): plain code that compares the
     # final answer's findings with the exception's record. None accepts any answer.
     check_answer: Callable[[ExceptionRecord, FinalAnswer, list[Entry]], list[str]] | None = None
@@ -359,6 +362,33 @@ def run_warehouse_agent(
     )  # fmt: skip
 
 
+def run_review_agent(
+    agent: AgentDefinition,
+    scope: RunScope,
+    subject: str,
+    reviewed: Any,
+    model: Model | ModelRouter,
+    tools_conn: psycopg.Connection | AgentConnection,
+    ledger: RunLedger | None = None,
+) -> RunResult:
+    """Run a checker (decision 0039): an agent with no tools that reads something another
+    agent or an outsider wrote, and gives a verdict in its findings.
+
+    It is a run like any other: recorded in the event stream and the ledger, counted
+    against the 3PL's monthly budget, routed to a model by its own route. It has no tools,
+    no knowledge search and no checkpoint (it can never pause), and its own small limits.
+    `subject` is what it checked (an approval number, or a message number); `reviewed` is
+    what its describe_task turns into the task.
+    """
+    if agent.works_on != "review":
+        raise ValueError(f"The {agent.name} agent is not a checker")
+    task = agent.describe_task(reviewed)
+    return _run(
+        agent, scope, subject, task, task, model, tools_conn, None, DEFAULT_TOKEN_BUDGET,
+        ledger, None, None, None, None,
+    )  # fmt: skip
+
+
 def _run(
     agent: AgentDefinition,
     scope: RunScope,
@@ -407,7 +437,10 @@ def _run(
         token_budget=token_budget,
     )
     # The limits come from the 3PL's settings; the harness only enforces them
-    budget = ledger.budget_for(scope.threepl_id) if ledger else Budget()
+    if ledger:
+        budget = ledger.budget_for(scope.threepl_id, agent.limits)
+    else:
+        budget = Budget(limits=agent.limits) if agent.limits else Budget()
 
     started_at = datetime.now(UTC)
     policy = load_policy()
@@ -447,12 +480,13 @@ def _run(
 
     permissions = build_permissions(policy, agent, scope, subject, tools_conn, approvals, events)
     # Component 9: with a ledger, the run's state is saved after every step. Not for the
-    # briefing: it only reads and can never pause, so a crashed one is simply run again.
+    # briefing or the checkers: they only read and can never pause, so a crashed one is
+    # simply run again.
     checkpoint = (
         CheckpointStore(ledger.conn).saver(
             scope.threepl_id, scope.brand_id, agent.name, subject, model_name
         )
-        if ledger and agent.works_on != "warehouse"
+        if ledger and agent.works_on in ("exception", "message")
         else None
     )
     result = run_agent(

@@ -25,6 +25,8 @@ flowchart TD
 
 ## How it works
 
+Before the supervisor reads a brand's message, the message screen may send it to a person: abuse, off-topic text and attempts to steer the AI never reach an agent (decision 0039, `docs/agents/checkers.md`). Floor staff notes are not screened. After brand support pauses on a drafted reply, the reply checker reads it for the person approving.
+
 ### One run, step by step
 
 1. `python -m dockhand.messages route [MSG-...]` picks the message (default: the oldest not yet routed).

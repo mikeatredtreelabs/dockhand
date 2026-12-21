@@ -237,10 +237,14 @@ def route_portal_questions(
     actor_conn: Conn,
     approvals: ApprovalQueue,
     report: Callable[[QuestionRouted], None] = lambda done: None,
+    checker: Callable[[], Model | ModelRouter] | None = None,
 ) -> list[QuestionRouted]:
     """Route each new portal question through the supervisor, exactly like a brand's email
     (messages/route.py): it hands the question to brand support, whose reply pauses for a
     person's approval, or to a specialist, or to a person.
+
+    checker: makes a model client for the input screen and the reply checker (decision
+    0039); the worker passes its model router. None runs neither (tests).
 
     If routing fails with an error, the question goes to a person, so a broken question is
     never retried (and charged for) every few seconds.
@@ -257,6 +261,7 @@ def route_portal_questions(
                 knowledge=knowledge,
                 actor_conn=actor_conn,
                 approvals=approvals,
+                checker=checker,  # the input screen and the reply checker (0039)
             )
             result = QuestionRouted(message_number, routed.route.outcome, routed.route.agent)
         except Exception as error:  # a bug or a lost connection, not the model's choice

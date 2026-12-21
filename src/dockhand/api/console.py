@@ -27,6 +27,7 @@ from dockhand.api.settings import Settings, get_settings
 from dockhand.approvals import store as approvals_store
 from dockhand.approvals.store import ApprovalError, still_allowed
 from dockhand.harness.permissions import load_policy
+from dockhand.reply_numbers import Lookup, unsupported_numbers
 from dockhand.runs import store as runs_store
 from dockhand.services import exceptions as exceptions_service
 from dockhand.services.exceptions import (
@@ -47,6 +48,15 @@ class Evidence(BaseModel):
     tool: str
     input: dict[str, Any]
     output: str
+    truncated: bool = False  # the event stream kept only the first 4,000 characters
+
+
+class ReplyReview(BaseModel):
+    """The reply checker's verdict on a drafted reply (decision 0039). It only advises."""
+
+    verdict: Literal["ok", "check", "no_verdict"]  # no_verdict: the checker couldn't finish
+    problems: list[str]
+    run_id: str
 
 
 class ApprovalDetail(BaseModel):
@@ -57,6 +67,10 @@ class ApprovalDetail(BaseModel):
     answer_after: str | None  # the agent's final answer once the run carried on
     # Personal data in the held call's text, in plain words (privacy.py, decision 0038)
     warnings: list[str] = []
+    # For a drafted reply (decision 0039): numbers not in anything the agent looked up
+    # (code), and the reply checker's verdict (a second model), or None if it didn't run
+    number_problems: list[str] = []
+    review: ReplyReview | None = None
 
 
 class DecisionIn(BaseModel):
@@ -103,6 +117,16 @@ def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) ->
         if row.run_id:
             events = runs_store.events_in_order(conn, row.run_id)
             evidence, answer_after = _read_events(events, approval_number)
+        number_problems: list[str] = []
+        review = None
+        if row.tool == "send_reply":
+            lookups = [Lookup(e.tool, e.input, e.output) for e in evidence]
+            number_problems = unsupported_numbers(str(tool_input.get("text", "")), lookups)
+            if number_problems and any(e.truncated for e in evidence):
+                # Only the start of a long lookup is kept, so a number may be flagged
+                # although the agent saw it: say so rather than warn falsely
+                number_problems.append(TRUNCATED_NOTE)
+            review = _review(conn, user.threepl_id, approval_number)
     return ApprovalDetail(
         approval=row,
         tool_input=tool_input,
@@ -110,7 +134,33 @@ def approval_detail(approval_number: str, user: Staff, settings: SettingsDep) ->
         evidence=evidence,
         answer_after=answer_after,
         warnings=_warnings(tool_input),
+        number_problems=number_problems,
+        review=review,
     )
+
+
+MAX_PROBLEMS = 10
+TRUNCATED_NOTE = (
+    "Some lookups were too long to keep in full, so a number above may be one the agent "
+    "did see. Check it against the records."
+)
+
+
+def _review(conn: psycopg.Connection, threepl: str, approval_number: str) -> ReplyReview | None:
+    """The reply checker's latest verdict on this request: its run's subject is the
+    approval number. A run without a usable verdict says so rather than hiding it."""
+    parts = runs_store.run_parts(conn, threepl, approval_number)
+    runs = [r for r in parts if r["agent"] == "reply_check"]
+    if not runs:
+        return None
+    run_id = runs[-1]["run_id"]
+    findings = runs_store.final_findings(conn, run_id)
+    verdict = findings.get("verdict") if isinstance(findings, dict) else None
+    problems = findings.get("problems") if isinstance(findings, dict) else None
+    if verdict not in ("ok", "check"):
+        return ReplyReview(verdict="no_verdict", problems=[], run_id=run_id)
+    shown = [str(p)[:300] for p in problems[:MAX_PROBLEMS]] if isinstance(problems, list) else []
+    return ReplyReview(verdict=verdict, problems=shown, run_id=run_id)
 
 
 def _warnings(tool_input: dict[str, Any]) -> list[str]:
@@ -138,7 +188,14 @@ def _read_events(events: list[tuple[str, dict]], approval_number: str):
             inputs.append(data.get("input") or {})
         elif not asked and kind == "tool_result" and data.get("ran"):
             tool_input = inputs[-1] if inputs else {}
-            evidence.append(Evidence(tool=data["tool"], input=tool_input, output=data["output"]))
+            evidence.append(
+                Evidence(
+                    tool=data["tool"],
+                    input=tool_input,
+                    output=data["output"],
+                    truncated=bool(data.get("truncated")),
+                )
+            )
         elif resumed and kind == "run_ended":
             answer_after = data.get("answer")
     return evidence, answer_after
