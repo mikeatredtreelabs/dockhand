@@ -438,6 +438,18 @@ def test_the_cache_shows_the_last_picture_when_github_fails():
     assert cache.snapshot().stale
 
 
+def test_visitors_get_the_last_picture_while_a_rebuild_runs():
+    fake = FakeGitHub(_repo())
+    clock = Clock()
+    cache = FactoryCache(lambda: GitHubReader(REPO, opener=fake), clock)
+    first = cache.snapshot()
+    clock.now += timedelta(minutes=2)
+    calls = len(fake.requests)
+    with cache._lock:  # as if another request were rebuilding from a slow GitHub
+        assert cache.snapshot() is first
+    assert len(fake.requests) == calls
+
+
 def test_the_cache_does_not_retry_a_failure_within_the_minute():
     fake = FakeGitHub({"issues": urllib.error.URLError("down")})
     clock = Clock()

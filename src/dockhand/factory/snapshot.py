@@ -197,13 +197,18 @@ class FactoryCache:
     ) -> None:
         self._make_reader = make_reader
         self._clock = clock
-        self._lock = threading.Lock()  # one rebuild at a time; others wait for it
+        # One rebuild at a time. While one runs, other visitors get the last snapshot at
+        # once rather than waiting for GitHub; only the very first visitor has to wait.
+        self._lock = threading.Lock()
         self._memo = Memo()
         self._last: Snapshot | None = None
         self._next_try: datetime | None = None
 
     def snapshot(self) -> Snapshot:
-        with self._lock:
+        last = self._last
+        if not self._lock.acquire(blocking=last is None):
+            return last  # another request is rebuilding; show what we have
+        try:
             now = self._clock()
             if self._next_try and now < self._next_try:
                 if self._last is None:
@@ -218,3 +223,5 @@ class FactoryCache:
                     raise GitHubError("The factory's activity could not be read") from error
                 self._last = self._last.model_copy(update={"stale": True})
             return self._last
+        finally:
+            self._lock.release()
