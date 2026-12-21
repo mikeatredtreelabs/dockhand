@@ -68,6 +68,17 @@ export default function ApprovalPage() {
         )}
       </p>
 
+      {data.warnings.length > 0 && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-medium">Check before deciding: personal data</p>
+          <ul className="mt-1 list-disc pl-5">
+            {data.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="What the agent asked to do">
           <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-slate-50 p-3 text-xs">

@@ -79,7 +79,7 @@ The message reaches the model as a JSON string marked as the brand's words, so n
 
 Every read filters by the run's 3PL and brand, so another brand's order, SKU or invoice reads exactly like one that does not exist.
 
-`send_reply` takes **only the text**. There is no "to": the reply goes to the brand that sent the message, read from the message record by code, and the tool system refuses any input it does not list. The tool also refuses to run without an approval, so the rule holds even if the policy file were changed. `escalate` is on for the demo 3PL. A 3PL that switches it off gets a person approving each escalation.
+`send_reply` takes **only the text**. There is no "to": the reply goes to the brand that sent the message, read from the message record by code, and the tool system refuses any input it does not list. The tool also refuses to run without an approval, so the rule holds even if the policy file were changed. It also refuses a reply holding a card, Social Security or bank account number, even after approval, and the approval page warns the person about any personal data in a draft. The agent reads the brand's message with personal data masked, for example `[phone number removed]` (decision 0038, [../guardrails.md](../guardrails.md)). `escalate` is on for the demo 3PL. A 3PL that switches it off gets a person approving each escalation.
 
 ### Database access
 

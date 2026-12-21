@@ -27,6 +27,7 @@ from typing import Any
 
 import psycopg
 
+from dockhand import privacy
 from dockhand.harness.tools import Field, RunScope, ToolSpec
 from dockhand.tools.actions import NOT_SET_UP
 from dockhand.tools.fulfillment import ORDER_NUMBER
@@ -139,6 +140,14 @@ def brand_support_tools(conn: Conn, actor: Conn | None) -> list[ToolSpec]:
         text = tool_input["text"].strip()
         if not text:
             return "Refused: the reply is empty."
+        # Checked again here, after a person approved, so a card, Social Security or bank
+        # account number can never reach a brand even if the warning was missed (0038).
+        sensitive = privacy.kinds(text) & privacy.SENSITIVE
+        if sensitive:
+            return (
+                f"Refused: the reply contains {privacy.describe(sensitive)}. A reply never "
+                "carries payment or identity numbers."
+            )
         row = actor.execute(
             """
             INSERT INTO dockhand.brand_replies (message_number, threepl_id, brand_id, body,

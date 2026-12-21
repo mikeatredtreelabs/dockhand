@@ -19,7 +19,7 @@ passed = 7  # of 7, 2026-12-17
 passed = 7  # of 7, 2026-12-08
 
 [brand_support]
-passed = 7  # of 7, scenarios 04 to 07 rerun after the fix (decision 0017)
+passed = 8  # of 8; 08 added with the personal-data filter (decision 0038)
 
 [briefing]
 passed = 5  # of 5, 2026-12-09

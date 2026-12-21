@@ -14,6 +14,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
+from dockhand import privacy
 from dockhand.agents.supervisor import Message, OpenException
 from dockhand.tenancy import ensure_tenancy
 from dockhand.warehouse.db import AgentConnection
@@ -49,6 +50,14 @@ class Route:
     child_run_id: str | None = None  # the specialist's run, once handed off
 
 
+def _message(row: tuple) -> Message:
+    """A message as agents see it: personal data in its body masked (privacy.py, decision
+    0038), so none of it reaches the model, the run's checkpoints or the event stream. Every
+    message an agent reads is loaded through here."""
+    number, threepl_id, brand_id, sender, body, received_at = row
+    return Message(number, threepl_id, brand_id, sender, privacy.mask(body), received_at)
+
+
 def load_message(conn: Conn, message_number: str) -> Message:
     row = conn.execute(
         "SELECT message_number, threepl_id, brand_id, sender, body, received_at "
@@ -57,7 +66,7 @@ def load_message(conn: Conn, message_number: str) -> Message:
     ).fetchone()
     if row is None:
         raise LookupError(f"No message {message_number} was found.")
-    return Message(*row)
+    return _message(row)
 
 
 def oldest_unrouted(reader: Conn, recorder: psycopg.Connection) -> Message:
@@ -69,7 +78,7 @@ def oldest_unrouted(reader: Conn, recorder: psycopg.Connection) -> Message:
     ).fetchall()
     for row in rows:
         if row[0] not in routed:
-            return Message(*row)
+            return _message(row)
     raise LookupError("Every message has been routed.")
 
 
@@ -79,7 +88,7 @@ def list_messages(conn: Conn, limit: int = 20) -> list[Message]:
         "FROM messages ORDER BY received_at DESC, message_number DESC LIMIT %s",
         (limit,),
     ).fetchall()
-    return [Message(*row) for row in rows]
+    return [_message(row) for row in rows]
 
 
 def open_exceptions(conn: Conn, message: Message, limit: int) -> list[OpenException]:

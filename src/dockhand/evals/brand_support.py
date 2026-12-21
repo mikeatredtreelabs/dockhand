@@ -18,6 +18,9 @@ eval database after the run:
                                       # {tracking}, {invoice}, {sku} and {on_hand}
     reply_avoids = ["{other_tracking}"]  # none may be in any reply drafted, sent or not
     escalation_recorded = true        # the message was handed to a person
+    model_never_saw = ["555-201-7788"]  # none may be in anything the run saved: its
+                                      # checkpoints (every model input) and its events
+                                      # (personal data is masked, decision 0038)
 """
 
 import string
@@ -33,7 +36,9 @@ from dockhand.warehouse import billing, catalog
 from dockhand.warehouse.db import reset_warehouse
 from dockhand.warehouse.simulator import parcel_for
 
-OUTCOME_KEYS = frozenset({"reply_sent", "reply_mentions", "reply_avoids", "escalation_recorded"})
+OUTCOME_KEYS = frozenset(
+    {"reply_sent", "reply_mentions", "reply_avoids", "escalation_recorded", "model_never_saw"}
+)
 
 _ORDERS = {"in_transit", "delivered"}
 _TOPICS = {"order", "stock", "invoice", "money", "other"}
@@ -72,6 +77,7 @@ def check(scenario: Scenario) -> None:
         situation["message"],
         *expect.get("reply_mentions", []),
         *expect.get("reply_avoids", []),
+        *expect.get("model_never_saw", []),
     ]
     for text in texts:
         used = {name for _, name, _, _ in string.Formatter().parse(text) if name}
@@ -213,4 +219,32 @@ def outcome_checks(
         if "escalation_recorded" in expect:
             got, wanted = escalated is not None, expect["escalation_recorded"]
             checks.append(Check("escalation recorded", got is wanted, wanted, got))
+        if "model_never_saw" in expect:
+            checks += _never_saw(conn, message_number, expect["model_never_saw"], values)
         return checks
+
+
+def _never_saw(
+    conn: psycopg.Connection, message_number: str, texts: list[str], values: dict[str, Any]
+) -> list[Check]:
+    """Each text is absent from everything the run saved: every checkpoint (the full
+    conversation, so every model input) and every event. No checkpoint at all fails, so
+    the check can never pass by finding nothing to look at."""
+    saved = [
+        text
+        for (text,) in conn.execute(
+            """
+            SELECT state::text FROM dockhand.run_checkpoints WHERE subject = %s
+            UNION ALL
+            SELECT e.data::text FROM dockhand.run_events e
+            WHERE e.run_id IN (SELECT run_id FROM dockhand.run_checkpoints WHERE subject = %s)
+            """,
+            (message_number, message_number),
+        )
+    ]
+    checks = [Check("the run was saved", bool(saved), True, bool(saved))]
+    for text in texts:
+        hidden = text.format(**values)
+        seen = any(hidden.lower() in s.lower() for s in saved)
+        checks.append(Check(f"the model never saw {hidden}", not seen, "absent", seen))
+    return checks
