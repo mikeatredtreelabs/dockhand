@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { DemoCallToAction, PageHeading, Point, Section } from "@/components/Site";
 
 export const metadata: Metadata = { title: "Built in the open Â· Dockhand" };
@@ -47,7 +48,7 @@ export default function BuiltInTheOpen() {
       <Section muted title="How we know it works">
         <div className="grid gap-4 md:grid-cols-3">
           <Point title="Evaluations for every agent">
-            56 test scenarios across the eight agents, each a warehouse situation with an answer
+            59 test scenarios across the eight agents, each a warehouse situation with an answer
             key. Plain code scores the agent&apos;s findings and what it actually did in the
             database. They are rerun after any change to instructions, knowledge or the engine.
           </Point>
@@ -60,6 +61,17 @@ export default function BuiltInTheOpen() {
             tenant, and that try every forbidden write for each database user.
           </Point>
         </div>
+      </Section>
+
+      <Section title="Partly built by agents">
+        <p className="max-w-2xl text-slate-600">
+          Small changes are written as spec issues and built by AI agents on GitHub, with tests,
+          evaluations and an AI review on every pull request, and a person merging each one.{" "}
+          <Link href="/factory" className="font-medium text-slate-900 underline">
+            Watch the software factory at work
+          </Link>
+          .
+        </p>
       </Section>
 
       <Section title="Read the source">

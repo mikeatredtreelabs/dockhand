@@ -15,6 +15,7 @@ from dockhand.api import (
     console,
     demo,
     demo_requests,
+    factory,
     insights,
     oauth,
     plans,
@@ -45,6 +46,7 @@ app.include_router(admin.router)
 app.include_router(subscription.router)
 app.include_router(demo_requests.router)
 app.include_router(plans.router)
+app.include_router(factory.router)
 app.include_router(demo.router)
 app.include_router(tokens.router)
 app.include_router(oauth.router)

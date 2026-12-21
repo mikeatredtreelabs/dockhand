@@ -2,7 +2,7 @@
 store when deployed). Tests replace them through FastAPI's dependency overrides."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Local development values, like the other database users' (.env.example)
 DEFAULT_AUTH_DATABASE_URL = "postgresql://dockhand_auth:dockhand_auth@localhost:5433/dockhand"
@@ -23,6 +23,8 @@ DEFAULT_PORTAL_DATABASE_URL = (
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 DEFAULT_MCP_URL = "http://localhost:8000/mcp"
 DEFAULT_WEB_URL = "http://localhost:3000"
+# The repository the software factory page shows (decision 0040)
+DEFAULT_FACTORY_REPO = "mikeatredtreelabs/dockhand"
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,12 @@ class Settings:
     # The website's address, where OAuth sends a person to sign in and click Allow
     # (/connect, decision 0031). Set with WEB_URL.
     web_url: str = DEFAULT_WEB_URL
+    # The software factory page (decision 0040): the public repository it reads, and an
+    # optional GitHub token that can only read public repositories (raises GitHub's limit
+    # from 60 to 5,000 requests an hour). Set with FACTORY_REPO and GITHUB_READ_TOKEN; the
+    # token is left out of the settings' printed form.
+    factory_repo: str = DEFAULT_FACTORY_REPO
+    github_read_token: str | None = field(default=None, repr=False)
 
     @property
     def oauth_issuer(self) -> str:
@@ -82,4 +90,6 @@ def get_settings() -> Settings:
         ),
         mcp_url=os.environ.get("MCP_URL", DEFAULT_MCP_URL),
         web_url=os.environ.get("WEB_URL", DEFAULT_WEB_URL).rstrip("/"),
+        factory_repo=os.environ.get("FACTORY_REPO", DEFAULT_FACTORY_REPO),
+        github_read_token=os.environ.get("GITHUB_READ_TOKEN") or None,
     )

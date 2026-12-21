@@ -6,6 +6,9 @@
 # How it works and why each guard exists: docs/software-factory.md
 
 name: Build from spec
+# Each run is named after its issue, so the factory page (decision 0040) can tell which
+# spec a run worked on
+run-name: Build spec #${{ github.event.issue.number }}
 
 on:
   issues:

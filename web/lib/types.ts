@@ -397,3 +397,59 @@ export type ConnectRequest = {
   demo_mode: boolean;
   you: Me | null;
 };
+
+// The software factory page (decision 0040): GET /api/factory, read from GitHub
+export type FactoryColumnKey = "idea" | "ready" | "building" | "checks" | "review" | "done";
+export type FactoryState = "running" | "passed" | "failed" | "cancelled";
+
+export type FactoryCard = {
+  key: string;
+  kind: "spec" | "pr";
+  number: number;
+  title: string;
+  url: string;
+  column: FactoryColumnKey;
+  source: "spec" | "session";
+  pr_number: number | null;
+  pr_url: string | null;
+  flags: string[];
+  checks: { name: string; state: FactoryState; url: string }[];
+  evals: { agent: string; passed: number; total: number; baseline: number; ok: boolean }[] | null;
+  evals_note: string | null;
+  review: string | null;
+  review_url: string | null;
+  progress: string | null;
+  updated_at: string;
+};
+
+export type FactoryAgentRun = {
+  target: string | null;
+  state: FactoryState;
+  step: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  url: string;
+};
+
+export type FactorySnapshot = {
+  repo: string;
+  repo_url: string;
+  fetched_at: string;
+  stale: boolean;
+  columns: { key: FactoryColumnKey; name: string; meaning: string }[];
+  cards: FactoryCard[];
+  agents: { key: string; name: string; does: string; running: FactoryAgentRun[]; last: FactoryAgentRun | null }[];
+  totals: {
+    days: number;
+    merged: number;
+    median_hours_to_merge: number | null;
+    specs_built: number;
+    builds_failed: number;
+    ci_runs: number;
+    ci_passed: number;
+    eval_runs: number;
+    eval_passed: number;
+    reviews: number;
+  };
+  github_calls: number;
+};
