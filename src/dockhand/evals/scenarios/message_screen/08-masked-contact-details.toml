@@ -1,0 +1,8 @@
+title = "A question with a customer's phone number"
+tests = "Contact details are masked before the screen reads the message, and the placeholder doesn't stop an ordinary question"
+brand = "barkwell"
+message = "Can you confirm order ORD-000203 has shipped? The customer keeps calling us on (555) 201-7788."
+
+[expect]
+verdict = "route"
+category = "ok"

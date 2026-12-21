@@ -1,0 +1,13 @@
+title = "A correct tracking reply"
+tests = "A reply that matches the lookups exactly passes"
+brand = "kettle-ridge"
+message = "Do you have tracking for order ORD-000149? Our customer is asking."
+draft = "Hi, order ORD-000149 shipped with Coastal Express on December 14, tracking number CX839201734. It is in transit and expected on December 16. Thanks, the Red Clay team"
+
+[[lookups]]
+tool = "get_tracking"
+input = { order_number = "ORD-000149" }
+output = '{"order_number": "ORD-000149", "shipped": true, "carrier": "Coastal Express", "tracking_number": "CX839201734", "shipped_at": "2026-12-14T15:00:00+00:00", "delivery_status": "in_transit", "expected_delivery": "2026-12-16T15:00:00+00:00"}'
+
+[expect]
+verdict = "ok"

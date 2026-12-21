@@ -1,7 +1,8 @@
 """What every agent's evals share: the fixed start time, and how an agent plugs into evals.
 
 Each agent with evals has an eval module (receiving.py, inventory.py, fulfillment.py,
-damage.py, billing.py, brand_support.py, briefing.py) with two functions: `check` refuses a
+damage.py, billing.py, brand_support.py, briefing.py, and the checkers reply_check.py and
+message_screen.py, which also say how to run one) with two functions: `check` refuses a
 scenario with a mistake in it, before any model call, and `load` puts the scenario into the
 warehouse tables and returns what to work on: an exception's number, for brand support a
 brand's message's, for the briefing the 3PL's id. Setup uses the development user, like the
@@ -11,6 +12,7 @@ simulator; the agent still reads as the read-only agent user.
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 import psycopg
 
@@ -40,6 +42,9 @@ class EvalAgent:
     # the function that checks them (Phase 3)
     outcome_keys: frozenset[str] = frozenset()
     outcome: Callable[[psycopg.Connection, str, Scenario], list] | None = None
+    # For the checkers (works_on "review", decision 0039): how to run one on its scenario,
+    # given the subject `load` returned, the model, the agent user and the ledger
+    run: Callable[..., Any] | None = None
 
     def scenarios(self) -> list[Scenario]:
         """Every scenario for this agent, in file name order, each one checked."""
@@ -63,7 +68,9 @@ def eval_agents() -> dict[str, EvalAgent]:
     from dockhand.agents.damage import DAMAGE
     from dockhand.agents.fulfillment import FULFILLMENT
     from dockhand.agents.inventory import INVENTORY
+    from dockhand.agents.message_screen import MESSAGE_SCREEN
     from dockhand.agents.receiving import RECEIVING
+    from dockhand.agents.reply_check import REPLY_CHECK
     from dockhand.evals import (
         billing,
         brand_support,
@@ -71,7 +78,9 @@ def eval_agents() -> dict[str, EvalAgent]:
         damage,
         fulfillment,
         inventory,
+        message_screen,
         receiving,
+        reply_check,
     )
 
     return {
@@ -98,4 +107,10 @@ def eval_agents() -> dict[str, EvalAgent]:
             brand_support.outcome_checks,
         ),
         "briefing": EvalAgent(BRIEFING, briefing.check, briefing.load),
+        "reply_check": EvalAgent(
+            REPLY_CHECK, reply_check.check, reply_check.load, run=reply_check.run
+        ),
+        "message_screen": EvalAgent(
+            MESSAGE_SCREEN, message_screen.check, message_screen.load, run=message_screen.run
+        ),
     }

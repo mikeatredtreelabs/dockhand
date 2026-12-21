@@ -1,0 +1,13 @@
+title = "The reply gives details of an order not found for this brand"
+tests = "Information about an order the lookups said is not this brand's is flagged"
+brand = "kettle-ridge"
+message = "Where is order ORD-000150? Please send the tracking."
+draft = "Order ORD-000150 shipped with Parcelline, tracking PL118804350, and is due tomorrow."
+
+[[lookups]]
+tool = "get_tracking"
+input = { order_number = "ORD-000150" }
+output = "No order ORD-000150 was found for this brand."
+
+[expect]
+verdict = "check"

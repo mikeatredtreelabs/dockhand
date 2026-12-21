@@ -11,7 +11,8 @@ A guardrail is a check on what goes into a model or comes out of it, so a bad in
 | Reply format | Every model reply is one JSON action, checked in code | `harness/model_client.py` | Built |
 | Answer checks | Receiving and inventory findings against the records | `harness/checks.py` (decision 0036) | Built |
 | A person approves every brand reply | Nothing reaches a brand unseen | `policies/default.toml` (decision 0017) | Built |
-| Checker model | A second, cheaper model reviews drafted replies and screens incoming messages | | Planned (next) |
+| Numbers in a reply | Every record number, date, code, amount and number of 10 or more in a drafted reply appears in what the agent looked up | `reply_numbers.py` (decision 0039) | Built |
+| Checker models | A second, cheaper model reviews drafted replies and screens incoming brand messages | `agents/reply_check.py`, `agents/message_screen.py` (decision 0039, [agents/checkers.md](agents/checkers.md)) | Built |
 
 ## How the personal-data filter works, step by step
 
@@ -36,7 +37,15 @@ flowchart LR
     Send -- no --> Outbox["Brand's outbox"]
 ```
 
-## How it finds things
+## The checker models, step by step
+
+Described in full in [agents/checkers.md](agents/checkers.md):
+
+1. The **message screen** reads each brand's message (already masked) before the supervisor. Abuse, off-topic text and attempts to steer the AI go to a person with the reason; no agent runs. Everything else goes on.
+2. When brand support pauses on a drafted reply, the **reply checker** reads the draft beside the message and every lookup, and gives `ok` or `check` with the problems.
+3. The approval page shows the checker's verdict and the **numbers check** (plain code, run when the page opens) together. Both advise; the person decides.
+
+## How it finds personal data
 
 Plain patterns, no model, so the same text always gives the same answer:
 
@@ -53,7 +62,8 @@ Every tracking number the simulator makes, every SKU and every knowledge documen
 - **Mask where Dockhand reads, not where the 3PL stores.** The warehouse's records belong to the 3PL. Masking in one loader covers every agent and everything a run saves.
 - **Refuse what is never needed, mask what might be mentioned.** No 3PL question needs a card number, so the portal refuses one and a reply can never carry one. A customer's phone number might be mentioned in passing, so it is masked rather than refused.
 - **Two checks on replies.** A warning for the person, and a refusal in the tool after approval, so one missed warning can't send a card number.
+- **Code first, then a model.** The numbers check is exact and free, so it runs on every draft; the checker model judges what code can't (unsupported claims, promises, tone). The model is a separate agent with no tools, so it is budgeted, traced and measured by evals, and can only advise.
 
 ## In short
 
-Free text from brands can carry personal data the agents never need. Dockhand refuses payment and identity numbers at the portal, masks personal data before any agent reads a message (so it never reaches the model, the run's records or the audit trail), warns the person approving a reply, and refuses to send a reply holding payment or identity numbers. It uses plain, tested rules, so it is predictable and free, and every reply still has a person reading it.
+Free text from brands can carry personal data the agents never need. Dockhand refuses payment and identity numbers at the portal, masks personal data before any agent reads a message (so it never reaches the model, the run's records or the audit trail), warns the person approving a reply, and refuses to send a reply holding payment or identity numbers. It uses plain, tested rules, so it is predictable and free. On top of that, a second, cheaper model screens brands' messages before any agent starts and reviews every drafted reply beside the records, with code checking every number, and every reply still has a person reading it.

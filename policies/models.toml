@@ -135,3 +135,15 @@ tier = "fast"
 escalate = true
 step_up_above_limit = false
 reason = "Explains figures counted in code. Evals on fast (2026-12-11): 5 of 5, 34 of 34 checks, $0.03 (standard: $0.47)."
+
+[routes.reply_check]
+tier = "fast"
+escalate = true
+step_up_above_limit = false
+reason = "Reads a drafted brand reply beside the agent's lookups and flags problems for the person approving (decision 0039). Advises only, so a cheap model is enough; its evals measure it."
+
+[routes.message_screen]
+tier = "fast"
+escalate = true
+step_up_above_limit = false
+reason = "Reads each brand's message before the supervisor and sends clear abuse, off-topic text and manipulation to a person (decision 0039). One short verdict; its evals measure it."

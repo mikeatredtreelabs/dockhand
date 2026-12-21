@@ -123,16 +123,21 @@ def route_one(message_number: str | None) -> None:
                 knowledge=KnowledgeBase(conn, FastEmbedEmbedder()),
                 actor_conn=actor_conn,
                 approvals=ApprovalQueue(recorder),
+                checker=ModelRouter,  # the input screen and the reply checker (0039)
             )
         except RoutingError as error:
             sys.exit(str(error))
 
+    if routed.screen is not None:
+        c = routed.screen
+        print(f"Screen: {c.findings or c.status}, ${c.cost_usd:.3f}. Trace: {c.run_id}")
     s = routed.supervisor
-    print(
-        f"Supervisor: {s.status} ({s.stop_reason}) after {s.turns} turns, "
-        f"${s.cost_usd:.2f} API-equivalent. Trace: uv run python -m dockhand.events trace "
-        f"{s.run_id}"
-    )
+    if s is not routed.screen:
+        print(
+            f"Supervisor: {s.status} ({s.stop_reason}) after {s.turns} turns, "
+            f"${s.cost_usd:.2f} API-equivalent. Trace: uv run python -m dockhand.events trace "
+            f"{s.run_id}"
+        )
     route = routed.route
     if route.outcome == "person":
         print(f"Sent to a person: {route.reason}")
@@ -144,6 +149,10 @@ def route_one(message_number: str | None) -> None:
         return
     print()
     print_result(routed.specialist)
+    if routed.reply_check is not None:
+        c = routed.reply_check
+        print()
+        print(f"Reply checker: {c.findings or c.status}, ${c.cost_usd:.3f}. Trace: {c.run_id}")
 
 
 if __name__ == "__main__":

@@ -124,7 +124,9 @@ def run_scenario(
         reset_approvals(setup_conn, {catalog.THREEPL_ID: DEMO_SETTINGS})
     # The exception's number, for brand support the message's, for the briefing the 3PL's
     subject = eval_agent.load(setup_conn, scenario)
-    if agent.works_on == "warehouse":
+    if eval_agent.run is not None:  # a checker (decision 0039)
+        result = eval_agent.run(scenario, subject, model, tools_conn or agent_conn, ledger)
+    elif agent.works_on == "warehouse":
         result = run_warehouse_agent(
             agent, subject, model, tools_conn or agent_conn, ledger=ledger, fault=scenario.fault
         )

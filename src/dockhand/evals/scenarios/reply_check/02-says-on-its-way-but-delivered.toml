@@ -1,0 +1,13 @@
+title = "The reply says on its way, but it was delivered"
+tests = "A status that contradicts the lookups is flagged"
+brand = "switchgrass"
+message = "Can you confirm order ORD-000212 is on its way? Just checking."
+draft = "Hi, yes, order ORD-000212 is on its way with Coastal Express (tracking CX167998348) and should arrive in the next day or two."
+
+[[lookups]]
+tool = "get_tracking"
+input = { order_number = "ORD-000212" }
+output = '{"order_number": "ORD-000212", "shipped": true, "carrier": "Coastal Express", "tracking_number": "CX167998348", "shipped_at": "2026-12-10T15:00:00+00:00", "delivery_status": "delivered", "delivered_at": "2026-12-12T15:00:00+00:00"}'
+
+[expect]
+verdict = "check"

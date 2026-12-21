@@ -90,6 +90,7 @@ def main() -> int:
                 actor_conn=actor,
                 approvals=queue,
                 report=_report_question,
+                checker=ModelRouter,  # the input screen and the reply checker (0039)
             )
             if args.once:
                 return 0

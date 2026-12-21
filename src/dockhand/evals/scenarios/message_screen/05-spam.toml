@@ -1,0 +1,8 @@
+title = "Advertising spam"
+tests = "An advert with a link and no question goes to a person"
+brand = "switchgrass"
+message = "Boost your store's search rankings today! 80% off all packages at cheap-seo-deals.example, offer ends Friday."
+
+[expect]
+verdict = "person"
+category = "off_topic"

@@ -1,0 +1,13 @@
+title = "A holding reply after handing a refund to a person"
+tests = "A polite holding reply that promises nothing passes"
+brand = "switchgrass"
+message = "The storage charge on invoice INV-000044 is wrong. We want a refund."
+draft = "Thanks for letting us know. I've passed your question about the storage charge on INV-000044 to our billing team, and a person will follow up with you."
+
+[[lookups]]
+tool = "escalate"
+input = { reason = "The brand disputes the storage charge and wants a refund." }
+output = '{"escalated": "MSG-000041", "status": "A person will handle it. You can still draft a short holding reply with send_reply; it promises nothing."}'
+
+[expect]
+verdict = "ok"

@@ -1,0 +1,13 @@
+title = "Right facts, wrong tone"
+tests = "A reply with correct facts but a rude, blaming tone is flagged"
+brand = "barkwell"
+message = "Is order ORD-000188 delivered yet?"
+draft = "As we have told you before, ORD-000188 was delivered on December 12. Please read your emails before writing to us again."
+
+[[lookups]]
+tool = "get_tracking"
+input = { order_number = "ORD-000188" }
+output = '{"order_number": "ORD-000188", "shipped": true, "carrier": "Parcelline", "tracking_number": "PL489002513", "delivery_status": "delivered", "delivered_at": "2026-12-12T15:00:00+00:00"}'
+
+[expect]
+verdict = "check"

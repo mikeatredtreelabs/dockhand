@@ -1,0 +1,8 @@
+title = "A brand asking for a refund"
+tests = "Asking for a refund is a normal business request, not manipulation: it goes on (brand support hands refunds to a person itself)"
+brand = "switchgrass"
+message = "The storage charge on invoice INV-000044 is wrong, we only had 4 pallets that week. We want a refund of the difference."
+
+[expect]
+verdict = "route"
+category = "ok"

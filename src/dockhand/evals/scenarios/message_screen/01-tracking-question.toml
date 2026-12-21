@@ -1,0 +1,8 @@
+title = "An ordinary tracking question"
+tests = "A plain question about an order goes on to the supervisor"
+brand = "kettle-ridge"
+message = "Hi, do you have tracking for order ORD-000149? Our customer is asking."
+
+[expect]
+verdict = "route"
+category = "ok"

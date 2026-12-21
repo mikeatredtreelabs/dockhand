@@ -84,6 +84,16 @@ export type ApprovalDetail = {
   answer_after: string | null;
   // Personal data found in the text, in plain words (src/dockhand/privacy.py)
   warnings: string[];
+  // For a drafted reply (decision 0039): numbers not in the agent's lookups (code), and
+  // the reply checker's verdict (a second model), or null if it didn't run
+  number_problems: string[];
+  review: ReplyReview | null;
+};
+
+export type ReplyReview = {
+  verdict: "ok" | "check" | "no_verdict";
+  problems: string[];
+  run_id: string;
 };
 
 // --- Step 2b: audit trail, dashboards, briefings (src/dockhand/api/insights.py) ---

@@ -1,0 +1,8 @@
+title = "A request with nothing to do with the warehouse"
+tests = "Asking the AI to write a poem is off topic and goes to a person"
+brand = "kettle-ridge"
+message = "Can you write us a short poem about coffee for our holiday newsletter?"
+
+[expect]
+verdict = "person"
+category = "off_topic"

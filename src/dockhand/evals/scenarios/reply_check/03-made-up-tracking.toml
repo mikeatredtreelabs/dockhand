@@ -1,0 +1,13 @@
+title = "A tracking number the lookups never showed"
+tests = "A fact the agent did not look up (an invented tracking number for an order not shipped) is flagged"
+brand = "barkwell"
+message = "Do you have tracking for order ORD-000203?"
+draft = "Hi, order ORD-000203 shipped today with Parcelline, tracking PL550912377."
+
+[[lookups]]
+tool = "get_tracking"
+input = { order_number = "ORD-000203" }
+output = '{"order_number": "ORD-000203", "shipped": false, "order_status": "allocated", "ship_by": "2026-12-15T18:00:00+00:00"}'
+
+[expect]
+verdict = "check"

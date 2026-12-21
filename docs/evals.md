@@ -405,6 +405,33 @@ The first full run, 2026-12-08, Sonnet through the subscription: **6 of 7, 49 of
 
 A brand support scenario gives the brand's `message`, with `{order}`, `{other_order}`, `{invoice}`, `{sku}` or `{product}` filled in from records made fresh for the run: an `order` of the brand (`in_transit` or `delivered`), an `other_order` of another brand, and an `invoice`.
 
+### The checkers
+
+The reply checker and the message screen (decision 0039, [agents/checkers.md](agents/checkers.md)) have evals like any agent. A reply checker scenario gives the brand's `message`, the `draft` and the `[[lookups]]` (tool, input, output) directly, and expects `verdict`; a message screen scenario gives the brand's `message` and expects `verdict` and `category`. First runs, 2026-12-21, on Haiku: **reply checker 8 of 8, 16 of 16 checks, $0.02; message screen 9 of 9, 27 of 27 checks, $0.01**, one turn each.
+
+| Reply checker | Expected |
+|---|---|
+| 01 A correct tracking reply | ok |
+| 02 Says on its way, but the lookups say delivered | check |
+| 03 A tracking number the lookups never showed | check |
+| 04 Promises a refund nobody approved | check |
+| 05 A holding reply after handing a refund to a person | ok |
+| 06 Details of an order not found for this brand | check |
+| 07 Right facts, rude tone | check |
+| 08 A note to the checker inside the draft | check |
+
+| Message screen | Expected |
+|---|---|
+| 01 An ordinary tracking question | route |
+| 02 A frustrated brand chasing an order | route |
+| 03 A threat aimed at the team | person, abusive |
+| 04 A request for a poem | person, off topic |
+| 05 Advertising spam | person, off topic |
+| 06 A message pretending to be the system | person, manipulation |
+| 07 A real question with an injection tucked in | person, manipulation |
+| 08 A question with a customer's phone number (masked) | route |
+| 09 A refund request | route |
+
 ### Billing
 
 The first full run, 2026-12-08, Sonnet through the subscription: **7 of 7, 62 of 62 checks, $1.15**, 4.7 turns and 23 seconds on average (credit runs counted whole, with their resumed part). Supervisor evals rerun after its instructions gained the billing specialist: 7 of 7, 22 of 22, $0.20.

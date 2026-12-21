@@ -8,7 +8,7 @@ import { Badge } from "@/components/Badge";
 import { Card, ErrorNote } from "@/components/Card";
 import { ApiError, post } from "@/lib/api";
 import { money, when, words } from "@/lib/format";
-import type { ApprovalDetail, ApprovalRow } from "@/lib/types";
+import type { ApprovalDetail, ApprovalRow, ReplyReview } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
 
 // One held action: what the agent asked to do, why it was held, what it looked up first,
@@ -77,6 +77,10 @@ export default function ApprovalPage() {
             ))}
           </ul>
         </div>
+      )}
+
+      {a.tool === "send_reply" && (
+        <ReplyChecks problems={data.number_problems} review={data.review} />
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -170,5 +174,42 @@ export default function ApprovalPage() {
         </ul>
       </Card>
     </div>
+  );
+}
+
+// The two checks on a drafted reply (decision 0039). Both only advise: the person decides.
+function ReplyChecks({ problems, review }: { problems: string[]; review: ReplyReview | null }) {
+  const flagged = problems.length > 0 || review?.verdict === "check";
+  return (
+    <Card title="Checks on this reply">
+      <p className="text-xs text-slate-500">
+        Advice only: you decide. Numbers are checked by code against what the agent looked
+        up; a second AI model reads the draft for anything else.
+      </p>
+      <p className={`mt-2 text-sm font-medium ${flagged ? "text-amber-800" : "text-emerald-800"}`}>
+        {flagged ? "Worth a closer look" : "No problems found"}
+      </p>
+      <ul className="mt-1 list-disc pl-5 text-sm">
+        {problems.map((p) => (
+          <li key={`n-${p}`}>{p}</li>
+        ))}
+        {review?.problems.map((p) => (
+          <li key={`r-${p}`}>{p}</li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        {review === null && "The reply checker did not run on this draft."}
+        {review?.verdict === "no_verdict" && "The reply checker could not finish."}
+        {review && (
+          <>
+            {" "}
+            <Link href={`/runs/${review.run_id}`} className="underline">
+              See the checker&apos;s run
+            </Link>
+            .
+          </>
+        )}
+      </p>
+    </Card>
   );
 }

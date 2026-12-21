@@ -16,13 +16,18 @@
    (decision 0017). The harness checks a brand sent it, claims the hand-off the same way,
    and runs brand support on the message itself (common.py, run_message_agent).
 
+Guardrails (decision 0039): when a checker model is given, a brand's message is screened
+first (agents/message_screen.py); abuse, off-topic text and manipulation go to a person
+and no agent runs. And when brand support pauses on a drafted reply, the reply checker
+(agents/reply_check.py) reads it, so its verdict is on the approval page for the person.
+
 The two runs are linked both ways: the route records the supervisor's run, the hand-off
 the specialist's, the supervisor's trace ends with a `handed_off` event naming the
 specialist's run, and the specialist's `run_started` event names its parent.
 """
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 
 from dockhand.agents import supervisor
@@ -35,7 +40,9 @@ from dockhand.agents.common import (
     run_exception_agent,
     run_message_agent,
 )
+from dockhand.agents.message_screen import screen_message
 from dockhand.agents.registry import BY_EXCEPTION_TYPE
+from dockhand.agents.reply_check import review_held_reply
 from dockhand.agents.supervisor import Message
 from dockhand.approvals.store import ApprovalQueue, load_settings
 from dockhand.events.store import EventStore
@@ -70,9 +77,11 @@ class RoutingError(Exception):
 class Routed:
     """What happened to one message."""
 
-    supervisor: RunResult
+    supervisor: RunResult  # the screen's run instead, if the screen stopped the message
     route: Route
     specialist: RunResult | None = None  # set when the message was handed off
+    screen: RunResult | None = None  # the input screen's run, if it ran
+    reply_check: RunResult | None = None  # the reply checker's run, if a reply was held
 
 
 def route_message(
@@ -87,6 +96,7 @@ def route_message(
     token_budget: int = DEFAULT_TOKEN_BUDGET,
     settings: Settings | None = None,
     hand_off: bool = True,
+    checker: Callable[[], Model | ModelRouter] | None = None,
 ) -> Routed:
     """Route one message, and run the specialist if the supervisor hands it off.
 
@@ -96,10 +106,21 @@ def route_message(
     settings: the 3PL's action settings; by default read from the database.
     hand_off: False stops after the route is recorded, without starting the specialist
         (the supervisor's evals score the route alone).
+    checker: makes a model client for the checkers (decision 0039): the input screen on a
+        brand's message, and the reply checker on a drafted reply. None runs neither
+        (tests and the supervisor's evals).
     """
     recorder = ledger.conn
     if load_route(recorder, message.message_number) is not None:
         raise RoutingError(f"{message.message_number} has already been routed.")
+
+    screen = None
+    if checker is not None and message.sender == "brand":
+        screened = screen_message(message, checker(), reader, ledger)
+        screen = screened.run
+        if not screened.passed:
+            record_person_route(recorder, message, screen.run_id, screened.reason)
+            return Routed(screen, load_route(recorder, message.message_number), screen=screen)
 
     # Model routing (decision 0027): the supervisor's own route picks its model
     model = pick_model(new_model(), supervisor.NAME)
@@ -175,10 +196,10 @@ def route_message(
     if route is None:
         record_person_route(recorder, message, result.run_id, NO_ROUTE)
         events.emit("message_routed", outcome="person", reason=NO_ROUTE)
-        return Routed(result, load_route(recorder, message.message_number))
+        return Routed(result, load_route(recorder, message.message_number), screen=screen)
     if route.outcome == "person" or not hand_off:
-        return Routed(result, route)
-    return _hand_off(
+        return Routed(result, route, screen=screen)
+    routed = _hand_off(
         message,
         route,
         result,
@@ -191,6 +212,12 @@ def route_message(
         approvals,
         token_budget,
     )
+    # The reply checker reads a drafted reply brand support paused on, so its verdict is
+    # waiting on the approval page when the person opens it
+    reply_check = None
+    if checker is not None and routed.specialist is not None:
+        reply_check = review_held_reply(routed.specialist, message, checker(), reader, ledger)
+    return replace(routed, screen=screen, reply_check=reply_check)
 
 
 def _hand_off(
