@@ -9,6 +9,7 @@ const MENU = [
   { href: "/pricing", label: "Pricing" },
   { href: "/security", label: "Security" },
   { href: "/built-in-the-open", label: "Built in the open" },
+  { href: "/factory", label: "Software factory" },
   { href: "/demo", label: "Live demo" },
 ];
 

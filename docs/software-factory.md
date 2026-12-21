@@ -13,6 +13,8 @@ A *software factory* is a pipeline that turns a written request into reviewed, t
 
 This mirrors Dockhand itself: an agent does the work, automated checks catch problems, and a person approves the decision that matters.
 
+The website's **Software factory** page (`/factory`, decision 0040) shows all of this working, live; see "The factory page" below.
+
 ## How it works
 
 ```mermaid
@@ -47,6 +49,7 @@ The pieces:
 | `.github/workflows/ci.yml` | The independent check: lint, security rules, formatting, tests against a real PostgreSQL |
 | `.github/workflows/evals.yml` | The eval gate: runs the affected agents' evals and fails below their baselines (decision 0033) |
 | `.github/workflows/ai-review.yml` | The AI review: Claude reads the change against `AGENTS.md` and comments; never approves (decision 0034) |
+| `src/dockhand/factory/`, `/factory` | The factory page: reads the repository's activity and draws the board and the agents at work (decision 0040) |
 | Branch protection on `main` | Requires a pull request and the `python` and `evals` checks; applies to the owner too |
 
 ## Guards, and why each exists
@@ -101,6 +104,37 @@ Each small spec has the Spec form's sections, is one pull request a person can r
 | The prompt says the spec is data; at most 6 issues, 25 turns, 20 minutes | Injected instructions, runaway cost |
 | `tests/test_decompose_workflow.py` | A later change quietly widening any of the above |
 
+## The factory page
+
+`/factory` on the public website draws the factory as a board, with the agents at work above it (decision 0040). It only reads the public GitHub repository; it can't start, stop or change anything.
+
+```mermaid
+flowchart LR
+    V["Visitor's browser<br/>/factory, every 30 s"] --> API["GET /api/factory<br/>(no sign-in)"]
+    API --> C{"Snapshot younger<br/>than 60 s?"}
+    C -- yes --> S["Shared snapshot"]
+    C -- no --> G["snapshot.py asks GitHub (GET only):<br/>spec issues, pull requests, runs,<br/>running steps, eval notices, AI reviews"]
+    G -- "GitHub down" --> OLD["Last snapshot,<br/>marked stale"]
+    G --> B["board.py places each card<br/>and works out the agents and totals"]
+    B --> S
+    S --> V
+```
+
+Where a card goes:
+
+| Column | When |
+|---|---|
+| Idea | An open spec issue without the `ready-to-build` label |
+| Ready | Labelled `ready-to-build`, no pull request yet (flagged if the last build ended without one) |
+| Building | The build agent is running for it (`Build spec #N`), or its pull request is a draft |
+| Checks | Its pull request is open and CI or the eval gate is still running, or one of them failed (flagged) |
+| Review | Every check passed on the pull request's newest commit; waiting for the owner to merge |
+| Done | Merged (or the spec closed as done) in the last 14 days, at most 8 cards |
+
+Pull requests made in a Claude Code session, which close no spec, appear too, from Checks onward: they pass the same gates. Each card shows its checks, the eval gate's score per agent (from the gate's `Eval gate` annotation), the AI review's summary and the build agent's latest comment. The agents panel shows the decomposer, the build agent, CI, the eval gate and the AI review, each with the step it is running now (GitHub reports steps, not the model's thinking) or its last run. Totals cover the last 7 days.
+
+Code: `src/dockhand/factory/` (`github.py` reads GitHub, `board.py` places cards, `snapshot.py` gathers and keeps the picture for a minute), `src/dockhand/api/factory.py`, `web/app/(site)/factory/`. Settings: `FACTORY_REPO` and `GITHUB_READ_TOKEN` (a fine-grained token that can only read public repositories; optional locally, needed on the hosted API for GitHub's higher limit).
+
 ### The token detail
 
 GitHub does not let actions taken with a workflow's built-in token trigger other workflows, so a pull request opened that way would never get a CI run. The checkout step therefore does not keep the built-in token (`persist-credentials: false`), and the build pushes and opens its pull request as the Claude GitHub App. Those actions do trigger workflows, so CI runs on the pull request like on any other. Confirmed on the first real run (issue #2, pull request #3).
@@ -115,7 +149,7 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **Evals that block a merge** are built (decision 0033): every pull request, including the factory's, runs the evals of the agents it could affect and can't merge below their baselines (see `evals.md`, "The eval gate").
 - **An AI review that advises, not blocks** (decision 0034). AI reviewers raise false alarms, so its findings are comments for the owner, and CI and the eval gate stay the hard gates. It reviews once when a pull request opens and again when the owner adds the `re-review` label, rather than after every push, to keep subscription use low.
 - **Decomposition creates the small specs directly** (decision 0035) instead of proposing a split for approval first: a bad split costs closing a few issues, and nothing is built until the owner labels each small spec. They are linked by a checklist comment on the large spec rather than GitHub sub-issues, which keeps it simple; the checklist is edited by hand if specs are added or dropped later.
-- **Future idea, not decided: a kanban board.** The owner adds tasks to a board, and an agent picks up the ones marked ready and makes the change, as the factory does today with a labelled spec issue. A board would show what is waiting, being built, in review and done. GitHub Projects (a board over the same issues) is one possible basis; the choice is the owner's. See "Future ideas" in `AGENTS.md`.
+- **A board on the website, read from GitHub** (decision 0040), rather than only a GitHub Projects board: Projects shows columns but nothing of what an agent is doing inside a step, and visitors need no GitHub account to see the website. The label stays the only thing that starts a build. A GitHub Projects board kept in step with the labels comes in a second pull request.
 
 ## Setup (one time)
 

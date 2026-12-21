@@ -307,6 +307,8 @@ uv run python -m dockhand.evals.gate            # run them and compare with the 
 uv run python -m dockhand.evals.gate --agents damage,billing   # chosen agents, or all
 ```
 
+Besides the summary table on the job's page, the gate prints its result as one GitHub annotation titled "Eval gate" (`billing 7/7 baseline 7 ok; ...`, or `no agents affected`). GitHub's API returns annotations but not job summaries, so the website's Software factory page reads the scores from it (decision 0040).
+
 In GitHub, Actions → Evals → **Run workflow** runs chosen agents (or `all`) in CI by hand; only the owner may start it.
 
 ```mermaid
@@ -319,7 +321,7 @@ flowchart TD
     W -- yes --> E["Fresh eval database<br/>run each affected agent's scenarios"]
     E --> T["Retry each failed scenario once"]
     T --> B{"Passes >= baseline<br/>in baselines.toml?"}
-    B -- yes --> OK2["Check passes<br/>summary table on the job page"]
+    B -- yes --> OK2["Check passes<br/>summary table on the job page<br/>and an Eval gate annotation"]
     B -- no --> F2["Check fails<br/>merge blocked"]
 ```
 

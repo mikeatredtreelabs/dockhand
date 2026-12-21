@@ -12,6 +12,7 @@ The public website explains Dockhand to a 3PL deciding whether to look closer, a
 | Pricing | `/pricing` | The three plans, read from the database, and how the bill works |
 | Security | `/security` | A plain-language version of [security.md](../security.md), including what isn't built yet |
 | Built in the open | `/built-in-the-open` | The hand-built engine's ten parts, the evals, links to the code and docs |
+| Software factory | `/factory` | The AI agents that help build Dockhand, working live: a board of specs and pull requests, each agent's current step, check results and eval scores, read from GitHub (decision 0040, [software-factory.md](../software-factory.md)) |
 | Request a demo | `/request-demo` | The form from step 5 ([demo-requests-and-billing.md](demo-requests-and-billing.md)), now inside the site's frame |
 
 This is Phase 5 step 6 (decision 0025). There is no link to a live demo yet: it is added in step 7, when the demo is deployed.

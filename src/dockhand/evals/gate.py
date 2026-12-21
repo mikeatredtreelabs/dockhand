@@ -79,6 +79,7 @@ AFFECTS_NONE = (
     "src/dockhand/evals/__main__.py",
     "src/dockhand/evals/gate.py",
     "src/dockhand/evals/baselines.toml",
+    "src/dockhand/factory/",  # the software factory page reads GitHub (decision 0040)
     "src/dockhand/reply_numbers.py",  # the approval page's numbers check (decision 0039)
     "src/dockhand/__init__.py",
     "src/dockhand/agents/__init__.py",
@@ -251,6 +252,23 @@ def summary(results: list[AgentResult]) -> str:
     return "\n".join(lines)
 
 
+def notice(results: list[AgentResult]) -> str:
+    """The results as one GitHub annotation line. GitHub keeps annotations where its API can
+    read them, unlike the job summary, so the factory page (decision 0040) shows the scores
+    from this: "::notice title=Eval gate::billing 7/7 baseline 7 ok; ..."."""
+    if not results:
+        return "::notice title=Eval gate::no agents affected"
+    parts = [
+        f"{r.agent} {r.passed}/{r.total} baseline {r.baseline} {'ok' if r.ok else 'below'}"
+        for r in results
+    ]
+    return "::notice title=Eval gate::" + "; ".join(parts)
+
+
+def _in_github_actions() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the evals a change could affect.")
     parser.add_argument("--base", default="origin/main", help="compare with this branch")
@@ -274,6 +292,8 @@ def main() -> None:
     if os.environ.get("GITHUB_OUTPUT"):  # for the workflow's next steps
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
             file.write(f"agents={' '.join(agents)}\n")
+    if not agents and _in_github_actions():
+        print(notice([]))
     if args.list or not agents:
         return
 
@@ -288,6 +308,8 @@ def main() -> None:
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
             file.write("## Eval gate\n\n" + table + "\n")
+    if _in_github_actions():
+        print(notice(results))
     if not all(r.ok for r in results):
         sys.exit("Eval gate failed: an agent scored below its baseline.")
 
