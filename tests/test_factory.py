@@ -29,9 +29,11 @@ def iso(delta: timedelta = timedelta(0)) -> str:
     return (NOW - delta).isoformat().replace("+00:00", "Z")
 
 
-def issue(number, title, labels=(), state="open", state_reason=None):
+def issue(number, title, labels=(), state="open", state_reason=None, author="example"):
     return {
         "number": number,
+        "node_id": f"I_{number}",
+        "user": {"login": author},
         "title": title,
         "html_url": f"https://github.com/{REPO}/issues/{number}",
         "state": state,
@@ -42,9 +44,20 @@ def issue(number, title, labels=(), state="open", state_reason=None):
     }
 
 
-def pull(number, title, closes=None, state="open", merged=False, draft=False, branch=None):
+def pull(
+    number,
+    title,
+    closes=None,
+    state="open",
+    merged=False,
+    draft=False,
+    branch=None,
+    author="example",
+):
     return {
         "number": number,
+        "node_id": f"PR_{number}",
+        "user": {"login": author},
         "title": title,
         "html_url": f"https://github.com/{REPO}/pull/{number}",
         "body": f"Closes #{closes}\n\nWhat changed" if closes else "What changed",
@@ -216,6 +229,29 @@ def test_eval_scores_and_the_ai_review_appear_on_the_card():
     assert card.evals == [score]
     assert card.review == "No findings."
     assert ("AI review", "passed") in [(c.name, c.state) for c in card.checks]
+
+
+def test_only_the_owners_and_the_factorys_work_is_shown():
+    issues = [
+        issue(1, "Owner's idea"),
+        issue(2, "Decomposed spec", author="github-actions[bot]"),
+        issue(3, "Stranger's spec", ["spec"], author="stranger"),
+        issue(4, "Stranger's spec the owner approved", ["ready-to-build"], author="stranger"),
+    ]
+    pulls = [
+        pull(7, "Built by the factory", author="claude[bot]"),
+        pull(8, "From a fork", author="stranger"),
+    ]
+    kept_issues, kept_pulls = board.factory_work(issues, pulls, owner="example")
+    assert [i["number"] for i in kept_issues] == [1, 2, 4]
+    assert [p["number"] for p in kept_pulls] == [7]
+
+
+def test_a_strangers_issue_never_reaches_the_snapshot():
+    answers = _repo()
+    answers["issues"] = answers["issues"] + [issue(9, "Spam", ["spec"], author="stranger")]
+    snapshot = gather(GitHubReader(REPO, opener=FakeGitHub(answers)), NOW, Memo())
+    assert "spec-9" not in {c.key for c in snapshot.cards}
 
 
 # --- the agents panel and the totals ----------------------------------------------------
