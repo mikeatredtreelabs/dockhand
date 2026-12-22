@@ -148,12 +148,12 @@ flowchart LR
     D -- missing --> ADD["Add it, set its Stage"]
     D -- wrong Stage --> MOVE["Set its Stage"]
     D -- right --> NOTHING["Leave it"]
-    S --> GONE["Card left the page, not Done:<br/>archive it"]
+    S --> GONE["Card no longer on the page:<br/>closed unfinished: archive<br/>finished: Done; open: leave"]
 ```
 
 - The labels stay in charge. Dragging a card by hand doesn't start anything; the next sync puts it back. Only the `ready-to-build` label starts a build.
 - The board and the page show only the owner's and the factory's work (`board.factory_work`): anyone can open an issue on a public repository, and the Spec form labels it `spec`. A stranger's spec appears once the owner labels it `ready-to-build`.
-- The sync edits the board with `PROJECT_TOKEN`, a classic token with only the `project` scope (fine-grained tokens can't edit a personal account's board). It reads the repository with the workflow's own read-only token.
+- The sync edits the board with `PROJECT_TOKEN`, a classic token with only the `project` scope (fine-grained tokens can't edit a personal account's board). It reads the repository with the workflow's own read-only token. Pull requests start it through `pull_request_target`, which runs the code on `main`, never the pull request's own, so a branch can't reach the token.
 - Setup, once: `python -m dockhand.factory.project_board setup` with `PROJECT_TOKEN` set (or Actions → Project board → Run workflow → `setup`) creates the board, makes it public and adds the Stage field. GitHub's API can't edit views, so then open the board, set the view's layout to **Board** and its columns to **Stage**.
 
 ### The token detail

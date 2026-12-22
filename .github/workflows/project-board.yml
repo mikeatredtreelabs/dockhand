@@ -9,7 +9,10 @@ name: Project board
 on:
   issues:
     types: [opened, reopened, closed, labeled, unlabeled, edited]
-  pull_request:
+  # pull_request_target, not pull_request: it runs this workflow and the code as they are on
+  # main, never the pull request's own code, so a branch can't change what runs while
+  # PROJECT_TOKEN is present. The pull request's code is never checked out here.
+  pull_request_target:
     types: [opened, reopened, closed, ready_for_review, converted_to_draft, synchronize]
   # When a factory workflow starts or finishes, its card may change column
   workflow_run:
@@ -45,9 +48,11 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Pull requests from forks get no secrets, so there is nothing to sync for them
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Pull requests from forks never appear on the board, so don't spend a run on them
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
+      # Checks out main (the default for every event here, including pull_request_target);
+      # never pass the pull request's ref
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

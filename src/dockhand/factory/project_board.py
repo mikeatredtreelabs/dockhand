@@ -93,7 +93,10 @@ query($project: ID!, $after: String) {
         pageInfo { hasNextPage endCursor }
         nodes {
           id
-          content { ... on Issue { id } ... on PullRequest { id } }
+          content {
+            ... on Issue { id state stateReason }
+            ... on PullRequest { id state merged }
+          }
           stage: fieldValueByName(name: "Stage") {
             ... on ProjectV2ItemFieldSingleSelectValue { name }
           }
@@ -140,6 +143,9 @@ class Item:
     id: str
     content_id: str | None  # None for a draft note added on the board by hand
     stage: str | None
+    state: str = ""  # the issue's or pull request's own state, from GitHub
+    finished: bool = False  # merged, or closed as done
+    dropped: bool = False  # closed without merging, or closed as not planned
 
 
 @dataclass
@@ -213,11 +219,19 @@ def items(gql: GitHubGraphQL, project: Project) -> list[Item]:
     while True:
         page = gql.run(ITEMS, {"project": project.id, "after": after})["node"]["items"]
         for node in page["nodes"]:
+            content = node.get("content") or {}
+            closed = content.get("state") in ("CLOSED", "MERGED")
+            finished = bool(content.get("merged")) or (
+                closed and "stateReason" in content and content["stateReason"] != "NOT_PLANNED"
+            )
             found.append(
                 Item(
                     id=node["id"],
-                    content_id=(node.get("content") or {}).get("id"),
+                    content_id=content.get("id"),
                     stage=(node.get("stage") or {}).get("name"),
+                    state=content.get("state", ""),
+                    finished=finished,
+                    dropped=closed and not finished,
                 )
             )
         if not page["pageInfo"]["hasNextPage"]:
@@ -226,12 +240,14 @@ def items(gql: GitHubGraphQL, project: Project) -> list[Item]:
 
 
 def sync(gql: GitHubGraphQL, project: Project, cards: list[board.Card]) -> Changes:
-    """Add missing cards, move cards in the wrong column, archive cards that left the board.
+    """Add missing cards, move cards in the wrong column, and tidy cards the page no longer
+    shows.
 
-    A card leaves the board when its pull request is closed without merging or its spec is
-    closed as not planned. Only items in one of the six stages, other than Done, are archived:
-    notes and issues the owner put on the board by hand, without a stage, are left alone, and
-    finished work stays in Done after it drops off the Factory page."""
+    The page reads only recent activity (the newest pull requests, two weeks of runs), so a
+    card missing from it may simply be quiet. A missing card is therefore judged by its own
+    state, read from GitHub with the board's items: closed without merging, or as not planned,
+    is archived; merged or closed as done goes to Done; still open is left where it is. Notes
+    and issues the owner put on the board by hand, without a stage, are never touched."""
     names = stage_names()
     on_board = {item.content_id: item for item in items(gql, project) if item.content_id}
     changes = Changes()
@@ -261,9 +277,22 @@ def sync(gql: GitHubGraphQL, project: Project, cards: list[board.Card]) -> Chang
             },
         )
     for content_id, item in on_board.items():
-        if content_id not in wanted and item.stage in names.values() and item.stage != "Done":
+        if content_id in wanted or item.stage not in names.values() or item.stage == "Done":
+            continue
+        if item.dropped:
             gql.run(ARCHIVE_ITEM, {"project": project.id, "item": item.id})
             changes.archived += 1
+        elif item.finished:
+            gql.run(
+                SET_STAGE,
+                {
+                    "project": project.id,
+                    "item": item.id,
+                    "field": project.field_id,
+                    "option": project.options["Done"],
+                },
+            )
+            changes.moved.append(f"{item.stage} -> Done (finished, no longer on the page)")
     return changes
 
 

@@ -2,6 +2,7 @@
 GraphQL requests and records the changes, and the workflow is read as plain text."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -73,7 +74,11 @@ class FakeBoard:
             nodes = [
                 {
                     "id": i["id"],
-                    "content": {"id": i["content"]} if i["content"] else None,
+                    "content": (
+                        {"id": i["content"], **i.get("github", {"state": "OPEN"})}
+                        if i["content"]
+                        else None
+                    ),
                     "stage": {"name": i["stage"]} if i["stage"] else None,
                 }
                 for i in self.items
@@ -146,19 +151,48 @@ def test_sync_adds_moves_and_leaves_correct_cards():
     ]
 
 
-def test_a_card_that_left_the_page_is_archived_unless_done_or_placed_by_hand():
+def test_a_card_missing_from_the_page_is_judged_by_its_own_state():
+    # The page reads only recent activity, so a missing card may just be quiet
+    closed_pr = {"state": "CLOSED", "merged": False}
     fake = FakeBoard(
         items=[
-            {"id": "closed-pr", "content": "PR_8", "stage": "Checks"},
-            {"id": "old-done", "content": "PR_9", "stage": "Done"},
-            {"id": "owners-issue", "content": "I_50", "stage": None},
+            {"id": "quiet-open-pr", "content": "PR_7", "stage": "Review"},
+            {"id": "closed-pr", "content": "PR_8", "stage": "Checks", "github": closed_pr},
+            {
+                "id": "merged-pr",
+                "content": "PR_10",
+                "stage": "Review",
+                "github": {"state": "MERGED", "merged": True},
+            },
+            {
+                "id": "dropped-spec",
+                "content": "I_11",
+                "stage": "Idea",
+                "github": {"state": "CLOSED", "stateReason": "NOT_PLANNED"},
+            },
+            {
+                "id": "done-spec",
+                "content": "I_12",
+                "stage": "Ready",
+                "github": {"state": "CLOSED", "stateReason": "COMPLETED"},
+            },
+            {"id": "old-done", "content": "PR_9", "stage": "Done", "github": closed_pr},
+            {
+                "id": "owners-issue",
+                "content": "I_50",
+                "stage": None,
+                "github": {"state": "CLOSED", "stateReason": "NOT_PLANNED"},
+            },
             {"id": "a-note", "content": None, "stage": "Idea"},
         ]
     )
     project = project_board.load(gql(fake), "example")
     changes = project_board.sync(gql(fake), project, [])
-    assert changes.archived == 1
-    assert [v["item"] for n, v in fake.sent if n == "ARCHIVE_ITEM"] == ["closed-pr"]
+    archived = [v["item"] for n, v in fake.sent if n == "ARCHIVE_ITEM"]
+    to_done = [v["item"] for n, v in fake.sent if n == "SET_STAGE"]
+    assert archived == ["closed-pr", "dropped-spec"]
+    assert to_done == ["merged-pr", "done-spec"]
+    assert changes.archived == 2
 
 
 def test_sync_refuses_to_run_without_a_board():
@@ -197,6 +231,13 @@ def test_the_board_token_reaches_one_step_and_forks_get_nothing():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert text.count("secrets.PROJECT_TOKEN") == 1
     assert "github.event.pull_request.head.repo.full_name == github.repository" in text
+
+
+def test_pull_requests_never_run_their_own_code_with_the_token():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "pull_request_target:" in text
+    assert not re.search(r"^  pull_request:", text, re.MULTILINE)
+    assert "ref:" not in text  # the checkout stays on main
 
 
 def test_no_event_text_reaches_the_shell():
