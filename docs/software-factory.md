@@ -50,6 +50,7 @@ The pieces:
 | `.github/workflows/evals.yml` | The eval gate: runs the affected agents' evals and fails below their baselines (decision 0033) |
 | `.github/workflows/ai-review.yml` | The AI review: Claude reads the change against `AGENTS.md` and comments; never approves (decision 0034) |
 | `src/dockhand/factory/`, `/factory` | The factory page: reads the repository's activity and draws the board and the agents at work (decision 0040) |
+| `.github/workflows/project-board.yml` | Keeps the public GitHub Projects board "Dockhand software factory" in step with the same columns (decision 0041) |
 | Branch protection on `main` | Requires a pull request and the `python` and `evals` checks; applies to the owner too |
 
 ## Guards, and why each exists
@@ -135,6 +136,26 @@ Pull requests made in a Claude Code session, which close no spec, appear too, fr
 
 Code: `src/dockhand/factory/` (`github.py` reads GitHub, `board.py` places cards, `snapshot.py` gathers and keeps the picture for a minute), `src/dockhand/api/factory.py`, `web/app/(site)/factory/`. Settings: `FACTORY_REPO` and `GITHUB_READ_TOKEN` (a fine-grained token that can only read public repositories; optional locally, needed on the hosted API for GitHub's higher limit).
 
+### The GitHub Projects board
+
+The same board also lives on GitHub, as the public project "Dockhand software factory" (decision 0041), so the owner can see it beside the issues. A GitHub Action, `project-board.yml`, keeps it in step: whenever an issue or pull request changes, or a factory workflow starts or finishes (and every hour as a safety net), it runs `python -m dockhand.factory.project_board sync`. That works out every card's column with the Factory page's own code and moves the cards on the board to match, through a field called **Stage**.
+
+```mermaid
+flowchart LR
+    E["Issue or pull request changes,<br/>a factory workflow starts or ends,<br/>or the hourly safety net"] --> A["project-board.yml<br/>(read-only workflow token)"]
+    A --> S["Same snapshot as the Factory page<br/>(board.py decides each column)"]
+    S --> D{"Card on the board,<br/>in the right Stage?"}
+    D -- missing --> ADD["Add it, set its Stage"]
+    D -- wrong Stage --> MOVE["Set its Stage"]
+    D -- right --> NOTHING["Leave it"]
+    S --> GONE["Card left the page, not Done:<br/>archive it"]
+```
+
+- The labels stay in charge. Dragging a card by hand doesn't start anything; the next sync puts it back. Only the `ready-to-build` label starts a build.
+- The board and the page show only the owner's and the factory's work (`board.factory_work`): anyone can open an issue on a public repository, and the Spec form labels it `spec`. A stranger's spec appears once the owner labels it `ready-to-build`.
+- The sync edits the board with `PROJECT_TOKEN`, a classic token with only the `project` scope (fine-grained tokens can't edit a personal account's board). It reads the repository with the workflow's own read-only token.
+- Setup, once: `python -m dockhand.factory.project_board setup` with `PROJECT_TOKEN` set (or Actions → Project board → Run workflow → `setup`) creates the board, makes it public and adds the Stage field. GitHub's API can't edit views, so then open the board, set the view's layout to **Board** and its columns to **Stage**.
+
 ### The token detail
 
 GitHub does not let actions taken with a workflow's built-in token trigger other workflows, so a pull request opened that way would never get a CI run. The checkout step therefore does not keep the built-in token (`persist-credentials: false`), and the build pushes and opens its pull request as the Claude GitHub App. Those actions do trigger workflows, so CI runs on the pull request like on any other. Confirmed on the first real run (issue #2, pull request #3).
@@ -149,7 +170,7 @@ GitHub does not let actions taken with a workflow's built-in token trigger other
 - **Evals that block a merge** are built (decision 0033): every pull request, including the factory's, runs the evals of the agents it could affect and can't merge below their baselines (see `evals.md`, "The eval gate").
 - **An AI review that advises, not blocks** (decision 0034). AI reviewers raise false alarms, so its findings are comments for the owner, and CI and the eval gate stay the hard gates. It reviews once when a pull request opens and again when the owner adds the `re-review` label, rather than after every push, to keep subscription use low.
 - **Decomposition creates the small specs directly** (decision 0035) instead of proposing a split for approval first: a bad split costs closing a few issues, and nothing is built until the owner labels each small spec. They are linked by a checklist comment on the large spec rather than GitHub sub-issues, which keeps it simple; the checklist is edited by hand if specs are added or dropped later.
-- **A board on the website, read from GitHub** (decision 0040), rather than only a GitHub Projects board: Projects shows columns but nothing of what an agent is doing inside a step, and visitors need no GitHub account to see the website. The label stays the only thing that starts a build. A GitHub Projects board kept in step with the labels comes in a second pull request.
+- **A board on the website, read from GitHub** (decision 0040), rather than only a GitHub Projects board: Projects shows columns but nothing of what an agent is doing inside a step, and visitors need no GitHub account to see the website. The label stays the only thing that starts a build. A GitHub Projects board, kept in step by an Action using the same code, shows the same cards beside the issues (decision 0041).
 
 ## Setup (one time)
 

@@ -1,0 +1,76 @@
+name: Project board
+
+# Keeps the public GitHub Projects board "Dockhand software factory" in step with the factory
+# (decision 0041). It works out every card's column with the same code as the website's
+# Factory page (src/dockhand/factory/board.py), then adds and moves cards on the board.
+# The labels stay in charge: a card dragged by hand moves back on the next sync, and only the
+# ready-to-build label starts a build. Nothing here builds, merges or changes the repository.
+
+on:
+  issues:
+    types: [opened, reopened, closed, labeled, unlabeled, edited]
+  pull_request:
+    types: [opened, reopened, closed, ready_for_review, converted_to_draft, synchronize]
+  # When a factory workflow starts or finishes, its card may change column
+  workflow_run:
+    workflows: [Build from spec, Decompose spec, CI, Evals, AI review]
+    types: [requested, completed]
+  # A safety net for anything the events above miss
+  schedule:
+    - cron: "17 * * * *"
+  # Actions > Project board > Run workflow; "setup" creates the board the first time
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "sync, or setup to create the board"
+        required: true
+        default: sync
+        type: choice
+        options: [sync, setup]
+
+# Read-only to the repository; the board token is passed to one step only
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  actions: read
+  checks: read
+
+# One sync at a time; a newer event waits and replaces any older one still waiting
+concurrency:
+  group: project-board
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Pull requests from forks get no secrets, so there is nothing to sync for them
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install Python and dependencies
+        run: uv sync
+
+      - name: Sync the board
+        env:
+          # A classic token with only the `project` scope (edits boards, nothing else),
+          # stored as the PROJECT_TOKEN repository secret
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          # The workflow's own read-only token, for reading issues, pull requests and runs
+          GITHUB_READ_TOKEN: ${{ github.token }}
+          FACTORY_REPO: ${{ github.repository }}
+          PROJECT_OWNER: ${{ github.repository_owner }}
+          COMMAND: ${{ inputs.command || 'sync' }}
+        run: |
+          if [ -z "$PROJECT_TOKEN" ]; then
+            echo "No PROJECT_TOKEN secret yet; skipping (decision 0041)."
+            exit 0
+          fi
+          uv run python -m dockhand.factory.project_board "$COMMAND"
