@@ -72,3 +72,44 @@ class GitHubReader:
         except (urllib.error.URLError, TimeoutError, OSError):
             raise GitHubError(f"GitHub could not be reached for {path}") from None
         return json.loads(body)
+
+
+GRAPHQL = "https://api.github.com/graphql"
+
+
+class GitHubGraphQL:
+    """GitHub's GraphQL API, which is the only way to edit a Projects board. Used by the
+    board sync (project_board.py) with a classic token that has only the `project` scope
+    (decision 0041). Every request goes to the one fixed address; the query text comes from
+    this code and the values travel separately as variables, never pasted into the query."""
+
+    def __init__(self, token: str, opener: Opener = _open) -> None:
+        if not token:
+            raise ValueError("PROJECT_TOKEN is not set")
+        self._token = token
+        self._opener = opener
+        self.calls = 0
+
+    def run(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        body = json.dumps({"query": query, "variables": variables}).encode()
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "dockhand-factory-board",
+            "Authorization": f"Bearer {self._token}",
+        }
+        # S310: safe, the address is the fixed GRAPHQL constant
+        request = urllib.request.Request(GRAPHQL, data=body, headers=headers, method="POST")  # noqa: S310
+        self.calls += 1
+        try:
+            answer = json.loads(self._opener(request))
+        except urllib.error.HTTPError as error:
+            raise GitHubError(f"GitHub's GraphQL API answered {error.code}") from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise GitHubError("GitHub's GraphQL API could not be reached") from None
+        if answer.get("errors"):
+            # GitHub's messages say what was wrong (a missing scope, an unknown field) and
+            # never echo the token
+            messages = "; ".join(e.get("message", "?") for e in answer["errors"])
+            raise GitHubError(f"GitHub's GraphQL API refused the request: {messages}")
+        return answer["data"]

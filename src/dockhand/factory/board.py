@@ -96,6 +96,7 @@ class EvalResult:
 
 class Card(BaseModel):
     key: str
+    node_id: str = ""  # GitHub's id for the issue or pull request, for the Projects board
     kind: Literal["spec", "pr"]
     number: int
     title: str
@@ -270,6 +271,30 @@ def _with_pull(card: Card, pull: dict[str, Any], runs: list, details: Details) -
     return card
 
 
+# Who may put work on the board. The repository is public, so anyone can open an issue (the
+# Spec form even labels it `spec`) or a pull request; only the owner's work and the factory's
+# own (the Claude app, and the workflows' token that creates decomposed specs) is shown. A spec
+# anyone wrote still appears once the owner labels it ready-to-build.
+FACTORY_AUTHORS = ("claude[bot]", "github-actions[bot]")
+
+
+def factory_work(
+    issues: list[dict[str, Any]], pulls: list[dict[str, Any]], owner: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    trusted = {owner, *FACTORY_AUTHORS}
+
+    def author(record: dict[str, Any]) -> str:
+        return (record.get("user") or {}).get("login", "")
+
+    def labelled_ready(issue: dict[str, Any]) -> bool:
+        return READY_LABEL in {label["name"] for label in issue.get("labels", [])}
+
+    return (
+        [i for i in issues if author(i) in trusted or labelled_ready(i)],
+        [p for p in pulls if author(p) in trusted],
+    )
+
+
 def build_cards(
     issues: list[dict[str, Any]],
     pulls: list[dict[str, Any]],
@@ -299,6 +324,7 @@ def build_cards(
             number=number,
             title=issue["title"],
             url=issue["html_url"],
+            node_id=issue.get("node_id", ""),
             column="idea",
             source="spec",
             updated_at=parse_time(issue["updated_at"]),
@@ -345,6 +371,7 @@ def build_cards(
             number=pull["number"],
             title=pull["title"],
             url=pull["html_url"],
+            node_id=pull.get("node_id", ""),
             column="checks",
             source="session",
             updated_at=parse_time(pull.get("merged_at") or pull["updated_at"]),

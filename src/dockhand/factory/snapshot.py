@@ -132,6 +132,7 @@ def gather(reader: GitHubReader, now: datetime, memo: Memo) -> Snapshot:
         "pulls", {"state": "all", "sort": "updated", "direction": "desc", "per_page": 50}
     )
     runs = _runs(reader, now)
+    issues, pulls = board.factory_work(issues, pulls, owner=reader.repo.split("/")[0])
 
     merged = sorted(
         (
