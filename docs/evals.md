@@ -364,6 +364,10 @@ flowchart TB
 
 ## Results
 
+### Checked citations (decision 0042), 2026-12-31
+
+The eval gate on pull request #58 ran every agent's evals with the new `sources` field, the citation check and 22 `sources_include` checks: billing 7 of 7, brand support 8 of 8, briefing 5 of 5, damage 7 of 7, fulfillment 7 of 7, inventory 7 of 7, message screen 9 of 9, receiving 10 of 10, reply checker 8 of 8, supervisor 8 of 8. Every scenario passed on its first try, so every agent kept its baseline. $1.42 in all, in CI on its own ledger.
+
 ### On Haiku 5.5, for model routing
 
 2026-12-11, every agent with `--model haiku-5-5`, one run per scenario, to decide which agents can move to the `fast` tier (decision 0027). Agents that passed every scenario moved; the rest stay on Sonnet.

@@ -32,4 +32,5 @@ Option 3, strict, for all six agents.
 - It does not check that the excerpt supports the conclusion. That needs a judge model (option 2), not built.
 - A correction turn costs one more model call, and uses one of the run's 6 turns. The cheaper Haiku agents (receiving, fulfillment, brand support) may copy labels less exactly; the evals show whether they do.
 - Six prompt files and the harness changed, so the eval gate runs every agent's evals on this change. Locally, the six agents' evals are rerun on January's eval budget.
+- Measured on 2026-12-31 by the eval gate on pull request #58: every agent passed every scenario on its first try (all ten at their baselines), including the Haiku agents, for $1.42.
 - Not built still: hybrid search (keywords plus meaning) and reranking.
