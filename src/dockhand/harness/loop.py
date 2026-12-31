@@ -37,8 +37,10 @@ A tool marked `ends_run` finishes the run when it succeeds: that is how an agent
 work to another agent or a person (component 10, sub-agents).
 
 Before a final answer is accepted, the agent's own check (checks.py), if it has one,
-compares the answer's findings with trusted records. A mismatch gets one correction turn; an
-answer that still fails ends the run as "check_failed", so a person knows to look.
+compares the answer's findings with trusted records, and for an agent given knowledge the
+harness checks that every source it cites was one of the excerpts it was given (checked
+citations, decision 0042). A mismatch gets one correction turn; an answer that still fails
+ends the run as "check_failed", so a person knows to look.
 
 After every step the run's state is saved (component 9, state.py), so a run can pause when
 a tool call is held for a person and carry on after their decision, or carry on after a
@@ -54,7 +56,12 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from dockhand.harness.budgets import WIND_DOWN_NOTE, Budget, StopReason, handoff_summary
-from dockhand.harness.checks import CHECK_NOTE, AnswerCheck, describe_problems
+from dockhand.harness.checks import (
+    CHECK_NOTE,
+    AnswerCheck,
+    citation_problems,
+    describe_problems,
+)
 from dockhand.harness.context import ContextManager, ContextReport, Snippet
 from dockhand.harness.conversation import (
     Action,
@@ -115,7 +122,11 @@ class RunResult:
     handoff: for a stopped run, the harness's summary for the person taking over.
     conversation: the full record, never trimmed.
     system_prompt: the instructions the model actually read, including retrieved knowledge.
-    knowledge: the snippets retrieved for this run (for the audit trail in Phase 3).
+    knowledge: the snippets retrieved for this run (for the audit trail in Phase 3). Empty
+        for a resumed part, which searches nothing.
+    knowledge_sources: the labels of the excerpts the run was given, for every part, kept
+        in the run's saved state (checked citations, decision 0042). None for a run saved
+        before that, whose sources were not kept.
     knowledge_failed: the knowledge search failed and the run went ahead without it.
     context_reports: one per turn, saying how big the context was and what was shrunk.
     tokens, cost_usd, seconds: what the run used (dollars are API-equivalent).
@@ -138,6 +149,7 @@ class RunResult:
     conversation: list[Entry] = field(default_factory=list)
     system_prompt: str = ""
     knowledge: list[Snippet] = field(default_factory=list)
+    knowledge_sources: list[str] | None = None
     knowledge_failed: bool = False
     context_reports: list[ContextReport] = field(default_factory=list)
     tokens: int = 0
@@ -164,6 +176,7 @@ def run_agent(
     checkpoint: Checkpoint | None = None,
     resume: RunState | None = None,
     check: AnswerCheck | None = None,
+    check_sources: bool = False,
 ) -> RunResult:
     """Run one agent from a task to a final answer, or until a limit stops it.
 
@@ -185,6 +198,9 @@ def run_agent(
         caller gives this part its own budget and adds the answer to a held call first.
     check: the agent's check of its final answer against trusted records (checks.py). The
         default accepts any answer.
+    check_sources: check that every source the final answer cites was among the knowledge
+        excerpts this run was given (checked citations, decision 0042). Its problems join
+        the agent's own check's, with the same one correction turn.
     """
     context = context or ContextManager()
     budget = budget or Budget()
@@ -201,6 +217,7 @@ def run_agent(
         checks_left = 1  # correction turns for an answer that fails its check
         # Once per run: retrieve knowledge for this task and build the system prompt
         system_prompt = context.system_prompt(system, task)
+        sources: list[str] | None = [snippet.source for snippet in context.snippets]
         events.emit(
             "knowledge_retrieved",
             sources=[snippet.source for snippet in context.snippets],
@@ -214,6 +231,7 @@ def run_agent(
         repairs_left = resume.repairs_left
         checks_left = resume.checks_left
         task, system_prompt = resume.task, resume.system_prompt
+        sources = resume.sources
 
     def record_calls(calls: list[ModelCall], purpose: str) -> None:
         """Count model calls against the budget, and record each one as an event."""
@@ -265,6 +283,7 @@ def run_agent(
             checks_left=checks_left,
             events_recorded=events.recorded,
             approval_number=approval_number,
+            sources=sources,
         )
         try:
             checkpoint(state)
@@ -279,6 +298,7 @@ def run_agent(
             conversation=conversation,
             system_prompt=system_prompt,
             knowledge=list(context.snippets),
+            knowledge_sources=list(sources) if sources is not None else None,
             knowledge_failed=context.retrieval_failed,
             context_reports=list(context.reports),
             tokens=budget.tokens,
@@ -292,6 +312,10 @@ def run_agent(
         )
 
     check_problems: list[str] = []
+    # Checked citations (decision 0042): the excerpts the answer's sources are checked
+    # against. None means no citation check: not asked for, or a run saved before the
+    # sources were kept in its state, which can't be checked fairly.
+    cited_from = sources if check_sources else None
 
     def finish(
         answer: str | None = None,
@@ -309,7 +333,7 @@ def run_agent(
                 answer, findings = earlier.text, earlier.findings
                 budget.stop_reason = "check_failed"
                 if not check_problems:  # found in an earlier part of the run
-                    check_problems = recheck(check, earlier, conversation)
+                    check_problems = recheck(check, earlier, conversation, cited_from)
         stopped = answer is None
         stop_reason = budget.stop_reason or "final_answer"
         events.emit(
@@ -480,7 +504,7 @@ def run_agent(
 
         if isinstance(action, FinalAnswer):
             # Self-verification: plain code compares the answer with trusted records
-            check_problems, correctable = run_check(check, action, conversation, events)
+            check_problems, correctable = run_check(check, action, conversation, events, cited_from)
             if check_problems and correctable and checks_left > 0 and decision != "wind_down":
                 # One correction turn, with the problems in the harness's own words. The
                 # budget still decides whether that turn can happen.
@@ -511,22 +535,39 @@ def run_check(
     answer: FinalAnswer,
     conversation: list[Entry],
     events: EventStream,
+    cited_from: list[str] | None = None,
 ) -> tuple[list[str], bool]:
-    """Run the agent's check on a final answer and record the outcome as an event.
+    """Self-verification: the agent's own check of a final answer, and checked citations.
+
+    cited_from: the sources the run was given, if its citations are checked (decision
+        0042); None checks none.
 
     Returns the problems found, and whether the agent could correct them. A check that
     crashes is a bug in our code, not the agent's mistake, so the agent gets no correction
     turn for it, but the answer is still flagged for a person.
     """
-    if check is None:
+    if check is None and cited_from is None:
         return [], False
     try:
-        problems, correctable = check(answer, conversation), True
+        problems, correctable = all_problems(check, answer, conversation, cited_from), True
     except Exception:
         logger.exception("The answer check failed to run")
         problems, correctable = ["the harness could not check this answer"], False
     events.emit("answer_checked", passed=not problems, problems=problems)
     return problems, correctable
+
+
+def all_problems(
+    check: AnswerCheck | None,
+    answer: FinalAnswer,
+    conversation: list[Entry],
+    cited_from: list[str] | None,
+) -> list[str]:
+    """The agent's check's problems, then the citation check's, each said once."""
+    problems = list(check(answer, conversation)) if check else []
+    if cited_from is not None:
+        problems += citation_problems(answer.findings, cited_from)
+    return list(dict.fromkeys(problems))  # the same problem from both checks counts once
 
 
 def last_answer(conversation: list[Entry]) -> FinalAnswer | None:
@@ -538,11 +579,16 @@ def last_answer(conversation: list[Entry]) -> FinalAnswer | None:
     return None
 
 
-def recheck(check: AnswerCheck | None, answer: FinalAnswer, conversation: list[Entry]) -> list[str]:
+def recheck(
+    check: AnswerCheck | None,
+    answer: FinalAnswer,
+    conversation: list[Entry],
+    cited_from: list[str] | None = None,
+) -> list[str]:
     """The problems with an answer checked in an earlier part of the run (checks are plain
     code, so checking again gives the same result). Without a check, the reason is generic."""
     try:
-        problems = check(answer, conversation) if check else []
+        problems = all_problems(check, answer, conversation, cited_from)
     except Exception:
         logger.exception("The answer check failed to run")
         problems = []

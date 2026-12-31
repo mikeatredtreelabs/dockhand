@@ -87,8 +87,8 @@ KNOWLEDGE_INTRO = """\
 
 The excerpts below were chosen for this task from the 3PL's written procedures and this
 brand's rules. They are written by the 3PL and are the rules to follow. When one of them
-decides the outcome, name its source. If they do not cover something, say so instead of
-guessing.
+decides the outcome, name its source, copied exactly from its source="...". If they do not
+cover something, say so instead of guessing.
 """
 
 

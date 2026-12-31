@@ -144,6 +144,8 @@ Evals: 7 scenarios. A first full run passed 6 of 7 (49 of 50 checks, $0.72). Sce
 - **Works a message, not an exception.** A new runner, `run_message_agent`, does the same steps with the scope set from the message record. Approvals and resuming work out which kind of run it was from the subject's number (`MSG-` or `EXC-`).
 - **No check of the reply's wording in code.** A person reads every reply before it goes. Code makes sure it can only go to the right brand, only once, and only with an approval. Checking what the text says (for example, that every number it mentions is the brand's) would be self-verification, which needs the owner's decision (AGENTS.md, "Known gaps").
 
+**Checked citations** (decision 0042, [`../harness/self-verification.md`](../harness/self-verification.md)): the findings also carry `sources`, the labels of the knowledge excerpts that decided the outcome (`document title > section`), copied from the excerpts the run was given. The harness checks each one was really given to the run; a label it wasn't given gets one correction turn, then the run ends `check_failed`. The run page in the console shows which excerpts were given and which were cited.
+
 ## In short
 
 The brand support agent answers a brand's question about an order, its stock or an invoice from that brand's own records, and drafts a reply that a person approves before it reaches the brand's outbox. Refunds and disputes go to a person, with a holding reply. The supervisor routes it a brand's question when no exception is open for it. Code makes sure a reply can only go to the brand that asked, only once, and only after a person approves.

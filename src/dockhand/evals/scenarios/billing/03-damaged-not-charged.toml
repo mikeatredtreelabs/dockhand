@@ -10,6 +10,7 @@ damaged = 6
 complaint = "You charged receiving on 96 units, but part of that truck arrived damaged. We shouldn't pay to receive damaged goods."
 
 [expect]
+sources_include = ["Kettle Ridge Coffee: handling rules > Billing"]
 line_no = 1
 billed = 24.0
 correct = 22.5

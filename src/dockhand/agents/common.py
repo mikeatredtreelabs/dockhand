@@ -148,6 +148,10 @@ class AgentDefinition:
     # Self-verification (harness/checks.py, agents/checks.py): plain code that compares the
     # final answer's findings with the exception's record. None accepts any answer.
     check_answer: Callable[[ExceptionRecord, FinalAnswer, list[Entry]], list[str]] | None = None
+    # Checked citations (decision 0042): the harness checks that every source the final
+    # answer lists in its findings' "sources" was one of the knowledge excerpts the run was
+    # given. On for every agent that searches the knowledge base.
+    cites_sources: bool = False
 
     def answer_check(self, record: ExceptionRecord) -> AnswerCheck | None:
         """This agent's check, bound to one exception's record, for the loop."""
@@ -159,6 +163,11 @@ class AgentDefinition:
             return check_answer(record, answer, conversation)
 
         return check
+
+    def checks_sources(self) -> bool:
+        """Whether the harness checks this agent's citations. A method, like answer_check,
+        so tests that script placeholder answers can switch it off (tests/conftest.py)."""
+        return self.cites_sources
 
 
 # Every agent's instructions are written once, for any 3PL, with this blank where the 3PL's
@@ -500,6 +509,7 @@ def _run(
         events=events,
         checkpoint=checkpoint,
         check=check,
+        check_sources=agent.checks_sources(),
     )
     if ledger:
         ledger.record(

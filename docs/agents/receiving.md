@@ -132,6 +132,8 @@ Since component 10 the supervisor can hand this agent a message from floor staff
 - **Instructions with a fixed answer shape.** The proposal is predictable for a supervisor to read, and its structured findings are scored by the evals (8 scenarios, all passing at $0.99 for a full run; see `../evals.md`). Every run records its instructions version (component 8), and since decision 0029 the instructions live in a prompt file, `agents/prompts/receiving.md` (see [prompt-files.md](prompt-files.md)).
 - **Proposals only.** The agent has no tools that change anything. `adjust_expected_qty` and `notify_brand` arrive once permission tiers and approvals exist (Phase 3).
 
+**Checked citations** (decision 0042, [`../harness/self-verification.md`](../harness/self-verification.md)): the findings also carry `sources`, the labels of the knowledge excerpts that decided the outcome (`document title > section`), copied from the excerpts the run was given. The harness checks each one was really given to the run; a label it wasn't given gets one correction turn, then the run ends `check_failed`. The run page in the console shows which excerpts were given and which were cited.
+
 ## In short
 
 The receiving agent takes one receiving-shortage exception, looks up what was promised, what arrived and what the brand's rules say, does the math per SKU, and proposes a resolution for a person to approve. Since Phase 2 it also follows the warehouse's written procedures and the brand's fuller rules, retrieved from the knowledge base for each run. It can only read, it can only see its own brand's documents and rules, and it logs in as a database user that cannot write anything.

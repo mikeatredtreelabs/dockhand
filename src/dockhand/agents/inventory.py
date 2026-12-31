@@ -77,6 +77,7 @@ INVENTORY = AgentDefinition(
     # Self-verification: its findings are checked against the exception's record
     check_answer=inventory_check,
     knowledge_limit=8,
+    cites_sources=True,  # checked citations (decision 0042)
 )
 
 

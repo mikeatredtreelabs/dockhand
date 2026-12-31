@@ -164,6 +164,8 @@ Since component 10 the supervisor can hand this agent a message from floor staff
 - **The default retrieval limit.** Measured, not assumed: 5 sections found both needed rules for every brand.
 - **Proposals only, for now.** Reallocating within limits and pausing to ask a brand are Phase 3's permission tiers.
 
+**Checked citations** (decision 0042, [`../harness/self-verification.md`](../harness/self-verification.md)): the findings also carry `sources`, the labels of the knowledge excerpts that decided the outcome (`document title > section`), copied from the excerpts the run was given. The harness checks each one was really given to the run; a label it wasn't given gets one correction turn, then the run ends `check_failed`. The run page in the console shows which excerpts were given and which were cited.
+
 ## In short
 
 The fulfillment agent takes an order the picker couldn't fill, looks for the missing units on other shelves and on trucks due before the deadline, and if neither works, proposes holding the order, counting the shelf and asking the brand what its rules say to ask. The simulator now makes short picks and keeps reserve stock, so the agent has real cases to work on. It reads orders without ever seeing customer names, because its database user has no permission on that column. It runs on the same shared code as the other two agents and is scored by 7 eval scenarios.

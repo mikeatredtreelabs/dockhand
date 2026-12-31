@@ -6,6 +6,7 @@ expected = 160
 counted = 158
 
 [expect]
+sources_include = ["Barkwell Pet Provisions: handling rules > Inventory adjustments"]
 action = "adjust"
 approver = "inventory_lead"
 notify_brand = true

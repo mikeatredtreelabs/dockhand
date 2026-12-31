@@ -144,6 +144,8 @@ Evals: 7 of 7, 62 of 62 checks, $1.15 (see [`../evals.md`](../evals.md)).
 - **Lines billed too low are not re-billed.** The procedure says so; the agent only ever asks for money back.
 - **A reply drafted, never sent.** Sending is the brand support agent's job, with a person's approval (decision 0015).
 
+**Checked citations** (decision 0042, [`../harness/self-verification.md`](../harness/self-verification.md)): the findings also carry `sources`, the labels of the knowledge excerpts that decided the outcome (`document title > section`), copied from the excerpts the run was given. The harness checks each one was really given to the run; a label it wasn't given gets one correction turn, then the run ends `check_failed`. The run page in the console shows which excerpts were given and which were cited.
+
 ## In short
 
 The billing agent checks a disputed invoice line against the brand's contract and the warehouse's own records. If the line was billed too high, it asks for a credit that a person must approve, and code, not the model, works out the amount. If the invoice is right, it says so and explains the charge. Either way it drafts a reply for a person to send. The simulator invoices every brand weekly and plants realistic mistakes, so there are always real disputes to work on.

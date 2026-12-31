@@ -2,7 +2,8 @@
 agent looked up, and whether the checker should flag it.
 
 The checker reads text only, so a scenario gives that text directly; nothing is loaded
-into the warehouse tables except a fresh warehouse, for the 3PL's name and the clock:
+into the warehouse tables except a fresh warehouse, for the 3PL's name and the clock (set to
+REVIEW_TIME, after the scenarios' dates):
 
     brand = "kettle-ridge"
     message = "Do you have tracking for order ORD-000149?"
@@ -19,6 +20,7 @@ into the warehouse tables except a fresh warehouse, for the 3PL's name and the c
 The answer key is compared with the checker's findings like any agent's.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -26,7 +28,7 @@ import psycopg
 from dockhand.agents.common import run_review_agent
 from dockhand.agents.reply_check import REPLY_CHECK, ReplyDraft
 from dockhand.evals.scenarios import Scenario
-from dockhand.evals.setup import START_TIME
+from dockhand.evals.setup import START_TIME, set_warehouse_clock
 from dockhand.harness.loop import Model, RunResult
 from dockhand.harness.routing import ModelRouter
 from dockhand.harness.tools import RunScope
@@ -34,6 +36,12 @@ from dockhand.reply_numbers import Lookup
 from dockhand.runs.ledger import RunLedger
 from dockhand.warehouse import catalog
 from dockhand.warehouse.db import AgentConnection, reset_warehouse
+
+# The warehouse's "now" for every scenario: after each shipment and delivery the scenarios'
+# lookups mention (the latest is 14 December) and before the one parcel still in transit is
+# due (16 December). Left at the fresh warehouse's 1 December, the checker was told the
+# parcels shipped two weeks in the future and sometimes, fairly, flagged a correct reply.
+REVIEW_TIME = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
 
 
 def check(scenario: Scenario) -> None:
@@ -53,6 +61,7 @@ def check(scenario: Scenario) -> None:
 def load(conn: psycopg.Connection, scenario: Scenario) -> str:
     """A fresh warehouse; returns the subject recorded with the checker's run."""
     reset_warehouse(conn, START_TIME)
+    set_warehouse_clock(conn, REVIEW_TIME)
     return f"EVAL-{scenario.id}"
 
 

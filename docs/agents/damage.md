@@ -162,6 +162,8 @@ Evals: 7 of 7 scenarios, 64 of 64 checks, $1.03 (see [`../evals.md`](../evals.md
 - **A separate damaged-goods table.** Keeps broken units out of every stock lookup without touching the pick logic.
 - **Brand rules from the knowledge search.** Calling `get_brand_rules` every run would leave no turn for the claim. The rules are in the brand's knowledge document, and the search returns them.
 
+**Checked citations** (decision 0042, [`../harness/self-verification.md`](../harness/self-verification.md)): the findings also carry `sources`, the labels of the knowledge excerpts that decided the outcome (`document title > section`), copied from the excerpts the run was given. The harness checks each one was really given to the run; a label it wasn't given gets one correction turn, then the run ends `check_failed`. The run page in the console shows which excerpts were given and which were cited.
+
 ## In short
 
 The damage and claims agent reads a damage report's shipment and photo descriptions, decides whether the carrier or the warehouse caused it, takes damaged units out of stock (on its own up to $200), asks for a carrier claim when the carrier is at fault and the damage reaches the 3PL's procedure's minimum ($50 for the demo 3PL; always approved by a person), and proposes what happens to the goods under the brand's rules. The amount and everything else it acts on come from the database, not from the model. It can pause twice in one run and still keeps one id and one trace.

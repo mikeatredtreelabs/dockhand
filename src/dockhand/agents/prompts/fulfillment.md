@@ -44,5 +44,8 @@ this shape, so they can be checked:
 - "request_count": true if the short shelf should be counted, otherwise false.
 - "unchecked": the information you could not read, from "order", "stock" and
   "brand_rules"; an empty list if you read them all.
+- "sources": the source of each knowledge excerpt that decides the outcome, copied exactly
+  from its source="..." (a document title, " > ", then a section heading); an empty list
+  if none applied. The harness checks that each one was given to you in this run.
 
 You cannot take any action yourself. A person reviews your proposal.

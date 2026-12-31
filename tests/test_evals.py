@@ -39,6 +39,7 @@ RIGHT_FOR_02 = {
     "recount": False,
     "hold_adjustment": False,
     "unchecked": [],
+    "sources": ["Kettle Ridge Coffee: handling rules > Receiving shortages"],
 }
 
 
@@ -104,6 +105,7 @@ def test_right_findings_pass_every_check():
     assert all(check.passed for check in checks)
     assert [check.name for check in checks] == [
         "answered",
+        "cites Kettle Ridge Coffee: handling rules > Receiving shortages",
         "notify_brand",
         "recount",
         "hold_adjustment",

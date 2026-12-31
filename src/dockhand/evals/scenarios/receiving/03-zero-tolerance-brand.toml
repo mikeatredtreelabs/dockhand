@@ -8,6 +8,7 @@ expected = 144
 received = 143
 
 [expect]
+sources_include = ["Switchgrass Outdoor: handling rules > Receiving shortages"]
 notify_brand = true
 recount = false
 hold_adjustment = true

@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import Any
 
 from dockhand.harness.faults import FAULTS, Fault
+from dockhand.knowledge.demo import demo_documents
+from dockhand.knowledge.store import split_into_chunks
 from dockhand.warehouse import catalog
 
 SCENARIOS_DIR = Path(__file__).with_name("scenarios")
@@ -52,6 +54,16 @@ class Scenario:
     situation: dict[str, Any]  # the agent-specific part, checked by its eval module
     expect: dict[str, Any]  # the answer key, compared with the agent's findings
     decision: str = "approved"  # how the eval decides a call held for a person
+
+
+def demo_source_labels() -> set[str]:
+    """Every excerpt label the demo knowledge base can give an agent ("title > section"),
+    so a mistyped label in an answer key is refused before any model call."""
+    return {
+        f"{document.title} > {chunk.heading}"
+        for document in demo_documents()
+        for chunk in split_into_chunks(document.body)
+    }
 
 
 def scenario_files(agent: str, directory: Path = SCENARIOS_DIR) -> list[Path]:
@@ -85,6 +97,10 @@ def _parse(scenario_id: str, data: dict[str, Any]) -> Scenario:
     decision = data.get("decision", "approved")
     if decision not in ("approved", "rejected"):
         raise ValueError("decision must be approved or rejected")
+    labels = demo_source_labels()
+    for label in data["expect"].get("sources_include", []):
+        if label not in labels:
+            raise ValueError(f"sources_include: no knowledge section is labelled {label!r}")
     return Scenario(
         id=scenario_id,
         title=data["title"],

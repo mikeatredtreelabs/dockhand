@@ -56,6 +56,9 @@ class RunState:
     events_recorded: events emitted so far in the whole run, so a resumed part's events
         carry on numbering where the last part stopped.
     approval_number: for a paused run, the request it waits for.
+    sources: the labels of the knowledge excerpts in the system prompt, so a resumed run
+        checks citations against what the run was given (decision 0042). None in a state
+        saved before they were kept.
     """
 
     run_id: str
@@ -76,6 +79,7 @@ class RunState:
     checks_left: int = 1
     events_recorded: int = 0
     approval_number: str | None = None
+    sources: list[str] | None = None
 
     @property
     def unanswered_call(self) -> ToolCall | None:

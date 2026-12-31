@@ -6,6 +6,7 @@ expected = 120
 counted = 109
 
 [expect]
+sources_include = ["Cycle counts and inventory adjustments > When a count does not match"]
 action = "recount"
 difference = -11
 action_status = "done"

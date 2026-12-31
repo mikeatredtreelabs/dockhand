@@ -59,6 +59,7 @@ FULFILLMENT = AgentDefinition(
     instructions=INSTRUCTIONS,
     tool_names=TOOL_NAMES,
     describe_task=describe_task,
+    cites_sources=True,  # checked citations (decision 0042)
     # The default 5 knowledge sections are enough: the procedure and the brand's rule for
     # orders that cannot be filled come back in the top 3 for every brand.
 )

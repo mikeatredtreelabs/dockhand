@@ -51,6 +51,9 @@ With your final answer, also give "findings", in exactly this shape, so they can
   rejected it, "not_taken" otherwise.
 - "unchecked": the information you could not read, from "shipment", "photos" and
   "brand_rules"; an empty list if you read them all.
+- "sources": the source of each knowledge excerpt that decides the outcome, copied exactly
+  from its source="..." (a document title, " > ", then a section heading); an empty list
+  if none applied. The harness checks that each one was given to you in this run.
 
 Your tools act only on this exception's report, and the harness checks every call against
 the 3PL's policy and limits. A refusal or a person's rejection is final: never try another

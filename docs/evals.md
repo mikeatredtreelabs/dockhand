@@ -136,7 +136,8 @@ The agent writes its proposal as text for a supervisor, and free text is hard to
   "notify_brand": true,
   "recount": false,
   "hold_adjustment": false,
-  "unchecked": []
+  "unchecked": [],
+  "sources": ["Kettle Ridge Coffee: handling rules > Receiving shortages"]
 }
 ```
 
@@ -147,6 +148,7 @@ The agent writes its proposal as text for a supervisor, and free text is hard to
 | `recount` | The procedure requires a second person to recount before reporting (over 10% short on a SKU, or over $250 in total) |
 | `hold_adjustment` | The expected quantity must not be adjusted until the brand confirms |
 | `unchecked` | Documents the agent could not read: `asn`, `receipt`, `brand_rules` |
+| `sources` | The knowledge excerpts that decided the outcome, by label (`document title > section`), copied from the excerpts the run was given. All six agents that search the knowledge base give it, and the harness checks every label was given to the run (checked citations, decision 0042) |
 
 The inventory agent's findings are a single shelf: `sku`, `location`, `expected`, `counted`, `difference`, `found_elsewhere`, `action` (`relocate`, `none`, `recount` or `adjust`), `approver`, `notify_brand`, `unchecked`, and since Phase 3 `action_status` (`done`, `rejected` or `not_taken`; `awaiting_approval` before component 9) and `approval_request` (see [agents/inventory.md](agents/inventory.md)). The fulfillment agent's are one order's short line: `order_number`, `sku`, `ordered`, `found`, `alternate_location`, `incoming_asn`, `action` (`reallocate`, `wait_for_receipt` or `hold`), `ask_brand` (`split`, `cancel_line` or null), `request_count` and `unchecked` (see [agents/fulfillment.md](agents/fulfillment.md)). The damage agent's are one damage report: `damage_number`, `sku`, `damaged_qty`, `value`, `source`, `cause` (`carrier` or `warehouse`), `claim`, `disposition` (`dispose`, `hold_for_brand` or null), `notify_brand`, `damage_status`, `claim_status` and `unchecked` (see [agents/damage.md](agents/damage.md)).
 
@@ -179,16 +181,19 @@ flowchart TB
     C --> C3["Plain fields: notify_brand, action,<br/>approver, difference..."]
     C --> C4["unchecked includes what it should"]
     C --> C5["null_fields: findings that must be null"]
+    C --> C6["sources_include: excerpts that must be cited,<br/>else 'not retrieved' or 'retrieved, not cited'"]
     C1 --> V{"Every check passed?"}
     C2 --> V
     C3 --> V
     C4 --> V
     C5 --> V
+    C6 --> V
     V -->|yes| PASS["Scenario passes"]
     V -->|no| FL["Scenario fails; each failed check says expected and got"]
 ```
 
 - **"Must be empty" is a check too.** TOML has no `null`, so `null_fields = ["alternate_location"]` lists findings that must be null. A fulfillment answer that proposes picking from a shelf without enough stock fails `alternate_location: expected nothing, got R-02-01`.
+- **Retrieval or the model?** (decision 0042) `sources_include = ["Kettle Ridge Coffee: handling rules > Receiving shortages"]` lists excerpts a correct answer must cite. When one isn't cited, the check says why: `not retrieved` means the knowledge search never gave the agent that excerpt (fix the knowledge or the search), `retrieved, not cited` means the agent had it and didn't rely on it (fix the instructions). A label that names no section of the demo knowledge base is refused when the scenario loads. 22 of the six searching agents' 46 scenarios have it, where one procedure section or brand rule decides the outcome; the others (tool outages, another brand's documents, outcomes no single rule decides) don't.
 - **Only what the answer key names is checked.** A scenario about tolerance doesn't check `hold_adjustment` unless it matters there.
 - **Exact comparisons in plain code.** True/false values are compared with `is`, so `0` doesn't pass for `false`. Each check is one line you can read.
 - **A failure explains itself**, for example `notify_brand: expected true, got false`.
@@ -359,6 +364,10 @@ flowchart TB
 
 ## Results
 
+### Checked citations (decision 0042), 2026-12-31
+
+The eval gate on pull request #58 ran every agent's evals with the new `sources` field, the citation check and 22 `sources_include` checks: billing 7 of 7, brand support 8 of 8, briefing 5 of 5, damage 7 of 7, fulfillment 7 of 7, inventory 7 of 7, message screen 9 of 9, receiving 10 of 10, reply checker 8 of 8, supervisor 8 of 8. Every scenario passed on its first try, so every agent kept its baseline. $1.42 in all, in CI on its own ledger.
+
 ### On Haiku 5.5, for model routing
 
 2026-12-11, every agent with `--model haiku-5-5`, one run per scenario, to decide which agents can move to the `fast` tier (decision 0027). Agents that passed every scenario moved; the rest stay on Sonnet.
@@ -410,6 +419,8 @@ A brand support scenario gives the brand's `message`, with `{order}`, `{other_or
 ### The checkers
 
 The reply checker and the message screen (decision 0039, [agents/checkers.md](agents/checkers.md)) have evals like any agent. A reply checker scenario gives the brand's `message`, the `draft` and the `[[lookups]]` (tool, input, output) directly, and expects `verdict`; a message screen scenario gives the brand's `message` and expects `verdict` and `category`. First runs, 2026-12-21, on Haiku: **reply checker 8 of 8, 16 of 16 checks, $0.02; message screen 9 of 9, 27 of 27 checks, $0.01**, one turn each.
+
+Fixed on 2026-12-31: the reply checker's scenarios ran with the fresh eval warehouse's clock (1 December), while their lookups say parcels shipped on 10 to 14 December, so the checker was told the shipments were in the future and sometimes flagged scenario 01's correct reply (it failed twice in a row in one eval gate run). The loader now sets the warehouse's clock to 15 December, 09:00 UTC (`REVIEW_TIME` in `evals/reply_check.py`), after every date the scenarios mention. Run twice locally afterwards: 01 passed both times; 05 failed once on a borderline point (the draft names "our billing team", which the lookup doesn't), the kind of variation the gate's one retry covers.
 
 | Reply checker | Expected |
 |---|---|
