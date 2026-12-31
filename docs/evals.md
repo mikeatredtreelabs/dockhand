@@ -420,6 +420,8 @@ A brand support scenario gives the brand's `message`, with `{order}`, `{other_or
 
 The reply checker and the message screen (decision 0039, [agents/checkers.md](agents/checkers.md)) have evals like any agent. A reply checker scenario gives the brand's `message`, the `draft` and the `[[lookups]]` (tool, input, output) directly, and expects `verdict`; a message screen scenario gives the brand's `message` and expects `verdict` and `category`. First runs, 2026-12-21, on Haiku: **reply checker 8 of 8, 16 of 16 checks, $0.02; message screen 9 of 9, 27 of 27 checks, $0.01**, one turn each.
 
+Fixed on 2026-12-31: the reply checker's scenarios ran with the fresh eval warehouse's clock (1 December), while their lookups say parcels shipped on 10 to 14 December, so the checker was told the shipments were in the future and sometimes flagged scenario 01's correct reply (it failed twice in a row in one eval gate run). The loader now sets the warehouse's clock to 15 December, 09:00 UTC (`REVIEW_TIME` in `evals/reply_check.py`), after every date the scenarios mention. Run twice locally afterwards: 01 passed both times; 05 failed once on a borderline point (the draft names "our billing team", which the lookup doesn't), the kind of variation the gate's one retry covers.
+
 | Reply checker | Expected |
 |---|---|
 | 01 A correct tracking reply | ok |
