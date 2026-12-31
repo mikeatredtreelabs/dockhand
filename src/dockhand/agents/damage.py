@@ -68,6 +68,7 @@ DAMAGE = AgentDefinition(
     # the brand's damage rule as low as 10th, because each brand's other rules (returns,
     # adjustments) also mention damage. 12 finds all of them; each section is short.
     knowledge_limit=12,
+    cites_sources=True,  # checked citations (decision 0042)
 )
 
 

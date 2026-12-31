@@ -72,6 +72,8 @@ export default function RunTracePage() {
         )}
       </Card>
 
+      <SourcesCard events={data.events} />
+
       <Card title={`Every step (${data.events.length})`}>
         <ol className="space-y-2">
           {data.events.map((e) => (
@@ -80,6 +82,54 @@ export default function RunTracePage() {
         </ol>
       </Card>
     </div>
+  );
+}
+
+// Checked citations (decision 0042): the knowledge excerpts the run was given, and which of
+// them the final answer says it relied on. The harness checks that every cited source was
+// given; this card shows the same thing to a person. Labels are shown as text, never HTML.
+function SourcesCard({ events }: { events: RunEvent[] }) {
+  const retrieved = events.find((e) => e.kind === "knowledge_retrieved");
+  const ended = [...events].reverse().find((e) => e.kind === "run_ended");
+  const given = Array.isArray(retrieved?.data.sources) ? (retrieved.data.sources as string[]) : [];
+  const findings = ended?.data.findings as Record<string, unknown> | null | undefined;
+  const cited = Array.isArray(findings?.sources)
+    ? (findings.sources as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  if (!retrieved && cited.length === 0) return null;
+  const same = (label: string) => label.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  const givenSet = new Set(given.map(same));
+  const citedSet = new Set(cited.map(same));
+  const invented = cited.filter((label) => !givenSet.has(same(label)));
+  return (
+    <Card title="Knowledge and sources cited">
+      {given.length === 0 ? (
+        <p className="text-sm text-slate-500">
+          {retrieved?.data.failed
+            ? "The knowledge search failed; the agent worked without it."
+            : "No knowledge was retrieved."}
+        </p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {given.map((label, i) => (
+            <li key={`${label}-${i}`} className="flex gap-2">
+              <span className={citedSet.has(same(label)) ? "font-medium text-emerald-700" : "text-slate-400"}>
+                {citedSet.has(same(label)) ? "Cited" : "Not cited"}
+              </span>
+              <span>{label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {invented.length > 0 && (
+        <p className="mt-2 text-sm text-red-700">
+          Cited but never given to the agent: {invented.join("; ")}
+        </p>
+      )}
+      {ended && !Array.isArray(findings?.sources) && given.length > 0 && (
+        <p className="mt-2 text-sm text-slate-500">The final answer lists no sources.</p>
+      )}
+    </Card>
   );
 }
 

@@ -46,5 +46,8 @@ this shape, so they can be checked:
   this a repeat issue, otherwise false (false if you could not read the history).
 - "unchecked": the documents you could not read, from "asn", "receipt", "brand_rules" and
   "history"; an empty list if you read them all.
+- "sources": the source of each knowledge excerpt that decides the outcome, copied exactly
+  from its source="..." (a document title, " > ", then a section heading); an empty list
+  if none applied. The harness checks that each one was given to you in this run.
 
 You cannot take any action yourself. A person reviews your proposal.

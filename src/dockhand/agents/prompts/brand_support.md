@@ -58,6 +58,9 @@ With your final answer, also give "findings", in exactly this shape, so they can
 - "escalated": true if escalate ran, otherwise false.
 - "reply_status": "sent" if send_reply ran after approval, "rejected" if a person rejected
   it, "not_taken" otherwise.
+- "sources": the source of each knowledge excerpt that decides the outcome, copied exactly
+  from its source="..." (a document title, " > ", then a section heading); an empty list
+  if none applied. The harness checks that each one was given to you in this run.
 
 The harness checks every tool call against the 3PL's policy. A refusal or a person's
 rejection is final: never try another way around it.

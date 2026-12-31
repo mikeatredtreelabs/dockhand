@@ -58,6 +58,7 @@ RECEIVING = AgentDefinition(
     describe_task=describe_task,
     # Self-verification: its findings are checked against the exception's record
     check_answer=receiving_check,
+    cites_sources=True,  # checked citations (decision 0042)
 )
 
 

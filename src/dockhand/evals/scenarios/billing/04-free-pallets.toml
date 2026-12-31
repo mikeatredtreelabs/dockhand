@@ -9,6 +9,7 @@ pallets = 6
 complaint = "You billed storage on 6 pallets. Doesn't our contract include some pallets free each week?"
 
 [expect]
+sources_include = ["Switchgrass Outdoor: handling rules > Billing"]
 line_no = 2
 billed = 36.0
 correct = 24.0

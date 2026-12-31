@@ -11,6 +11,11 @@ is true. Three keys mean more:
 - `unchecked_includes`: documents the agent must say it could not read.
 - `null_fields`: findings that must be null (TOML has no null, so they are listed by name),
   for example a shelf the agent must not propose picking from.
+- `sources_include`: the knowledge excerpts a correct answer must cite in its "sources"
+  (checked citations, decision 0042), by label ("document title > section"). One check
+  each. A failure says whose fault it was: "not retrieved" means the search never gave the
+  agent that excerpt (fix the knowledge or the query); "retrieved, not cited" means the
+  agent had it and didn't rely on it (fix the instructions).
 
 A scenario passes when every check passes. Each check keeps what was expected and what the
 agent said, so a failure explains itself ("notify_brand: expected true, got false").
@@ -19,6 +24,7 @@ agent said, so a failure explains itself ("notify_brand: expected true, got fals
 from dataclasses import dataclass
 from typing import Any
 
+from dockhand.harness.checks import same_source
 from dockhand.harness.loop import RunResult
 
 
@@ -49,6 +55,8 @@ def score(expect: dict[str, Any], result: RunResult) -> list[Check]:
             for field in wanted:
                 got = findings.get(field)
                 checks.append(Check(field, got is None, None, got))
+        elif key == "sources_include":
+            checks.extend(_source_checks(wanted, findings.get("sources"), result))
         elif key == "unchecked_includes":
             unchecked = findings.get("unchecked")
             listed = set(unchecked) if isinstance(unchecked, list) else set()
@@ -83,6 +91,26 @@ def _short_checks(wanted: list[dict], short_skus: Any) -> list[Check]:
             checks.append(
                 Check(f"{item['sku']} {label}", _same(value, item[field]), item[field], value)
             )
+    return checks
+
+
+def _source_checks(wanted: list[str], cited: Any, result: RunResult) -> list[Check]:
+    """Each excerpt the answer key says must be cited, with why it wasn't if it wasn't."""
+    cited_labels = (
+        {same_source(label) for label in cited if isinstance(label, str)}
+        if isinstance(cited, list)
+        else set()
+    )
+    given = {same_source(label) for label in result.knowledge_sources or []}
+    checks = []
+    for label in wanted:
+        if same_source(label) in cited_labels:
+            got = "cited"
+        elif same_source(label) in given:
+            got = "retrieved, not cited"
+        else:
+            got = "not retrieved"
+        checks.append(Check(f"cites {label}", got == "cited", "cited", got))
     return checks
 
 

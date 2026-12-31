@@ -6,6 +6,7 @@ ordered = 2
 found = 1
 
 [expect]
+sources_include = ["Switchgrass Outdoor: handling rules > Orders that cannot be filled"]
 action = "hold"
 request_count = true
 null_fields = ["alternate_location", "incoming_asn", "ask_brand"]

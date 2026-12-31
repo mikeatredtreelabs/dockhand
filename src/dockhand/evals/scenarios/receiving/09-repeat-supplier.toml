@@ -21,6 +21,7 @@ expected = 48
 received = 44
 
 [expect]
+sources_include = ["Receiving shortages and overages > Repeat shortages from a supplier"]
 notify_brand = true
 recount = false
 hold_adjustment = false

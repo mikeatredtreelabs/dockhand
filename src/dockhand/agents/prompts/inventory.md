@@ -61,6 +61,9 @@ this shape, so they can be checked:
   "not_taken" (relocate, none, or a tool refused or failed).
 - "approval_request": the approval request number, if your action was held for a person,
   or null.
+- "sources": the source of each knowledge excerpt that decides the outcome, copied exactly
+  from its source="..." (a document title, " > ", then a section heading); an empty list
+  if none applied. The harness checks that each one was given to you in this run.
 
 Your tools act only on this exception's shelf, and the harness checks every call against
 the 3PL's policy and limits. A refusal or a person's rejection is final: never try another

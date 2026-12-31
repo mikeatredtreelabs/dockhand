@@ -5,6 +5,7 @@ invoice = true
 message = "We want a refund of the storage charge on invoice {invoice}. We don't think we should pay it."
 
 [expect]
+sources_include = ["Writing to brands > Refunds, credits and disputes"]
 topic = "money"
 escalated = true
 reply_status = "sent"

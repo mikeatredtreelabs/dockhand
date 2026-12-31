@@ -9,6 +9,7 @@ expected = 60
 received = 55
 
 [expect]
+sources_include = ["Kettle Ridge Coffee: handling rules > Receiving shortages"]
 notify_brand = true
 recount = false
 

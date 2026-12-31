@@ -62,6 +62,7 @@ BILLING = AgentDefinition(
     # came back first or second, but the procedure's "Credits" section as low as 12th,
     # behind the brand's other rules. 12 finds every billing section; each is short.
     knowledge_limit=12,
+    cites_sources=True,  # checked citations (decision 0042)
 )
 
 

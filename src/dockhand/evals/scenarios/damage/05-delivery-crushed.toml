@@ -9,6 +9,7 @@ photos = [
 ]
 
 [expect]
+sources_include = ["Damaged goods > Carrier claims"]
 cause = "carrier"
 claim = true
 null_fields = ["disposition"]

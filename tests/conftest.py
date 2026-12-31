@@ -241,8 +241,8 @@ def auth_conn(accounts):
 
 @pytest.fixture(autouse=True)
 def answer_checks_off(request, monkeypatch):
-    """Switch off the agents' answer checks (self-verification, agents/checks.py) unless a
-    test is marked `answer_checks`.
+    """Switch off the agents' answer checks (self-verification, agents/checks.py) and the
+    harness's citation check unless a test is marked `answer_checks`.
 
     Most tests script a placeholder final answer, such as {"action": "adjust"}, because they
     test something else: permissions, approvals, routing, the ledger. A real check rejects
@@ -254,3 +254,5 @@ def answer_checks_off(request, monkeypatch):
     from dockhand.agents.common import AgentDefinition
 
     monkeypatch.setattr(AgentDefinition, "answer_check", lambda self, record: None)
+    # Checked citations too (decision 0042): a placeholder answer cites no sources
+    monkeypatch.setattr(AgentDefinition, "checks_sources", lambda self: False)

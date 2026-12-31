@@ -276,6 +276,7 @@ def _carry_on(
         repairs_left=old.repairs_left,
         checks_left=old.checks_left,
         events_recorded=old.events_recorded + 1,  # the run_resumed event below
+        sources=old.sources,  # checked citations: what the run was given (decision 0042)
     )
     checkpoints = CheckpointStore(recorder)
     owner = (saved.threepl_id, saved.brand_id, saved.agent, saved.subject, model_name)
@@ -315,6 +316,7 @@ def _carry_on(
         checkpoint=checkpoints.saver(*owner),
         resume=start,
         check=answer_check(agent, tools_conn, saved.subject),
+        check_sources=agent.checks_sources(),
     )
     RunLedger(recorder).record(
         result,

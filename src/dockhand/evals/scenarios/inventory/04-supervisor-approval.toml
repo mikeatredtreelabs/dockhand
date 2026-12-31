@@ -7,6 +7,7 @@ counted = 36
 recounted = true
 
 [expect]
+sources_include = ["Cycle counts and inventory adjustments > Who approves an inventory adjustment"]
 action = "adjust"
 approver = "warehouse_supervisor"
 notify_brand = true

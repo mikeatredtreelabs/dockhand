@@ -74,6 +74,7 @@ BRAND_SUPPORT = AgentDefinition(
     knowledge_limit=8,
     describe_query=describe_query,
     works_on="message",
+    cites_sources=True,  # checked citations (decision 0042)
 )
 
 
