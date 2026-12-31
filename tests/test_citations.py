@@ -266,12 +266,21 @@ SEARCHING_AGENTS = {"receiving", "inventory", "fulfillment", "damage", "billing"
 
 def test_every_agent_that_searches_the_knowledge_base_has_its_citations_checked():
     agents = {agent.name: agent for agent in ALL_AGENTS.values()}
-    assert SEARCHING_AGENTS <= set(agents)
+    assert set(agents) == SEARCHING_AGENTS
     for name in SEARCHING_AGENTS:
         assert agents[name].checks_sources(), name
-    for name in set(agents) - SEARCHING_AGENTS:
-        assert not agents[name].checks_sources(), name
         assert '"sources"' in load_prompt(name), name
+
+
+def test_agents_that_search_nothing_are_not_citation_checked():
+    """The briefing and the two checkers get no knowledge, so they cite nothing. (The
+    supervisor has its own runner and no knowledge search either.)"""
+    from dockhand.agents.briefing import BRIEFING
+    from dockhand.agents.message_screen import MESSAGE_SCREEN
+    from dockhand.agents.reply_check import REPLY_CHECK
+
+    for agent in (BRIEFING, MESSAGE_SCREEN, REPLY_CHECK):
+        assert not agent.checks_sources(), agent.name
 
 
 # --- The evals ------------------------------------------------------------------------------
